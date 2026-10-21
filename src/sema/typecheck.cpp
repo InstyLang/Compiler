@@ -508,10 +508,11 @@ bool Checker::isAssignable(Types::TypeRef target, Types::TypeRef value,
                 Types::TypeRef elemT = checkExpr(elem);
                 if (!isAssignable(target->element, elemT, elem)) return false;
             }
-            // The literal was typed from its first element (`[1.5, 2.5]` is
-            // f64[2]); adopt the destination's element type so the backend
-            // builds it at that width rather than copying f64s into f32 slots.
-            if (target->element && value->element && target->element->isFloat() &&
+            // The literal was typed from its first element (`[1, 2]` is i32[2],
+            // `[1.5, 2.5]` f64[2]); adopt the destination's element type so the
+            // backend builds it at that width. Otherwise `i64[2] a = [1, 2]`
+            // stored 4-byte elements that were read back 8 bytes apart.
+            if (target->element && value->element &&
                 !Types::TypeContext::equals(target->element, value->element)) {
                 record(al, target);
             }
@@ -1781,7 +1782,20 @@ Types::TypeRef Checker::checkShift(AST::ShiftOperationExpr* node) {
                 auto ufcsRange = functionTable_.equal_range(name);
                 if (ufcsRange.first != ufcsRange.second) {
                     Types::TypeRef objType = checkExpr(m->object);
+                    // A method of the object's class (or of the class it points
+                    // to) wins over a free function of the same name: `p.len()`
+                    // on a String* must not become str::len(p).
+                    bool hasMethod = false;
                     if (objType && !objType->isError()) {
+                        Types::TypeRef cls = objType;
+                        if (cls->kind == Types::Kind::Pointer && cls->element) cls = cls->element;
+                        if (cls->kind == Types::Kind::Class) {
+                            for (const auto& ci : result_.classes) {
+                                if (ci.name == cls->name) hasMethod = ci.methodMangled.count(name) != 0;
+                            }
+                        }
+                    }
+                    if (objType && !objType->isError() && !hasMethod) {
                         for (auto cand = ufcsRange.first; cand != ufcsRange.second; ++cand) {
                             const auto& fn = cand->second;
                             if (fn.paramTypes.size() == node->arguments.size() + 1) {
@@ -2493,7 +2507,7 @@ void collectCapturesInNode(AST::NodePtr& node,
         case AST::NodeType::MemberAccess: {
             auto& m = static_cast<AST::MemberAccessExpr&>(*node);
             collectCapturesInNode(m.object, paramNames, captures);
-            if (!m.computed) collectCapturesInNode(m.property, paramNames, captures);
+            if (m.computed) collectCapturesInNode(m.property, paramNames, captures);
             return;
         }
         case AST::NodeType::DereferenceExpr: {
@@ -2631,7 +2645,7 @@ AST::NodePtr transformCaptureRef(AST::NodePtr node,
         case AST::NodeType::MemberAccess: {
             auto& m = static_cast<AST::MemberAccessExpr&>(*node);
             m.object = transformCaptureRef(m.object, captureSet, envName);
-            if (!m.computed) m.property = transformCaptureRef(m.property, captureSet, envName);
+            if (m.computed) m.property = transformCaptureRef(m.property, captureSet, envName);
             return node;
         }
         case AST::NodeType::DereferenceExpr: {
@@ -2728,12 +2742,32 @@ Types::TypeRef Checker::checkLambda(AST::LambdaExpr* node) {
     for (const auto& p : fn->parameters) paramNames.insert(p.name);
     std::set<std::string> captureSet;
     collectCapturesInList(fn->body, paramNames, captureSet);
+    // Only locals of the enclosing function are captured. Globals (in
+    // scopes_.front()), functions and module names are reached directly.
+    for (auto it = captureSet.begin(); it != captureSet.end();) {
+        bool local = false;
+        for (size_t i = scopes_.size(); i > 1 && !local; --i) {
+            local = scopes_[i - 1].vars.count(*it) != 0;
+        }
+        it = local ? std::next(it) : captureSet.erase(it);
+    }
 
     // Determine capture types from the enclosing scope
     std::map<std::string, Types::TypeRef> captureTypes;
     for (const auto& cap : captureSet) {
         Types::TypeRef ct = lookupLocal(cap);
         if (ct) captureTypes[cap] = ct;
+        // A capture is a bitwise copy into the closure's environment, which is
+        // never destroyed: for an owning class it would alias memory the
+        // original frees.
+        if (ct && isOwningType(ct)) {
+            const std::string cls = types_.toString(ct);
+            emit("E2024", "lambda cannot capture '" + cap + "' by value: class " + cls +
+                              " owns resources, and the closure would keep a copy of "
+                              "memory that '" + cap + "' frees",
+                 node, "capture a pointer instead: declare `" + cls + "* p = &" + cap +
+                           "` before the lambda and use `p` inside it");
+        }
     }
 
     // Build the ordered capture list
@@ -2779,6 +2813,8 @@ Types::TypeRef Checker::checkLambda(AST::LambdaExpr* node) {
     // Isolate the scope and infer the return type (original logic, unchanged)
     std::vector<Scope> savedScopes = std::move(scopes_);
     scopes_.clear();
+    // The lifted function still sees module globals, like any function.
+    if (!savedScopes.empty()) scopes_.push_back(savedScopes.front());
     const FunctionInfo* savedFn = currentFn_;
     Types::TypeRef savedReturn = currentReturn_;
     bool savedInfer = inferReturn_;

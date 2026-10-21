@@ -646,6 +646,10 @@ fun main() -> i32 {
 - A lambda that captures variables, or has a block body, is a closure: bind it
   with `auto` and call it directly. Closures cannot yet be assigned or passed to
   a `func<...>` parameter.
+- Captures are copies of the enclosing function's locals, taken when the
+  lambda is created; globals and functions are used directly, not captured.
+  A class that owns resources cannot be captured (E2024): capture a pointer to
+  it instead (`String* p = &s`, then `p.len()` inside the lambda).
 - Function pointers can also be called with `fnCall` (see "Unsafe").
 
 ## Generics

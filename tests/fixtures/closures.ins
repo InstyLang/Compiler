@@ -1,0 +1,43 @@
+// Closures and array literals. Returns 42.
+//  - a closure reaches an owning class through a captured pointer, and its
+//    methods are not mistaken for same-named free functions (`p.len()` on a
+//    String* is String.len, not std::str's len);
+//  - field names, called functions and globals are not captured;
+//  - a captured fixed array initialized from a literal keeps its elements;
+//  - an integer array literal takes the declared element width.
+import std::string
+
+struct P { i64 x, i64 y }
+
+i64 g = 5
+
+fun twice(i64 v) -> i64 { return v * 2 }
+
+fun main() -> i32 {
+    i32 bad = 0
+
+    String s = String()
+    s.append("abc")
+    String* sp = &s
+    auto n = |i64 k| => sp.len() + k
+    s.append("d")                            // seen through the pointer
+    if n(1) != 5 { bad = bad + 1 }
+
+    P p = P{ x: 3, y: 4 }
+    i64[3] arr = [1, 2, 3]
+    i64 idx = 2
+    auto f = |i64 k| => p.x + arr[idx] + twice(k) + g
+    if f(10) != 31 { bad = bad + 2 }
+    g = 6                                    // a global is not a snapshot
+    if f(10) != 32 { bad = bad + 4 }
+
+    if arr[0] * 100 + arr[1] * 10 + arr[2] != 123 { bad = bad + 8 }
+    u8[3] small = [1, 2, 3]
+    if small[1] != 2 || small[2] != 3 { bad = bad + 16 }
+    i32 one = 1
+    i64[3] wide = [one, one + 1, 3]
+    if wide[1] != 2 || wide[2] != 3 { bad = bad + 32 }
+
+    if bad != 0 { return bad }
+    return 42
+}

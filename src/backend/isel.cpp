@@ -3158,10 +3158,18 @@ VReg InstructionSelector::selExpr(const AST::NodePtr& expr) {
                                {MOperand::defVReg(capVal), MOperand::slot(li.slot)}, fw);
                     } else if (li.kind == LocalKind::AggregateValue ||
                                li.kind == LocalKind::AggregatePtr) {
-                        // Aggregate: copy bytes from local slot to heap
+                        // Aggregate: copy its bytes to the heap. An AggregatePtr
+                        // local's slot holds the address of its storage.
                         VReg srcAddr = fn_->newVReg();
-                        emit({MOpcode::LeaSlot,
-                              {MOperand::defVReg(srcAddr), MOperand::slot(li.slot)}});
+                        if (li.kind == LocalKind::AggregatePtr) {
+                            MInst ld{MOpcode::Load,
+                                     {MOperand::defVReg(srcAddr), MOperand::slot(li.slot)}};
+                            ld.width = 8; ld.isSigned = false;
+                            emit(ld);
+                        } else {
+                            emit({MOpcode::LeaSlot,
+                                  {MOperand::defVReg(srcAddr), MOperand::slot(li.slot)}});
+                        }
                         unsigned sz = sizeOf(capTy);
                         emitStructCopy(ElemAddr{heap, static_cast<std::int64_t>(fieldOffs[fidx])},
                                        ElemAddr{srcAddr, 0}, sz);
