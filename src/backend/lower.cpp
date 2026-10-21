@@ -533,6 +533,15 @@ bool Lowering::emitInst(MFunction& fn, const Allocation& alloc, const MInst& ins
             enc_.emit([](std::uint8_t* p) { return fe64_SYSCALL(p, 0); });
             return true;
         }
+        case MOpcode::RepMovsb:
+        case MOpcode::RepStosb: {
+            // F3 A4 = rep movsb, F3 AA = rep stosb. The operands are already in
+            // RDI/RSI/RCX (and AL); DF is clear under both System V and Win64.
+            auto& sec = enc_.code().currentCode();
+            sec.bytes.push_back(0xF3);
+            sec.bytes.push_back(inst.op == MOpcode::RepMovsb ? 0xA4 : 0xAA);
+            return true;
+        }
         case MOpcode::CallImport: {
             // call qword ptr [rip + disp32]  (FF /2, ModRM mod=00 reg=2 rm=101)
             // -> indirect call through the DLL-import's IAT slot. operand0 = fn

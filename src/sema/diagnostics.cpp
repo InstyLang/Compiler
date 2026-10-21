@@ -98,6 +98,31 @@ bool Checker::isFloatLiteral(const AST::NodePtr& node) const {
     }
 }
 
+void Checker::retypeFloatLiteral(const AST::ExprAST* node, Types::TypeRef target) {
+    // Mirrors isFloatLiteral: a literal, or unary/binary operations over them.
+    if (!node) return;
+    switch (node->nodeType()) {
+        case AST::NodeType::FloatLiteral:
+            record(node, target);
+            return;
+        case AST::NodeType::BinaryOperation: {
+            auto* bin = static_cast<const AST::BinaryOperationExpr*>(node);
+            retypeFloatLiteral(bin->lhs.get(), target);
+            retypeFloatLiteral(bin->rhs.get(), target);
+            record(node, target);
+            return;
+        }
+        case AST::NodeType::UnaryExpr: {
+            auto* un = static_cast<const AST::UnaryExpr*>(node);
+            retypeFloatLiteral(un->operand.get(), target);
+            record(node, target);
+            return;
+        }
+        default:
+            return;
+    }
+}
+
 bool Checker::foldIntLiteral(const AST::NodePtr& node, Utilities::UInt128& bits,
                              bool& ok) const {
     if (!node) {

@@ -232,6 +232,8 @@ const char* opcodeName(MOpcode op) {
         case MOpcode::AtomicXAdd: return "AtomicXAdd";
         case MOpcode::AtomicCmpXchg: return "AtomicCmpXchg";
         case MOpcode::AsmFixed: return "AsmFixed";
+        case MOpcode::RepMovsb: return "RepMovsb";
+        case MOpcode::RepStosb: return "RepStosb";
         case MOpcode::AsmBlock: return "AsmBlock";
         case MOpcode::FLoad: return "FLoad";
         case MOpcode::FStore: return "FStore";

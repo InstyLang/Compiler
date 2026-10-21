@@ -1,0 +1,94 @@
+module main
+
+// The System V runtime allocator under a random workload: 1000 slots, each
+// iteration either frees a slot's block (after checking every byte of its
+// pattern) or allocates a new one of a random size from 1 byte to ~200 KB, so
+// every size class and the large-block path are hit and recycled. Corruption,
+// overlap between live blocks, or a bad free list shows up as a wrong byte.
+// Also checks a double free is harmless and @realloc keeps the contents.
+// Returns 42 on success.
+
+fun pattern(i64 slot, i64 k) -> u8 {
+    return cast<u8>((slot * 31 + k * 7) % 251)
+}
+
+fun main() -> i32 {
+    unsafe {
+        u64[1000] ptrs
+        i64[1000] sizes
+        for i in 0..1000 {
+            ptrs[i] = 0
+            sizes[i] = 0
+        }
+        u64 seed = 12345
+        for iter in 0..60000 {
+            seed = seed * 6364136223846793005 + 1442695040888963407
+            i64 slot = cast<i64>((seed >> 33) % 1000)
+            if ptrs[slot] != 0 {
+                u8* p = cast<u8*>(ptrs[slot])
+                i64 n = sizes[slot]
+                for k in 0..n {
+                    if p[k] != pattern(slot, k) {
+                        return 1
+                    }
+                }
+                @free(p)
+                ptrs[slot] = 0
+            } else {
+                seed = seed * 6364136223846793005 + 1442695040888963407
+                i64 n = cast<i64>((seed >> 40) % 2048) + 1
+                if (seed >> 20) % 64 == 0 {
+                    n = n * 97
+                }
+                u8* p = @malloc(cast<u64>(n))
+                if cast<u64>(p) == 0 {
+                    return 2
+                }
+                if cast<u64>(p) % 16 != 0 {
+                    return 3
+                }
+                for k in 0..n {
+                    p[k] = pattern(slot, k)
+                }
+                ptrs[slot] = cast<u64>(p)
+                sizes[slot] = n
+            }
+        }
+        for i in 0..1000 {
+            if ptrs[i] != 0 {
+                u8* p = cast<u8*>(ptrs[i])
+                for k in 0..sizes[i] {
+                    if p[k] != pattern(i, k) {
+                        return 4
+                    }
+                }
+                @free(p)
+            }
+        }
+
+        // A double free must not corrupt the free list: the next two
+        // allocations of that size must be distinct.
+        u8* d = @malloc(40)
+        @free(d)
+        @free(d)
+        u8* e = @malloc(40)
+        u8* f = @malloc(40)
+        if cast<u64>(e) == cast<u64>(f) {
+            return 5
+        }
+
+        // Growing with @realloc keeps the old bytes.
+        u8* r = @malloc(100)
+        for k in 0..100 {
+            r[k] = cast<u8>(k)
+        }
+        r = @realloc(r, 100, 100000, 16)
+        for k in 0..100 {
+            if r[k] != cast<u8>(k) {
+                return 6
+            }
+        }
+        @free(r)
+    }
+    return 42
+}

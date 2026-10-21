@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace Backend {
@@ -163,6 +164,10 @@ public:
                                 RelocKind kind, std::int64_t addend = 0);
 
 private:
+    // findSymbol's name -> index map, filled lazily up to `indexed_` symbols
+    // (so symbols appended to the public vector directly are still found).
+    mutable std::unordered_map<std::string, std::size_t> symbolIndex_;
+    mutable std::size_t indexed_ = 0;
     std::int64_t curCodeIndex_ = -1;  // active code section (-1 => primary text)
     std::string curCodeName_;         // name of the active code section ("" => text)
 };

@@ -7,7 +7,10 @@ std::string mangleFunction(const std::string& moduleName, const std::string& fun
     if (moduleName.empty() || moduleName == "main") {
         return functionName;
     }
-    return moduleName + "_" + functionName;
+    // `.` cannot appear in an identifier, so this cannot collide with a
+    // main-module function (left unmangled) or another module's symbol. With `_`,
+    // main's `str_len` and std::str's `len` were both `str_len`.
+    return moduleName + "." + functionName;
 }
 
 std::string mangleMethod(const std::string& typeName, const std::string& methodName,

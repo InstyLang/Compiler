@@ -14,6 +14,7 @@
 #include <vector>
 
 #include <backend/abi.hpp>
+#include <backend/elf_exe_writer.hpp>
 #include <extra/ast.hpp>
 #include <sema/sema.hpp>
 #include <utilities/target.hpp>
@@ -26,7 +27,26 @@ namespace Backend {
 // module is self-contained, so no linker step follows and the backend writes
 // the final artifact directly (as it already does for Pe). It is also the only
 // non-x86-64 format, so it bypasses register allocation and lowering entirely.
-enum class ObjectFormat { Coff, Elf, Pe, MachO, Wasm };
+//
+// Elf is a relocatable object for an external linker (`-c`, or `--linker`).
+// ElfExe is a finished executable written by the built-in ELF linker, the ELF
+// counterpart of Pe: `outPath` receives the runnable image.
+enum class ObjectFormat { Coff, Elf, ElfExe, Pe, MachO, Wasm };
+
+// How the built-in ELF linker should shape an ObjectFormat::ElfExe image.
+//
+// Whether the image is dynamic is only known after instruction selection: it is
+// when `alwaysDynamic` is set (InstantOS userland) or any referenced extern
+// carries `lib(...)`. For a static image `exe.interpreter`, `exe.pie` and
+// `exe.needed` are ignored; for a dynamic one `exe.needed` lists the libraries
+// every build loads (libc), and each `lib("name")` is appended after it, mapped
+// to its SONAME through `librarySearchDirs` (see elfSonameFor).
+struct ElfLinkSettings {
+    ElfExeOptions exe;
+    bool alwaysDynamic = false;
+    std::vector<std::string> librarySearchDirs;
+    bool glibcSonames = true;
+};
 
 // Which startup shim, if any, to synthesize and use as the program entry point.
 // The shim calls `main` and terminates the process (so a program need not call
@@ -38,7 +58,16 @@ enum class ObjectFormat { Coff, Elf, Pe, MachO, Wasm };
 //   Wasi : WASI command entry, an exported "_start" (()->()): call main; then
 //          proc_exit(main()&0xFF). Unlike the others this is not built as x86
 //          Machine IR -- the wasm emitter synthesizes it directly.
-enum class EntryShim { None, Pe, Elf, Efi, Wasi };
+//   Glibc: dynamic Linux entry "_start", doing what glibc's crt1.o does: hand
+//          main, argc and argv to __libc_start_main (imported from libc.so.6),
+//          which initializes libc and calls exit(main(...)).
+//   Mlibc: InstantOS entry "_start", mlibc's crt1.S: __mlibc_entry(sp, main).
+// Glibc and Mlibc are raw instruction bytes rather than Machine IR, because they
+// must read the stack pointer exactly as the kernel left it, before any
+// prologue. They only make sense for ObjectFormat::ElfExe; with ObjectFormat::Elf
+// the external linker pulls in the real crt1.o instead. An Elf shim is upgraded
+// to Glibc (ElfExe) or dropped (Elf) when the program imports a shared library.
+enum class EntryShim { None, Pe, Elf, Efi, Wasi, Glibc, Mlibc };
 
 // Emits all body-bearing functions in `sema` to a relocatable object at
 // `outPath`, using the given ABI and object format. On failure returns false
@@ -88,6 +117,8 @@ enum class EntryShim { None, Pe, Elf, Efi, Wasi };
 // instantOsSyscalls/aesHash); non-x86 backends need more than that, so the spec
 // is now passed through as well. New target-dependent behaviour should read it
 // from here rather than growing another parameter.
+//
+// `elfLink` is required for ObjectFormat::ElfExe and ignored otherwise.
 bool emitModuleObject(const Sema::SemaResult& sema, Abi abi, ObjectFormat format,
                       const std::string& outPath, std::string& errorOut,
                       const std::string& entrySymbol = "main",
@@ -100,6 +131,7 @@ bool emitModuleObject(const Sema::SemaResult& sema, Abi abi, ObjectFormat format
                       std::vector<std::string>* requiredLibsOut = nullptr,
                       bool boundsCheck = false,
                       bool aesHash = false,
-                      const Targeting::TargetSpec* target = nullptr);
+                      const Targeting::TargetSpec* target = nullptr,
+                      const ElfLinkSettings* elfLink = nullptr);
 
 }  // namespace Backend

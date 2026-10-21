@@ -127,6 +127,7 @@ NodePtr cloneNode(const NodePtr& node) {
             auto out = make<AssignmentExpr>(n);
             out->target = cloneNode(n.target);
             out->value = cloneNode(n.value);
+            out->initializes = n.initializes;
             return out;
         }
         case NodeType::IfStatement: {

@@ -15,7 +15,7 @@ void printUsage() {
         "Usage: insty [options] <input.ins ...>\n"
         "\n"
         "Output modes:\n"
-        "  (default)              build an executable (link)\n"
+        "  (default)              build an executable (built-in linker)\n"
         "  -c                     compile to object files only\n"
         "  --emit-tokens          print the token stream\n"
         "  --emit-ast             parse + semantic-check, print summary\n"
@@ -32,13 +32,15 @@ void printUsage() {
         "  --allocator <mode>     none | runtime | external\n"
         "  --panic <mode>         abort | handler\n"
         "  --panic-handler <sym>  panic handler symbol\n"
-        "  --entry <symbol>       linker entry symbol\n"
-        "  --linker <path>        override linker binary\n"
-        "  --linker-script <file> linker script (-T)\n"
-        "  --sysroot <dir>        sysroot for linking\n"
+        "  --entry <symbol>       entry symbol\n"
+        "  --base-address <addr>  ELF: virtual address of the image (e.g. 0x100000)\n"
+        "  --load-address <addr>  ELF: physical load address (higher-half kernels)\n"
+        "  --linker <path>        link with an external linker instead of the built-in one\n"
+        "  --linker-script <file> linker script (-T); implies an external linker\n"
+        "  --sysroot <dir>        where lib(...) shared libraries are looked up\n"
         "  --output-format <fmt>  executable|elf|raw-binary|pe|uefi\n"
         "  --raw-binary           emit a flat binary\n"
-        "  --multiboot2           prepend a Multiboot2 header object\n"
+        "  --multiboot2           put a Multiboot2 header at the start of the image\n"
         "  -O0 -O1 -O2 -O3        optimization level\n"
         "  --bounds-check         trap on out-of-range slice/array indexing\n"
     "  -v, --verbose          verbose output\n"
@@ -112,6 +114,10 @@ int main(int argc, char** argv) {
             if (!needsValue(arg, i, argc, argv, config.sysroot)) return 2;
         } else if (arg == "--output-format") {
             if (!needsValue(arg, i, argc, argv, config.outputFormat)) return 2;
+        } else if (arg == "--base-address") {
+            if (!needsValue(arg, i, argc, argv, config.baseAddress)) return 2;
+        } else if (arg == "--load-address") {
+            if (!needsValue(arg, i, argc, argv, config.loadAddress)) return 2;
         } else if (arg == "--raw-binary") {
             config.rawBinary = true;
         } else if (arg == "--multiboot2") {

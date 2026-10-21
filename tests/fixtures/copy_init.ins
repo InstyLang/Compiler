@@ -4,7 +4,9 @@ module main
 //   - copy from another aggregate lvalue produces an independent copy,
 //   - copy from a call result and from a struct literal,
 //   - copy-init of a class from a constructor call is construct-in-place
-//     (copy-elision), so a class with a destructor is destroyed exactly once.
+//     (copy-elision), so a class with a destructor is destroyed exactly once,
+//   - a class with a destructor is copied only through its `clone()`; a plain
+//     `Res b = a` is rejected (E2024).
 
 i32 dtors = 0
 
@@ -20,6 +22,10 @@ class Res {
     destructor() -> void {
         dtors = dtors + 1
     }
+
+    fun clone() -> Res {
+        return Res(this.tag)
+    }
 }
 
 fun makePoint(i32 a, i32 b) -> Point {
@@ -31,7 +37,7 @@ fun makePoint(i32 a, i32 b) -> Point {
 
 fun runRaii() -> void {
     Res a = Res(5)   // construct-in-place (no temporary, one object)
-    Res b = a        // copy from an lvalue: a distinct object
+    Res b = a.clone()  // an explicit copy: a distinct object
     return
     // a and b are each destroyed exactly once -> dtors += 2 (not 4)
 }

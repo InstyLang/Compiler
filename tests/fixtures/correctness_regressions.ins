@@ -1,0 +1,239 @@
+module main
+
+// Regressions for bugs found in the October 2026 correctness audit. Each check
+// returns its own code on failure; 42 means everything held.
+
+import std::str
+import std::string
+import std::map
+
+// --- float literals take the destination's precision ----------------------
+struct PF { f32 x, f64 y }
+f32 gfloat = 0.0
+
+class CF {
+    f32 r
+    constructor() { this.r = 1.25 }
+}
+
+fun half() -> f32 { return 0.5 }
+fun twice(f32 v) -> f64 { unsafe { return cast<f64>(v) * 2.0 } }
+
+fun floats() -> i32 {
+    f32 a = 3.5
+    unsafe { if cast<i32>(cast<f64>(a) * 2.0) != 7 { return 1 } }
+    PF p
+    p.x = 2.5
+    if p.x != 2.5 { return 2 }
+    PF q = PF{ x: 1.5, y: 2.5 }
+    if q.x != 1.5 { return 3 }
+    gfloat = 3.5
+    if gfloat != 3.5 { return 4 }
+    f32[2] arr = [1.5, 2.5]
+    if arr[1] != 2.5 { return 5 }
+    arr[0] = 4.5
+    if arr[0] != 4.5 { return 6 }
+    if half() != 0.5 { return 7 }
+    unsafe { if cast<i32>(twice(1.5)) != 3 { return 8 } }
+    CF c = CF()
+    if c.r != 1.25 { return 9 }
+    f32 n = -1.5
+    if n != -1.5 { return 10 }
+    i32 k = 5
+    f32 kf
+    unsafe { kf = cast<f32>(k) }
+    f64 widened = kf
+    if widened != 5.0 { return 11 }
+    return 0
+}
+
+// --- unsigned comparisons against literals ------------------------------
+fun unsigned_compares() -> i32 {
+    u64 h = 0x8000000000000000
+    if !(h > 0) { return 20 }
+    if !(0 < h) { return 21 }
+    if !(h >= 1) { return 22 }
+    bool b = h > 5
+    if !b { return 23 }
+    i32 loops = 0
+    while h > 0 {
+        loops = loops + 1
+        h = 0
+    }
+    if loops != 1 { return 24 }
+    return 0
+}
+
+// --- operator overloading -------------------------------------------------
+i32 owner_dtors = 0
+
+class V {
+    i32 a
+    constructor(i32 a) { this.a = a }
+    operator +(V r) -> V { return V(this.a + r.a) }
+    operator ==(V r) -> bool { return this.a == r.a }
+    operator <(V r) -> bool { return this.a < r.a }
+    operator [](i64 i) -> i32 { return this.a * 10 + cast<i32>(i) }
+}
+
+class Owner {
+    i64* data
+    constructor(i64 v) {
+        this.data = new i64
+        unsafe { ~this.data = v }
+    }
+    destructor() -> void {
+        owner_dtors = owner_dtors + 1
+        unsafe { ~this.data = 0 - 1 }
+        delete this.data
+    }
+    fun get() -> i64 { unsafe { return ~this.data } }
+    operator +(Owner* r) -> Owner { return Owner(this.get() + r.get()) }
+}
+
+fun operators() -> i32 {
+    V x = V(2)
+    V y = V(3)
+    V z = x + y
+    if z.a != 5 { return 30 }
+    if !(x == V(2)) { return 31 }
+    if x == y { return 32 }
+    if !(x < y) { return 33 }
+    bool lt = y < x
+    if lt { return 34 }
+    if x[7] != 27 { return 35 }
+    when true {
+        Owner a = Owner(40)
+        Owner b = Owner(2)
+        Owner c = a + &b      // built in place: no temporary to destroy
+        i64* reuse = new i64  // would land on a wrongly freed block
+        unsafe { ~reuse = 777 }
+        if c.get() != 42 { return 36 }
+    }
+    if owner_dtors != 3 { return 37 }
+    return 0
+}
+
+// --- interpolation that outlives its function -------------------------------
+fun label(i64 n) -> text {
+    return "item-$n"
+}
+
+fun clobber() -> i64 {
+    u8[2048] junk
+    for i in 0..2048 { junk[i] = 88 }
+    return 1
+}
+
+fun interpolation() -> i32 {
+    text a = label(7)
+    clobber()
+    if !str.eq(a, "item-7") { return 40 }
+    return 0
+}
+
+// --- function-local type aliases ------------------------------------------
+type Wide = i64
+
+fun local_alias() -> i32 {
+    type Narrow = i32
+    Narrow n = 4
+    when true {
+        type Wide = i32
+        Wide w = 5
+        if w != 5 { return 60 }
+    }
+    Wide big = 9000000000
+    if big != 9000000000 { return 61 }
+    if n != 4 { return 62 }
+    return 0
+}
+
+// --- borrowed class parameters & condition temporaries --------------------
+i32 buf_dtors = 0
+
+class Buf {
+    i64* data
+    constructor(i64 v) {
+        this.data = new i64
+        unsafe { ~this.data = v }
+    }
+    destructor() -> void {
+        buf_dtors = buf_dtors + 1
+        unsafe { ~this.data = 0 - 1 }
+        delete this.data
+    }
+    fun get() -> i64 { unsafe { return ~this.data } }
+    fun bump() -> void { unsafe { ~this.data = ~this.data + 1 } }
+}
+
+fun peek(Buf b) -> i64 { return b.get() }
+fun poke(Buf b) -> void { b.bump() }
+fun string_length(String s) -> i64 { return s.len() }
+
+fun borrowing() -> i32 {
+    when true {
+        Buf x = Buf(40)
+        // Passing x by value used to copy its pointer and destroy the copy,
+        // freeing x's buffer while x still used it.
+        if peek(x) != 40 { return 70 }
+        if peek(x) != 40 { return 71 }
+        poke(x)                          // a method on a borrowed param acts on x
+        if x.get() != 41 { return 72 }
+        if peek(Buf(7)) != 7 { return 73 }   // temp in a condition: destroyed
+    }
+    if buf_dtors != 2 { return 74 }
+    String s = String()
+    s.append("hello")
+    if string_length(s) != 5 { return 75 }
+    if string_length(s) != 5 { return 76 }
+    if !s.equals("hello") { return 77 }
+    return 0
+}
+
+// --- a main-module name that equals a mangled library name ---------------
+// std::str exports `len`; its symbol used to be `str_len`, the same as this.
+fun str_len(i64 x) -> i64 { return 77 }
+
+fun name_collision() -> i32 {
+    if str_len(1) != 77 { return 80 }
+    if str.len("hello") != 5 { return 81 }
+    return 0
+}
+
+// --- std library ----------------------------------------------------------
+fun stdlib() -> i32 {
+    String s = String()
+    s.append("hi")
+    String t = String()
+    t.append_string(&s)
+    t.append_string(&t)
+    if !t.equals("hihi") { return 50 }
+    if !s.equals("hi") { return 51 }
+    StringMap<i32> m = StringMap<i32>()
+    m.put("a", 7)
+    m.put("b", 9)
+    if m.get_or("a", 0) != 7 { return 52 }
+    if m.get_or("zz", 3) != 3 { return 53 }
+    return 0
+}
+
+fun main() -> i32 {
+    i32 r = floats()
+    if r != 0 { return r }
+    r = unsigned_compares()
+    if r != 0 { return r }
+    r = operators()
+    if r != 0 { return r }
+    r = interpolation()
+    if r != 0 { return r }
+    r = local_alias()
+    if r != 0 { return r }
+    r = borrowing()
+    if r != 0 { return r }
+    r = name_collision()
+    if r != 0 { return r }
+    r = stdlib()
+    if r != 0 { return r }
+    return 42
+}

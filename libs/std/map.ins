@@ -1,11 +1,15 @@
 // Insty standard library: map
 //
-// StringMap<V>: a generic hash map keyed by NUL-terminated `text`, with values
-// of any scalar/pointer type V. Open-addressed with linear probing and a 0.7
-// load factor; capacities are powers of two. Keys are stored by reference (the
-// map does not copy key bytes), so a key must outlive its entry.
+// StringMap<V>: a generic hash map keyed by NUL-terminated `text`.
+// Open-addressed with linear probing and a 0.7 load factor; capacities are
+// powers of two. Keys are stored by reference (the map does not copy key
+// bytes), so a key must outlive its entry.
 //
-// Requires a heap allocator (`--allocator runtime` or `external`).
+// V may be any type, including a class that owns resources such as String:
+// values going in are copied with `@clone`, values are moved (not copied) when
+// the table grows, a replaced value is destroyed, and the map destroys its
+// values when it is destroyed. `get_or` returns a copy; `get_ptr` reaches a
+// value in place.
 
 module map
 
@@ -13,7 +17,7 @@ import std::str
 
 export class StringMap<V> {
     text[] keys      // key pointers (valid where states[i] == 1)
-    V[] values       // values (valid where states[i] == 1)
+    V* values        // raw value slots (live where states[i] == 1)
     u8[] states      // 0 = empty, 1 = used
     i64 cap          // capacity (power of two) == keys.len
     i64 count        // number of live entries
@@ -22,7 +26,9 @@ export class StringMap<V> {
         this.cap = 8
         this.count = 0
         this.keys = new text[8]
-        this.values = new V[8]
+        unsafe {
+            this.values = cast<V*>(@malloc(cast<u64>(8) * V.insize, V.inalign))
+        }
         this.states = new u8[8]
         i64 i = 0
         while i < this.cap {
@@ -60,7 +66,8 @@ export class StringMap<V> {
         return 0 - 1
     }
 
-    // Insert or overwrite the value for `key`.
+    // Insert a copy of `value` for `key`, or replace (and destroy) the value
+    // already there.
     fun put(text key, V value) -> void {
         // Grow when load would exceed 0.7 (integer form: 10*(count+1) >= 7*cap).
         if (this.count + 1) * 10 >= this.cap * 7 {
@@ -71,13 +78,17 @@ export class StringMap<V> {
         loop {
             if this.states[i] == 0 {
                 this.keys[i] = key
-                this.values[i] = value
+                unsafe {
+                    @place(this.values + i, @clone(value))
+                }
                 this.states[i] = 1
                 this.count = this.count + 1
                 return
             }
             if this.states[i] == 1 && str.eq(this.keys[i], key) {
-                this.values[i] = value
+                unsafe {
+                    this.values[i] = @clone(value)
+                }
                 return
             }
             i = cast<i64>(cast<u64>(i + 1) & mask)
@@ -89,38 +100,41 @@ export class StringMap<V> {
         return this.slot_of(key) >= 0
     }
 
-    // Value for `key`, or `fallback` when absent.
+    // A copy of the value for `key`, or of `fallback` when absent.
     fun get_or(text key, V fallback) -> V {
         i64 s = this.slot_of(key)
         if s < 0 {
-            return fallback
+            return @clone(fallback)
         }
-        return this.values[s]
+        unsafe {
+            return @clone(this.values[s])
+        }
     }
 
     // Pointer to the stored value for `key` (for read or in-place update), or
     // null when absent. Deref requires an `unsafe` block.
     fun get_ptr(text key) -> V* {
         i64 s = this.slot_of(key)
-        if s < 0 {
-            unsafe {
+        unsafe {
+            if s < 0 {
                 return cast<V*>(0)
             }
+            return this.values + s
         }
-        return &this.values[s]
     }
 
-    // Double the capacity and re-insert every live entry.
+    // Double the capacity and move every live entry into the new table.
     fun grow() -> void {
         i64 oldCap = this.cap
         text[] oldKeys = this.keys
-        V[] oldValues = this.values
+        V* oldValues = this.values
         u8[] oldStates = this.states
 
         this.cap = oldCap * 2
-        this.count = 0
         this.keys = new text[this.cap]
-        this.values = new V[this.cap]
+        unsafe {
+            this.values = cast<V*>(@malloc(cast<u64>(this.cap) * V.insize, V.inalign))
+        }
         this.states = new u8[this.cap]
         i64 i = 0
         while i < this.cap {
@@ -128,21 +142,61 @@ export class StringMap<V> {
             i = i + 1
         }
 
+        // Keys are already unique: each entry goes to the first free slot of
+        // its probe sequence, and its value is moved, not copied.
+        u64 mask = cast<u64>(this.cap - 1)
         i = 0
         while i < oldCap {
             if oldStates[i] == 1 {
-                this.put(oldKeys[i], oldValues[i])
+                i64 j = cast<i64>(str.hash(oldKeys[i]) & mask)
+                while this.states[j] != 0 {
+                    j = cast<i64>(cast<u64>(j + 1) & mask)
+                }
+                this.keys[j] = oldKeys[i]
+                unsafe {
+                    @place(this.values + j, @take(oldValues + i))
+                }
+                this.states[j] = 1
             }
             i = i + 1
         }
         delete oldKeys.ptr
-        delete oldValues.ptr
         delete oldStates.ptr
+        unsafe {
+            @free(cast<u8*>(oldValues), cast<u64>(oldCap) * V.insize, V.inalign)
+        }
+    }
+
+    // An independent copy with tables of its own; each value is copied with
+    // @clone (the keys are still shared by reference, as with put).
+    fun clone() -> StringMap<V> {
+        StringMap<V> out = StringMap<V>()
+        i64 i = 0
+        while i < this.cap {
+            if this.states[i] == 1 {
+                unsafe {
+                    out.put(this.keys[i], this.values[i])
+                }
+            }
+            i = i + 1
+        }
+        return out
     }
 
     destructor() -> void {
+        i64 i = 0
+        while i < this.cap {
+            if this.states[i] == 1 {
+                unsafe {
+                    @destroy(this.values + i)
+                }
+            }
+            i = i + 1
+        }
         delete this.keys.ptr
-        delete this.values.ptr
         delete this.states.ptr
+        unsafe {
+            @free(cast<u8*>(this.values), cast<u64>(this.cap) * V.insize, V.inalign)
+        }
     }
 }

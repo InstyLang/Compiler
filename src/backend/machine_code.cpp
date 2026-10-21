@@ -91,12 +91,15 @@ std::uint32_t MachineCode::referenceImport(const std::string& name,
 }
 
 std::int64_t MachineCode::findSymbol(const std::string& name) const {
-    for (std::size_t i = 0; i < symbols.size(); ++i) {
-        if (symbols[i].name == name) {
-            return static_cast<std::int64_t>(i);
-        }
+    // Index any symbols added since the last lookup. Every symbol-creating call
+    // looks its name up first, so a linear scan here made emission quadratic in
+    // the number of symbols. emplace keeps the first index for a repeated name,
+    // matching the scan this replaces.
+    for (; indexed_ < symbols.size(); ++indexed_) {
+        symbolIndex_.emplace(symbols[indexed_].name, indexed_);
     }
-    return -1;
+    auto it = symbolIndex_.find(name);
+    return it == symbolIndex_.end() ? -1 : static_cast<std::int64_t>(it->second);
 }
 
 void MachineCode::addRelocation(SectionKind section, std::uint64_t offset,

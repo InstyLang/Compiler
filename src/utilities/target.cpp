@@ -316,6 +316,8 @@ std::optional<TargetSpec> loadTargetSpec(std::string_view cliNameOrPath, std::st
     spec.linkerPath = getValue(values, "linker");
     spec.sysroot = resolveRelativeTo(path, getValue(values, "sysroot"));
     spec.dynamicLinker = getValue(values, "dynamic_linker");
+    spec.baseAddress = getValue(values, "base_address");
+    spec.loadAddress = getValue(values, "load_address");
     spec.multiboot2 = parseBool(values, "multiboot2", false, errorMessage);
     if (!errorMessage.empty()) {
         return std::nullopt;

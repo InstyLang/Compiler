@@ -1,0 +1,124 @@
+// Vector<T> and StringMap<V> over element types that own resources (String,
+// and Buf, which counts its live instances): elements are copied in with
+// @clone, moved on growth, destroyed exactly once. Returns 42.
+import std::string
+import std::vec
+import std::map
+
+i32 live = 0
+
+class Buf {
+    i64 n
+    constructor(i64 n) {
+        this.n = n
+        live = live + 1
+    }
+    fun clone() -> Buf {
+        return Buf(this.n)
+    }
+    destructor() -> void {
+        live = live - 1
+    }
+}
+
+struct P { i64 x, i64 y }
+
+text[40] names
+
+fun vectors() -> i32 {
+    i32 bad = 0
+    if true {
+        Vector<String> vs = Vector<String>()
+        String s = String()
+        s.append("hi")
+        i64 i = 0
+        while i < 20 {
+            vs.push(s)
+            i = i + 1
+        }
+        String g = vs.get(3)
+        g.append("!")
+        if vs.get(3).len() != 2 { bad = bad + 1 }
+        if g.len() != 3 { bad = bad + 2 }
+        String p = vs.pop()
+        if p.len() != 2 || vs.len() != 19 { bad = bad + 4 }
+        vs.set(0, g)
+        if vs.get(0).len() != 3 { bad = bad + 8 }
+        Vector<String> c = vs.clone()
+        vs.clear()
+        if c.len() != 19 || vs.len() != 0 { bad = bad + 16 }
+        unsafe {
+            String* q = c.get_ptr(1)
+            q.append("x")
+        }
+        if c.get(1).len() != 3 { bad = bad + 32 }
+    }
+    if true {
+        Vector<Buf> vb = Vector<Buf>()
+        Buf b = Buf(5)
+        i64 i = 0
+        while i < 10 {
+            vb.push(b)
+            vb.push(Buf(i))
+            i = i + 1
+        }
+        if live != 21 { bad = bad + 64 }
+        Buf t = vb.pop()
+        vb.set(0, Buf(77))
+        if vb.get(0).n != 77 { bad = bad + 128 }
+        if live != 21 { bad = bad + 256 }
+    }
+    if live != 0 { bad = bad + 512 }
+    return bad
+}
+
+fun maps() -> i32 {
+    i32 bad = 0
+    names[0] = "a"; names[1] = "b"; names[2] = "c"; names[3] = "d"; names[4] = "e"
+    names[5] = "f"; names[6] = "g"; names[7] = "h"; names[8] = "i"; names[9] = "j"
+    names[10] = "k"; names[11] = "l"; names[12] = "m"; names[13] = "n"; names[14] = "o"
+    if true {
+        StringMap<Buf> m = StringMap<Buf>()
+        i64 i = 0
+        while i < 15 {
+            m.put(names[i], Buf(i))
+            i = i + 1
+        }
+        if live != 15 || m.len() != 15 { bad = bad + 1 }
+        m.put("c", Buf(99))
+        if live != 15 || m.get_or("c", Buf(0)).n != 99 { bad = bad + 2 }
+        if m.get_or("zz", Buf(7)).n != 7 { bad = bad + 4 }
+        StringMap<Buf> c = m.clone()
+        if live != 30 { bad = bad + 8 }
+        unsafe {
+            Buf* p = m.get_ptr("k")
+            if p.n != 10 { bad = bad + 16 }
+        }
+    }
+    if live != 0 { bad = bad + 32 }
+    if true {
+        StringMap<String> ms = StringMap<String>()
+        String s = String()
+        s.append("xy")
+        ms.put("one", s)
+        ms.put("two", s)
+        s.append("z")
+        if ms.get_or("one", s).len() != 2 { bad = bad + 64 }
+        if ms.get_or("nope", s).len() != 3 { bad = bad + 128 }
+    }
+    return bad
+}
+
+fun main() -> i32 {
+    i32 bad = vectors() + maps() * 1000
+    if bad != 0 { return 7 }          // vectors()/maps() return a bit per failed check
+    Vector<i32> vi = Vector<i32>()
+    vi.push(40)
+    vi.push(2)
+    Vector<P> vp = Vector<P>()
+    vp.push(P{ x: 1, y: 2 })
+    i32[] sl = vi.as_slice()
+    StringMap<i64> mi = StringMap<i64>()
+    mi.put("x", 40)
+    unsafe { return vi.get(0) + vi.pop() + cast<i32>(vp.get(0).y + sl.len + mi.get_or("x", 0)) - 44 }
+}

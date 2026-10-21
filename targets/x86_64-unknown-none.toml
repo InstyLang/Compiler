@@ -10,5 +10,9 @@ pointer_width = 64
 endian = "little"
 disable_red_zone = true
 entry = "kernel_main"
-linker_script = "linker.ld"
+# Linked by insty's built-in ELF linker. Where the image runs; for a higher-half
+# kernel also set load_address to where the boot loader puts it in memory.
+# (Naming a linker_script instead hands the link to an external linker.)
+base_address = "0x100000"
 freestanding = true
+multiboot2 = false

@@ -20,6 +20,11 @@ enum class Builtin {
     Hash,
     EmbedFile,
     EmbedBytes,
+    // Generic value operations for containers (see Checker::checkBuiltin).
+    Clone,
+    Take,
+    Place,
+    Destroy,
     Unknown
 };
 

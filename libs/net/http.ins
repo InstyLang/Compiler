@@ -78,15 +78,17 @@ export fun writeI64(i64 fd, i64 value) -> bool {
             return tcp.writeAll(fd, cast<u8*>(&buf) + 31, 1)
         }
     }
+    // Unsigned magnitude, so i64's minimum (whose negation overflows) prints.
+    u64 m = cast<u64>(n)
     if n < 0 {
         neg = true
-        n = 0 - n
+        m = cast<u64>(0) - m
     }
     unsafe {
-        while n > 0 && pos >= 0 {
-            i64 d = n % 10
+        while m > 0 && pos >= 0 {
+            u64 d = m % 10
             buf[pos] = cast<u8>('0') + cast<u8>(d)
-            n = n / 10
+            m = m / 10
             pos = pos - 1
         }
         if neg {

@@ -1,22 +1,28 @@
 // Insty standard library: vec
 //
-// A growable, generic dynamic array. Storage is a heap slice (`new T[cap]`);
-// growth allocates a larger block, copies the live elements, and releases the
-// old one via `delete items.ptr` (the `new[]` allocation header lives just
-// before `items.ptr`, so freeing through it is correct).
+// A growable, generic dynamic array over raw heap storage: `cap` slots, of
+// which [0, count) hold live elements. Growth moves the elements bitwise into a
+// bigger block (`@realloc`), so it never copies or destroys them.
 //
-// Requires a heap allocator (`--allocator runtime` or `external`). Intended for
-// scalar / pointer / plain-struct element types.
+// T may be any type, including a class that owns resources such as String:
+// values going in are copied with `@clone` (a plain copy for a type that owns
+// nothing, `.clone()` for one that does), the vector destroys its elements when
+// it is destroyed, and `get` returns a copy. `get_ptr` reaches an element in
+// place without copying it.
 
 module vec
 
 export class Vector<T> {
-    T[] items      // backing store; items.len is the capacity
+    T* data        // backing store with room for `cap` elements
+    i64 cap        // capacity, in elements
     i64 count      // number of live elements
 
     constructor() {
-        this.items = new T[4]
+        this.cap = 4
         this.count = 0
+        unsafe {
+            this.data = cast<T*>(@malloc(cast<u64>(4) * T.insize, T.inalign))
+        }
     }
 
     // Number of elements currently stored.
@@ -26,66 +32,104 @@ export class Vector<T> {
 
     // Allocated capacity (>= len).
     fun capacity() -> i64 {
-        return this.items.len
+        return this.cap
     }
 
     fun is_empty() -> bool {
         return this.count == 0
     }
 
-    // Append a value, growing the backing store if needed.
+    // Append a copy of `value`, growing the backing store if needed.
     fun push(T value) -> void {
-        if this.count >= this.items.len {
+        if this.count >= this.cap {
             this.grow()
         }
-        this.items[this.count] = value
+        unsafe {
+            @place(this.data + this.count, @clone(value))
+        }
         this.count = this.count + 1
     }
 
-    // Element at `index` (unchecked unless compiled with --bounds-check).
+    // A copy of the element at `index` (unchecked).
     fun get(i64 index) -> T {
-        return this.items[index]
+        unsafe {
+            return @clone(this.data[index])
+        }
     }
 
-    // Overwrite the element at `index`.
+    // The element at `index` in place (unchecked); invalidated by a push that
+    // grows the vector. Deref requires an `unsafe` block.
+    fun get_ptr(i64 index) -> T* {
+        unsafe {
+            return this.data + index
+        }
+    }
+
+    // Replace the element at `index` with a copy of `value` (the old one is
+    // destroyed).
     fun set(i64 index, T value) -> void {
-        this.items[index] = value
+        unsafe {
+            this.data[index] = @clone(value)
+        }
     }
 
     // Remove and return the last element. Caller must ensure len > 0.
     fun pop() -> T {
         this.count = this.count - 1
-        return this.items[this.count]
+        unsafe {
+            return @take(this.data + this.count)
+        }
     }
 
-    // Drop all elements (keeps the capacity).
+    // Destroy all elements (keeps the capacity).
     fun clear() -> void {
+        unsafe {
+            @destroy(this.data, this.count)
+        }
         this.count = 0
     }
 
     // A slice view over the live elements [0, len). Borrows the backing store;
     // it is invalidated by a subsequent push that grows the vector.
     fun as_slice() -> T[] {
-        return this.items[0..this.count]
+        unsafe {
+            return this.data[0..this.count]
+        }
     }
 
-    // Double the capacity (minimum 4) and migrate the live elements.
+    // Double the capacity (minimum 4), moving the live elements.
     fun grow() -> void {
-        i64 newCap = this.items.len * 2
+        i64 newCap = this.cap * 2
         if newCap < 4 {
             newCap = 4
         }
-        T[] bigger = new T[newCap]
+        unsafe {
+            u8* old = cast<u8*>(this.data)
+            u8* bigger = @realloc(old, cast<u64>(this.cap) * T.insize,
+                                  cast<u64>(newCap) * T.insize, T.inalign)
+            this.data = cast<T*>(bigger)
+        }
+        this.cap = newCap
+    }
+
+    // An independent copy with a backing store of its own; each element is
+    // copied with @clone.
+    fun clone() -> Vector<T> {
+        Vector<T> out = Vector<T>()
         i64 i = 0
         while i < this.count {
-            bigger[i] = this.items[i]
+            unsafe {
+                out.push(this.data[i])
+            }
             i = i + 1
         }
-        delete this.items.ptr
-        this.items = bigger
+        return out
     }
 
     destructor() -> void {
-        delete this.items.ptr
+        unsafe {
+            @destroy(this.data, this.count)
+            @free(cast<u8*>(this.data), cast<u64>(this.cap) * T.insize, T.inalign)
+        }
     }
 }

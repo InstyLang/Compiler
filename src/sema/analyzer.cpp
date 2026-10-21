@@ -86,6 +86,7 @@ void Checker::run(const std::shared_ptr<AST::ProgramRoot>& program,
     for (AST::ClassDeclaration* tmpl : importedClassTemplates) {
         if (tmpl && genericClassTemplates_.find(tmpl->name) == genericClassTemplates_.end()) {
             genericClassTemplates_[tmpl->name] = tmpl;
+            importedClassTemplates_.insert(tmpl);
         }
     }
     for (AST::FunctionDeclaration* tmpl : importedFunctionTemplates) {

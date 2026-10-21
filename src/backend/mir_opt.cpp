@@ -29,6 +29,8 @@ bool hasSideEffects(const MInst& in) {
         case MOpcode::CallImport:
         case MOpcode::CallIndirect:
         case MOpcode::Syscall:
+        case MOpcode::RepMovsb:
+        case MOpcode::RepStosb:
         case MOpcode::Ret:
         // ordering / atomics / asm
         case MOpcode::Fence:

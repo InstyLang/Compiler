@@ -1,0 +1,12 @@
+module main
+
+// Regression: a method inside a struct must be rejected with E1434. The struct
+// parser used to loop forever on it, allocating until the machine ran out of
+// memory, so the test also carries a short timeout.
+
+struct P {
+    i32 x
+    fun get() -> i32 { return this.x }
+}
+
+fun main() -> i32 { return 0 }

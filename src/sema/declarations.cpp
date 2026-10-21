@@ -255,6 +255,7 @@ void Checker::declareClass(AST::ClassDeclaration* node) {
         fi.isExternal = false;
         fi.isExported = node->isExported;
         fi.decl = nullptr;
+        checkCloneSignature(node->name, m, fi.returnType, node);
         result_.functions.push_back(fi);
 
         if (m.isConstructor) {
@@ -293,13 +294,16 @@ void Checker::checkClassMethod(const std::string& className, Types::TypeRef clas
         inUnsafe_ = (a->value == "on" || a->value.empty());
     }
 
+    const auto savedBorrowed = borrowedParams_;
+    borrowedParams_.clear();
     pushScope();
     declareLocal("this", classPtr, nullptr);
     for (const auto& p : method.parameters) {
-        declareLocal(p.name, resolveTypeSpelling(p.type, nullptr), nullptr);
+        declareParam(p.name, resolveTypeSpelling(p.type, nullptr), nullptr);
     }
     checkBlock(method.body);
     popScope();
+    borrowedParams_ = savedBorrowed;
 
     currentThis_ = savedThis;
     currentClass_ = savedClass;

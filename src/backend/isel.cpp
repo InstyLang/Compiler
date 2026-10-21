@@ -125,24 +125,49 @@ void InstructionSelector::popScope() {
     scopes_.pop_back();
 }
 void InstructionSelector::maybeRegisterCleanup(Types::TypeRef type, std::uint32_t slot) {
-    if (!type || type->kind != Types::Kind::Class) return;
-    const Sema::ClassInfo* ci = classInfoFor(type);
-    if (!ci || ci->destructorMangled.empty()) return;
+    if (!hasNonTrivialDestructor(type)) return;
     cleanups_.push_back(Cleanup{type, slot});
 }
 void InstructionSelector::registerTemporaryCleanup(Types::TypeRef type, std::uint32_t slot) {
-    if (!type || type->kind != Types::Kind::Class) return;
-    const Sema::ClassInfo* ci = classInfoFor(type);
-    if (!ci || ci->destructorMangled.empty()) return;
+    if (!hasNonTrivialDestructor(type)) return;
     temporaryCleanups_.push_back(Cleanup{type, slot});
 }
+void InstructionSelector::emitDestroyAt(Types::TypeRef t, VReg addr) {
+    const Sema::ClassInfo* ci = classInfoFor(t);
+    if (!ci || !hasNonTrivialDestructor(t)) return;
+    if (!ci->destructorMangled.empty()) {
+        // The destructor destroys the fields itself, after its body.
+        emitDirectCall(ci->destructorMangled, {addr}, {false}, {8},
+                       /*resultTy=*/nullptr, /*sretResult=*/kInvalidVReg);
+        return;
+    }
+    // No destructor of its own: destroy the fields that own something, last
+    // field first, exactly as a destructor's epilogue would.
+    for (auto it = ci->fields.rbegin(); it != ci->fields.rend(); ++it) {
+        if (!hasNonTrivialDestructor(it->second)) continue;
+        std::int64_t off = 0;
+        Types::TypeRef fieldTy = nullptr;
+        if (!fieldOffsetOf(t, it->first, off, fieldTy)) {
+            fail("selector: unknown field '" + it->first + "' while destroying '" +
+                 ci->name + "'");
+            return;
+        }
+        VReg fieldAddr = addr;
+        if (off != 0) {
+            fieldAddr = fn_->newVReg();
+            emit({MOpcode::LeaDisp,
+                  {MOperand::defVReg(fieldAddr), MOperand::useVReg(addr),
+                   MOperand::immediate(off)}});
+        }
+        emitDestroyAt(fieldTy ? fieldTy : it->second, fieldAddr);
+        if (failed_) return;
+    }
+}
 void InstructionSelector::emitCleanup(const Cleanup& cleanup) {
-    const Sema::ClassInfo* ci = classInfoFor(cleanup.type);
-    if (!ci || ci->destructorMangled.empty()) return;
+    if (!hasNonTrivialDestructor(cleanup.type)) return;
     VReg addr = fn_->newVReg();
     emit({MOpcode::LeaSlot, {MOperand::defVReg(addr), MOperand::slot(cleanup.slot)}});
-    emitDirectCall(ci->destructorMangled, {addr}, {false}, {8},
-                   /*resultTy=*/nullptr, /*sretResult=*/kInvalidVReg);
+    emitDestroyAt(cleanup.type, addr);
 }
 void InstructionSelector::emitCleanupsTo(std::size_t depth, bool popEntries,
                                          std::uint32_t skipSlot) {
@@ -182,9 +207,7 @@ void InstructionSelector::emitDestructorFieldCleanups() {
          it != currentDestructorClass_->fields.rend(); ++it) {
         const std::string& fieldName = it->first;
         Types::TypeRef fieldTy = it->second;
-        if (!fieldTy || fieldTy->kind != Types::Kind::Class) continue;
-        const Sema::ClassInfo* fieldClass = classInfoFor(fieldTy);
-        if (!fieldClass || fieldClass->destructorMangled.empty()) continue;
+        if (!hasNonTrivialDestructor(fieldTy)) continue;
 
         std::int64_t off = 0;
         Types::TypeRef resolvedFieldTy = nullptr;
@@ -199,8 +222,7 @@ void InstructionSelector::emitDestructorFieldCleanups() {
                   {MOperand::defVReg(fieldAddr), MOperand::useVReg(thisAddr),
                    MOperand::immediate(off)}});
         }
-        emitDirectCall(fieldClass->destructorMangled, {fieldAddr}, {false}, {8},
-                       /*resultTy=*/nullptr, /*sretResult=*/kInvalidVReg);
+        emitDestroyAt(resolvedFieldTy ? resolvedFieldTy : fieldTy, fieldAddr);
         if (failed_) return;
     }
 }
@@ -498,6 +520,31 @@ std::uint8_t InstructionSelector::floatWidthOf(Types::TypeRef t) const {
     return 8;
 }
 
+VReg InstructionSelector::coerceToFloat(VReg v, Types::TypeRef valTy, Types::TypeRef target) {
+    // Converts a value about to be stored into a float destination of type
+    // `target`. Sema accepts f64 literals for f32/f16 (and implicit f32 -> f64
+    // widening), but the value arrives in its own precision: storing it
+    // unconverted wrote a double's bit pattern into a single-precision slot, so
+    // `f32 a = 3.5` read back as 0. Widths are compute widths (f16 lives in f32
+    // registers). f128 has its own aggregate paths and is left alone.
+    if (!valTy || !target || !isFloatType(target) || isFloat128(target)) return v;
+    const std::uint8_t tw = floatComputeWidthOf(target);
+    if (isFloatType(valTy)) {
+        if (isFloat128(valTy)) return v;
+        const std::uint8_t vw = floatComputeWidthOf(valTy);
+        if (vw == tw) return v;
+        VReg r = fn_->newVReg(RegClass::XMM);
+        emitFW(MOpcode::CvtF2F, {MOperand::defVReg(r), MOperand::useVReg(v)}, tw);
+        return r;
+    }
+    if (valTy->kind == Types::Kind::Int || valTy->kind == Types::Kind::Bool) {
+        VReg r = fn_->newVReg(RegClass::XMM);
+        emitFW(MOpcode::CvtI2F, {MOperand::defVReg(r), MOperand::useVReg(v)}, tw);
+        return r;
+    }
+    return v;
+}
+
 std::uint8_t InstructionSelector::floatComputeWidthOf(Types::TypeRef t) const {
     // f16 is computed in f32 registers (no scalar half arithmetic on x86-64).
     if (isFloat16(t)) return 4;
@@ -700,10 +747,15 @@ void InstructionSelector::classifyFields(Types::TypeRef t, unsigned baseOff,
     for (unsigned b = 0; b < sz; ++b) markScalar(baseOff + b, isFloat);
 }
 
-bool InstructionSelector::hasNonTrivialDestructor(Types::TypeRef t) const {
-    if (!t || t->kind != Types::Kind::Class) return false;
+bool InstructionSelector::hasNonTrivialDestructor(Types::TypeRef t, int depth) const {
+    if (!t || t->kind != Types::Kind::Class || depth > 32) return false;
     const Sema::ClassInfo* ci = classInfoFor(t);
-    return ci && !ci->destructorMangled.empty();
+    if (!ci) return false;
+    if (!ci->destructorMangled.empty()) return true;
+    for (const auto& f : ci->fields) {
+        if (hasNonTrivialDestructor(f.second, depth + 1)) return true;
+    }
+    return false;
 }
 
 InstructionSelector::AggregateAbi
@@ -731,6 +783,13 @@ InstructionSelector::classifyAggregate(Types::TypeRef t) const {
     // that the destructor machinery would run on -- a double destruction. The
     // memory path keeps one object identity in caller-owned storage.
     if (hasNonTrivialDestructor(t)) {
+        r.inMemory = true;
+        return r;
+    }
+    // Every class goes by hidden pointer. A by-value class parameter is a
+    // borrowed view of the caller's object (see appendAggregateArgValues), so
+    // it must always arrive as that object's address, never as register copies.
+    if (t->kind == Types::Kind::Class) {
         r.inMemory = true;
         return r;
     }
@@ -795,6 +854,8 @@ std::unique_ptr<MFunction> InstructionSelector::selectMethod(const AST::Method& 
     const std::string symbol = info.mangledName.empty() ? info.name : info.mangledName;
     const Sema::ClassInfo* savedDtorClass = currentDestructorClass_;
     Types::TypeRef savedDtorClassType = currentDestructorClassType_;
+    const bool savedInConstructor = inConstructor_;
+    inConstructor_ = method.isConstructor;
     currentDestructorClass_ = nullptr;
     currentDestructorClassType_ = nullptr;
     if (method.isDestructor && !info.paramTypes.empty()) {
@@ -807,6 +868,7 @@ std::unique_ptr<MFunction> InstructionSelector::selectMethod(const AST::Method& 
     auto out = selectBody(symbol, &method.attributes, info.paramNames, info.paramTypes,
                           info.returnType, info.isExported, method.body, errorOut);
     currentDestructorClass_ = savedDtorClass;
+    inConstructor_ = savedInConstructor;
     currentDestructorClassType_ = savedDtorClassType;
     return out;
 }
@@ -1365,6 +1427,10 @@ void InstructionSelector::selStatement(const AST::NodePtr& stmt) {
         case AST::NodeType::ReturnStatement:
             selReturn(static_cast<const AST::ReturnStatement&>(*stmt));
             return;
+        case AST::NodeType::TypeAliasDeclaration:
+            // A function-local `type N = T`: purely a sema name; sema has
+            // already resolved every use of N, so there is nothing to emit.
+            return;
         case AST::NodeType::VariableDeclaration:
             selVarDecl(static_cast<const AST::VariableDeclarationExpr&>(*stmt));
             finishStatement();
@@ -1558,6 +1624,7 @@ void InstructionSelector::selReturn(const AST::ReturnStatement& ret) {
             return;
         }
         if (isFloatType(returnType_)) {
+            v = coerceToFloat(v, concreteTypeOf(ret.returnValue.get()), returnType_);
             if (isFloat16(returnType_)) {
                 // Pack the f32 compute value to a half in the XMM return reg's
                 // low 16 bits; the caller expands it.
@@ -1755,12 +1822,7 @@ void InstructionSelector::selVarDecl(const AST::VariableDeclarationExpr& decl) {
         if (decl.initialValue) {
             VReg v = selExpr(decl.initialValue);
             if (failed_) return;
-            Types::TypeRef valTy = concreteTypeOf(decl.initialValue.get());
-            if (valTy && !isFloatType(valTy) && (valTy->kind == Types::Kind::Int || valTy->kind == Types::Kind::Bool)) {
-                VReg fv = fn_->newVReg(RegClass::XMM);
-                emitFW(MOpcode::CvtI2F, {MOperand::defVReg(fv), MOperand::useVReg(v)}, fw);
-                v = fv;
-            }
+            v = coerceToFloat(v, concreteTypeOf(decl.initialValue.get()), ty);
             emitFW(MOpcode::FStore, {MOperand::slot(slot), MOperand::useVReg(v)}, fw);
         }
         return;
@@ -1824,6 +1886,14 @@ void InstructionSelector::selDestructure(const AST::DestructureStatement& destr)
     }
 }
 
+bool InstructionSelector::rootedAtThis(const AST::ExprAST* e) {
+    while (e && e->nodeType() == AST::NodeType::MemberAccess) {
+        e = static_cast<const AST::MemberAccessExpr*>(e)->object.get();
+    }
+    return e && e->nodeType() == AST::NodeType::IdentifierExpr &&
+           static_cast<const AST::IdentifierExpr*>(e)->name == "this";
+}
+
 void InstructionSelector::selAssign(const AST::AssignmentExpr& a) {
     if (!a.target) {
         fail("selector: assignment without a target");
@@ -1848,11 +1918,37 @@ void InstructionSelector::selAssign(const AST::AssignmentExpr& a) {
         if (failed_) return;
         VReg dstAddr = materializeAddr(dst);
         if (failed_) return;
-        // `dst = T(...)` / `dst = f()`: construct/return the rhs directly into dst
-        // (elision) so a class result is not created as a separate temporary that
-        // would be destroyed in addition to dst. Otherwise byte-copy from the rhs
-        // lvalue. (Assignment does not run dst's prior destructor -- a separate,
-        // pre-existing gap -- but this never double-destroys the new value.)
+        // `dst = T(...)` / `dst = f()` for a class that needs destroying: build the
+        // new object in a temporary first (the rhs may still read dst), destroy
+        // dst's old value, then move the new one in. The temporary is not
+        // destroyed: it now lives in dst. A field of `this` inside a constructor
+        // is being initialized, not replaced, so it has no old value to destroy.
+        // (Sema rejects copying such a class out of an lvalue, E2024; the one
+        // lvalue it allows is `@take(p)`, a move out of *p.) `@place` writes
+        // into raw storage, which has nothing to destroy either.
+        if (hasNonTrivialDestructor(tgtTy) && !a.initializes &&
+            !(inConstructor_ && rootedAtThis(a.target.get()))) {
+            const unsigned size = sizeOf(tgtTy);
+            std::uint32_t tmpSlot =
+                fn_->addFrameSlot(std::max(1u, size), std::max(8u, alignOf(tgtTy)), false);
+            VReg tmpAddr = fn_->newVReg();
+            emit({MOpcode::LeaSlot, {MOperand::defVReg(tmpAddr), MOperand::slot(tmpSlot)}});
+            if (!emitAggregatePrvalueInPlace(a.value, tmpAddr)) {
+                if (failed_) return;
+                ElemAddr src = computeLValueAddr(a.value.get());
+                if (failed_) return;
+                emitStructCopy(ElemAddr{tmpAddr, 0}, src, size);
+            }
+            if (failed_) return;
+            emitDestroyAt(tgtTy, dstAddr);
+            if (failed_) return;
+            VReg srcAddr = fn_->newVReg();
+            emit({MOpcode::LeaSlot, {MOperand::defVReg(srcAddr), MOperand::slot(tmpSlot)}});
+            emitStructCopy(ElemAddr{dstAddr, 0}, ElemAddr{srcAddr, 0}, size);
+            return;
+        }
+        // Otherwise construct/return the rhs directly into dst (elision), or
+        // byte-copy from the rhs lvalue.
         if (!emitAggregatePrvalueInPlace(a.value, dstAddr)) {
             ElemAddr src = computeLValueAddr(a.value.get());
             if (failed_) return;
@@ -2133,12 +2229,7 @@ void InstructionSelector::selAssign(const AST::AssignmentExpr& a) {
     VReg v = selExpr(a.value);
     if (failed_) return;
     if (li.isFloat) {
-        Types::TypeRef valTy = concreteTypeOf(a.value.get());
-        if (valTy && !isFloatType(valTy) && (valTy->kind == Types::Kind::Int || valTy->kind == Types::Kind::Bool)) {
-            VReg fv = fn_->newVReg(RegClass::XMM);
-            emitFW(MOpcode::CvtI2F, {MOperand::defVReg(fv), MOperand::useVReg(v)}, li.width);
-            v = fv;
-        }
+        v = coerceToFloat(v, concreteTypeOf(a.value.get()), li.type);
         emitFW(MOpcode::FStore, {MOperand::slot(li.slot), MOperand::useVReg(v)}, li.width);
         return;
     }
@@ -2593,7 +2684,17 @@ bool InstructionSelector::emitCompare(const AST::NodePtr& l, const AST::NodePtr&
         VReg lv = selExpr(l);
         VReg rv = selExpr(r);
         if (failed_) return false;
-        std::uint8_t fw = floatComputeWidthOf(isFloatType(lt) ? lt : rt);
+        // Compare in the wider float type, converting the other operand (a
+        // narrower float, or an integer). Comparing an f32 register against an
+        // f64 one compared mismatched bit patterns: `p.x != 2.5` was true.
+        Types::TypeRef common = lt;
+        if (!isFloatType(lt) ||
+            (isFloatType(rt) && floatComputeWidthOf(rt) > floatComputeWidthOf(lt))) {
+            common = rt;
+        }
+        lv = coerceToFloat(lv, lt, common);
+        rv = coerceToFloat(rv, rt, common);
+        std::uint8_t fw = floatComputeWidthOf(common);
         emitFW(MOpcode::FCmp, {MOperand::useVReg(lv), MOperand::useVReg(rv)}, fw);
         // wasm's f32/f64 compares are already IEEE (false on NaN except !=).
         // x86 ucomisd sets ZF=PF=CF=1 for unordered, so a bare je/jb is wrong.
@@ -2675,8 +2776,16 @@ bool InstructionSelector::emitCompare(const AST::NodePtr& l, const AST::NodePtr&
     emit({MOpcode::Cmp, {MOperand::useVReg(lv), MOperand::useVReg(rv)}});
 
     // Relational ops pick signed vs unsigned condition codes from the operand
-    // types (a comparison is unsigned only if both sides are unsigned).
-    const bool uns = !isSignedOf(lt) && !isSignedOf(rt);
+    // types: unsigned when both sides are unsigned, or when one is unsigned and
+    // the other is a bare integer literal (which is typed signed but has no
+    // signedness of its own). Treating `u64 > 0` as signed made every value
+    // with the top bit set compare as negative.
+    auto isIntLit = [](const AST::NodePtr& n) {
+        return n && n->nodeType() == AST::NodeType::IntegerLiteral;
+    };
+    const bool uns = (!isSignedOf(lt) && !isSignedOf(rt)) ||
+                     (!isSignedOf(lt) && isIntLit(r)) ||
+                     (!isSignedOf(rt) && isIntLit(l));
     if (op == "==") condOut = Cond::EQ;
     else if (op == "!=") condOut = Cond::NE;
     else if (op == "<") condOut = uns ? Cond::ULT : Cond::LT;
@@ -2761,12 +2870,44 @@ bool InstructionSelector::asComparison(const AST::NodePtr& e, AST::NodePtr& lOut
 }
 
 bool InstructionSelector::selCondition(const AST::NodePtr& cond, Cond& condOut) {
+    // Temporaries created while evaluating a condition (`if f(Buf(7)) > 0`)
+    // must be destroyed before the branch, but the condition ends in a
+    // flag-setting compare that a destructor call would clobber. So when the
+    // condition created any: capture the flag as a 0/1 value, run their
+    // destructors, and re-test the value. They used to be skipped entirely
+    // (and a `while` missed the evaluation that exits the loop).
+    const std::size_t before = temporaryCleanups_.size();
+    if (!selConditionRaw(cond, condOut)) return false;
+    if (temporaryCleanups_.size() == before) return true;
+    VReg flag = fn_->newVReg();
+    MInst set{MOpcode::SetCC, {MOperand::defVReg(flag)}};
+    set.cond = condOut;
+    emit(set);
+    for (std::size_t i = temporaryCleanups_.size(); i > before; --i) {
+        emitCleanup(temporaryCleanups_[i - 1]);
+        if (failed_) return false;
+    }
+    temporaryCleanups_.resize(before);
+    VReg zero = fn_->newVReg();
+    emit({MOpcode::MovRI, {MOperand::defVReg(zero), MOperand::immediate(0)}});
+    emit({MOpcode::Cmp, {MOperand::useVReg(flag), MOperand::useVReg(zero)}});
+    condOut = Cond::NE;
+    return true;
+}
+
+bool InstructionSelector::selConditionRaw(const AST::NodePtr& cond, Cond& condOut) {
     if (!cond) { fail("selector: empty condition"); return false; }
 
     AST::NodePtr l, r;
     std::string op;
     if (asComparison(cond, l, r, op)) {
-        return emitCompare(l, r, op, condOut);
+        // An overloaded comparison (`operator ==` on a class) is a call, not a
+        // flag-setting compare: take the value path below, which dispatches to
+        // the operator and tests its bool result.
+        const Sema::ClassInfo* ci = classInfoFor(concreteTypeOf(l.get()));
+        if (!ci || ci->operatorMangled.find(op) == ci->operatorMangled.end()) {
+            return emitCompare(l, r, op, condOut);
+        }
     }
 
     // Fallback: evaluate the expression and compare against zero (value != 0).
@@ -2887,9 +3028,9 @@ VReg InstructionSelector::selExpr(const AST::NodePtr& expr) {
                 }
                 // Bare function name used as a value (e.g. `func<...> f = add`):
                 // emit LEA of the function's symbol, producing its entry point.
-                for (const auto& fi : sema_.functions) {
-                    if (fi.name != id.name && fi.mangledName != id.name) continue;
-                    const std::string sym = fi.mangledName.empty() ? fi.name : fi.mangledName;
+                if (const Sema::FunctionInfo* fi =
+                        lookup(functionIndex().byNameOrMangled, id.name)) {
+                    const std::string sym = fi->mangledName.empty() ? fi->name : fi->mangledName;
                     VReg a = fn_->newVReg();
                     emit({MOpcode::Lea, {MOperand::defVReg(a), MOperand::sym(sym)}});
                     (void)importDllFor(sym);
@@ -2986,16 +3127,15 @@ VReg InstructionSelector::selExpr(const AST::NodePtr& expr) {
                 if (failed_) return kInvalidVReg;
 
                 // Store fn_ptr in the __fn field (always field 0, offset 0)
-                for (const auto& fi : sema_.functions) {
-                    if (fi.name != lam.name && fi.mangledName != lam.name) continue;
-                    const std::string sym = fi.mangledName.empty() ? fi.name : fi.mangledName;
+                if (const Sema::FunctionInfo* fi =
+                        lookup(functionIndex().byNameOrMangled, lam.name)) {
+                    const std::string sym = fi->mangledName.empty() ? fi->name : fi->mangledName;
                     VReg fnAddr = fn_->newVReg();
                     emit({MOpcode::Lea, {MOperand::defVReg(fnAddr), MOperand::sym(sym)}});
                     MInst st{MOpcode::StoreInd,
                              {MOperand::useVReg(heap), MOperand::immediate(0),
                               MOperand::useVReg(fnAddr)}};
                     st.width = 8; st.isSigned = false; emit(st);
-                    break;
                 }
 
                 // Store each captured variable at fieldOffs[ci + 1] (skip __fn)
@@ -3053,9 +3193,9 @@ VReg InstructionSelector::selExpr(const AST::NodePtr& expr) {
                 return heap;
             }
             // Non-capturing lambda: plain function pointer (unchanged).
-            for (const auto& fi : sema_.functions) {
-                if (fi.name != lam.name && fi.mangledName != lam.name) continue;
-                const std::string sym = fi.mangledName.empty() ? fi.name : fi.mangledName;
+            if (const Sema::FunctionInfo* fi =
+                    lookup(functionIndex().byNameOrMangled, lam.name)) {
+                const std::string sym = fi->mangledName.empty() ? fi->name : fi->mangledName;
                 VReg a = fn_->newVReg();
                 emit({MOpcode::Lea, {MOperand::defVReg(a), MOperand::sym(sym)}});
                 return a;
@@ -3177,6 +3317,11 @@ VReg InstructionSelector::selExpr(const AST::NodePtr& expr) {
         }
         case AST::NodeType::MemberAccess: {
             const auto& m = static_cast<const AST::MemberAccessExpr&>(*expr);
+            // `obj[i]` on a class with `operator []` is a call to the operator.
+            if (m.computed) {
+                VReg out = kInvalidVReg;
+                if (selClassOperator("[]", m.object, m.property, out)) return out;
+            }
             // `X.insize`: a compile-time byte size. Sema recorded which type this
             // node measures but not its size, because the layout is decided here:
             // sizeOf() is the same function that places fields, sizes sum-type
@@ -4406,8 +4551,15 @@ VReg InstructionSelector::selInterpolation(const AST::StringLiteral& lit) {
     // Allocate a fixed scratch buffer on the stack, append each literal segment
     // and each formatted value
     // via the __ins_fmt_* helpers (tracking a running `off` cursor), then
-    // NUL-terminate via __ins_fmt_finish. The interpolation's value is the buffer
-    // address (a `text`).
+    // NUL-terminate via __ins_fmt_finish.
+    //
+    // The result is that buffer only when the interpolation is passed directly
+    // as a call argument (`io.println("x=$x")`): the buffer lives until this
+    // function returns, which outlasts the call. Anywhere else -- returned,
+    // stored in a variable, field or global -- the text could outlive the frame,
+    // so it is copied to the heap (and, like any `text`, never freed).
+    const bool stackResult = interpCallArg_ == &lit;
+    interpCallArg_ = nullptr;  // nested interpolations are not call arguments
     const unsigned cap = kInterpBufferSize;
     std::uint32_t bufSlot =
         fn_->addFrameSlot(cap + 1, 16, /*isSpill=*/false);
@@ -4563,21 +4715,17 @@ VReg InstructionSelector::selInterpolation(const AST::StringLiteral& lit) {
                 // char / u8 (1-byte int): store the raw byte directly (matches
                 // the LLVM path's special-case) -- no decimal formatting.
                 if (widthOf(t) == 1) {
-                    // if (off < cap) { buf[off] = v; off++ }
-                    VReg o = loadOff();
-                    VReg addr = fn_->newVReg();
-                    emit({MOpcode::LeaIndex,
-                          {MOperand::defVReg(addr), MOperand::useVReg(bufAddr()),
-                           MOperand::useVReg(o), MOperand::immediate(0)}});
-                    fn_->block(curBlock_).insts.back().scale = 1;
-                    { MInst st{MOpcode::StoreInd,
-                               {MOperand::useVReg(addr), MOperand::immediate(0),
-                                MOperand::useVReg(v)}};
+                    // Append the raw byte through __ins_fmt_raw, which honours
+                    // `cap`. Storing it at buf[off] directly wrote past the end of
+                    // the stack buffer once the output exceeded its capacity.
+                    std::uint32_t byteSlot = fn_->addFrameSlot(1, 1, /*isSpill=*/false);
+                    { MInst st{MOpcode::Store, {MOperand::slot(byteSlot), MOperand::useVReg(v)}};
                       st.width = 1; st.isSigned = false; emit(st); }
-                    VReg one = fn_->newVReg();
-                    emit({MOpcode::MovRI, {MOperand::defVReg(one), MOperand::immediate(1)}});
-                    emit({MOpcode::Add, {MOperand::useDefVReg(o), MOperand::useVReg(one)}});
-                    storeOff(o);
+                    VReg src = fn_->newVReg();
+                    emit({MOpcode::LeaSlot, {MOperand::defVReg(src), MOperand::slot(byteSlot)}});
+                    VReg len = fn_->newVReg();
+                    emit({MOpcode::MovRI, {MOperand::defVReg(len), MOperand::immediate(1)}});
+                    appendRaw(src, len);
                 } else {
                     // off = __ins_fmt_int(buf, cap, off, (i64)v, is_signed)
                     // Sign/zero-extend the value to 64 bits per its signedness.
@@ -4626,12 +4774,110 @@ VReg InstructionSelector::selInterpolation(const AST::StringLiteral& lit) {
         emitRuntimeCall("__ins_fmt_finish", {bufAddr(), capVal(), o},
                         kInvalidVReg, /*returnsFloat=*/false);
     }
-    // The interpolation value is the buffer address.
-    return bufAddr();
+    if (stackResult) {
+        return bufAddr();
+    }
+    // Copy the finished, NUL-terminated text to the heap: n = strlen(buf),
+    // p = malloc(n + 1), memcpy(p, buf, n + 1).
+    VReg n = emitStrlenOf(bufAddr());
+    VReg total = fn_->newVReg();
+    emit({MOpcode::MovRR, {MOperand::defVReg(total), MOperand::useVReg(n)}});
+    VReg one = fn_->newVReg();
+    emit({MOpcode::MovRI, {MOperand::defVReg(one), MOperand::immediate(1)}});
+    emit({MOpcode::Add, {MOperand::useDefVReg(total), MOperand::useVReg(one)}});
+    VReg heap = emitMalloc(total);
+    emitByteLoop(heap, bufAddr(), kInvalidVReg, total);
+    return heap;
 }
 
 VReg InstructionSelector::selBuiltinCall(const AST::BuiltinCallExpr& call) {
     const std::string& name = call.name;
+
+    // @clone(x) / @take(p): sema lowered them to `x.clone()` / `~p` where that
+    // matters; a @clone of a type that owns nothing is the value itself.
+    if (name == "clone" || name == "take") {
+        if (call.lowered) return selExpr(call.lowered);
+        if (call.arguments.empty()) return kInvalidVReg;
+        return selExpr(call.arguments[0]);
+    }
+    // @place(p, v): an assignment that initializes (destroys nothing).
+    if (name == "place") {
+        if (call.lowered && call.lowered->nodeType() == AST::NodeType::AssignmentExpr) {
+            selAssign(static_cast<const AST::AssignmentExpr&>(*call.lowered));
+        }
+        return kInvalidVReg;
+    }
+    // @destroy(p[, n]): destroy the T at p, or the n Ts from p (last first, as
+    // `delete` does). Compiles to nothing when T owns nothing.
+    if (name == "destroy") {
+        if (call.arguments.empty()) return kInvalidVReg;
+        Types::TypeRef pt = concreteTypeOf(call.arguments[0].get());
+        Types::TypeRef elemTy = pt ? pt->element : nullptr;
+        if (!elemTy || !hasNonTrivialDestructor(elemTy)) return kInvalidVReg;
+        VReg ptr = selExpr(call.arguments[0]);
+        if (failed_) return kInvalidVReg;
+        if (call.arguments.size() < 2) {
+            emitDestroyAt(elemTy, ptr);
+            return kInvalidVReg;
+        }
+        VReg n = selExpr(call.arguments[1]);
+        if (failed_) return kInvalidVReg;
+        std::uint32_t ptrSlot = fn_->addFrameSlot(8, 8, false);
+        std::uint32_t countSlot = fn_->addFrameSlot(8, 8, false);
+        auto spill8 = [&](std::uint32_t slot, VReg v) {
+            MInst s{MOpcode::Store, {MOperand::slot(slot), MOperand::useVReg(v)}};
+            s.width = 8; s.isSigned = false;
+            emit(s);
+        };
+        auto reload8 = [&](std::uint32_t slot) {
+            VReg r = fn_->newVReg();
+            MInst l{MOpcode::Load, {MOperand::defVReg(r), MOperand::slot(slot)}};
+            l.width = 8; l.isSigned = false;
+            emit(l);
+            return r;
+        };
+        spill8(ptrSlot, ptr);
+        spill8(countSlot, n);
+        std::uint32_t loopB = fn_->addBlock();
+        std::uint32_t bodyB = fn_->addBlock();
+        std::uint32_t doneB = fn_->addBlock();
+        emit({MOpcode::Jmp, {MOperand::lbl(loopB)}});
+
+        // while (n > 0) { --n; destroy(p + n * size); }
+        curBlock_ = loopB;
+        VReg cur = reload8(countSlot);
+        VReg zero = fn_->newVReg();
+        emit({MOpcode::MovRI, {MOperand::defVReg(zero), MOperand::immediate(0)}});
+        emit({MOpcode::Cmp, {MOperand::useVReg(cur), MOperand::useVReg(zero)}});
+        {
+            MInst jcc{MOpcode::Jcc, {MOperand::lbl(doneB)}};
+            jcc.cond = Cond::LE;
+            emit(jcc);
+        }
+        emit({MOpcode::Jmp, {MOperand::lbl(bodyB)}});
+
+        curBlock_ = bodyB;
+        VReg next = reload8(countSlot);
+        VReg one = fn_->newVReg();
+        emit({MOpcode::MovRI, {MOperand::defVReg(one), MOperand::immediate(1)}});
+        emit({MOpcode::Sub, {MOperand::useDefVReg(next), MOperand::useVReg(one)}});
+        spill8(countSlot, next);
+        VReg size = fn_->newVReg();
+        emit({MOpcode::MovRI,
+              {MOperand::defVReg(size),
+               MOperand::immediate(static_cast<std::int64_t>(std::max(1u, sizeOf(elemTy))))}});
+        VReg off = fn_->newVReg();
+        emit({MOpcode::MovRR, {MOperand::defVReg(off), MOperand::useVReg(next)}});
+        emit({MOpcode::IMul, {MOperand::useDefVReg(off), MOperand::useVReg(size)}});
+        VReg elemPtr = reload8(ptrSlot);
+        emit({MOpcode::Add, {MOperand::useDefVReg(elemPtr), MOperand::useVReg(off)}});
+        emitDestroyAt(elemTy, elemPtr);
+        if (failed_) return kInvalidVReg;
+        emit({MOpcode::Jmp, {MOperand::lbl(loopB)}});
+
+        curBlock_ = doneB;
+        return kInvalidVReg;
+    }
 
 
     // @utf16("literal"): intern a wide (UTF-16LE) string constant and yield a
@@ -4948,12 +5194,16 @@ VReg InstructionSelector::selBuiltinCall(const AST::BuiltinCallExpr& call) {
             emit(c);
         } else {
             // Linux: exit(60), exit code 1 in RDI, syscall number 60 in RAX.
+            // Both values are materialized before either register is pinned (as
+            // the mmap path does): defining `code` after RAX was written let the
+            // allocator place it in RAX, so the syscall ran as write(1) and the
+            // program carried on.
             VReg num = fn_->newVReg();
             emit({MOpcode::MovRI, {MOperand::defVReg(num), MOperand::immediate(60)}});
-            emit({MOpcode::MovRR, {MOperand::defPhys(PhysReg::RAX), MOperand::useVReg(num)}});
             VReg code = fn_->newVReg();
             emit({MOpcode::MovRI, {MOperand::defVReg(code), MOperand::immediate(1)}});
             emit({MOpcode::MovRR, {MOperand::defPhys(PhysReg::RDI), MOperand::useVReg(code)}});
+            emit({MOpcode::MovRR, {MOperand::defPhys(PhysReg::RAX), MOperand::useVReg(num)}});
             MInst sys{MOpcode::Syscall, {}};
             sys.clobbers = abi_.callerSaved;
             emit(sys);
@@ -4967,6 +5217,31 @@ VReg InstructionSelector::selBuiltinCall(const AST::BuiltinCallExpr& call) {
 
 void InstructionSelector::emitByteLoop(VReg destPtr, VReg srcPtr, VReg valByte,
                                        VReg count) {
+    if (!wasmTarget_) {
+        // x86-64: `rep movsb` / `rep stosb`. The loop below moved one byte per
+        // iteration (~0.5 GB/s); the string instructions run at memory speed on
+        // anything with ERMSB. The registers are listed as operands so the
+        // allocator keeps them live from these moves to the instruction.
+        emit({MOpcode::MovRR, {MOperand::defPhys(PhysReg::RDI), MOperand::useVReg(destPtr)}});
+        if (srcPtr != kInvalidVReg) {
+            emit({MOpcode::MovRR, {MOperand::defPhys(PhysReg::RSI), MOperand::useVReg(srcPtr)}});
+        } else {
+            emit({MOpcode::MovRR, {MOperand::defPhys(PhysReg::RAX), MOperand::useVReg(valByte)}});
+        }
+        emit({MOpcode::MovRR, {MOperand::defPhys(PhysReg::RCX), MOperand::useVReg(count)}});
+        MInst rep = srcPtr != kInvalidVReg
+                        ? MInst{MOpcode::RepMovsb,
+                                {MOperand::usePhys(PhysReg::RDI), MOperand::usePhys(PhysReg::RSI),
+                                 MOperand::usePhys(PhysReg::RCX)}}
+                        : MInst{MOpcode::RepStosb,
+                                {MOperand::usePhys(PhysReg::RDI), MOperand::usePhys(PhysReg::RAX),
+                                 MOperand::usePhys(PhysReg::RCX)}};
+        rep.clobbers = srcPtr != kInvalidVReg
+                           ? std::vector<PhysReg>{PhysReg::RDI, PhysReg::RSI, PhysReg::RCX}
+                           : std::vector<PhysReg>{PhysReg::RDI, PhysReg::RCX};
+        emit(rep);
+        return;
+    }
     // Counter slot so `i` survives across the loop blocks (no SSA phi here).
     std::uint32_t iSlot = fn_->addFrameSlot(8, 8, /*isSpill=*/false);
     VReg zero = fn_->newVReg();
@@ -5095,6 +5370,13 @@ VReg InstructionSelector::emitMalloc(VReg size) {
         VReg flags = fn_->newVReg();
         emit({MOpcode::MovRI, {MOperand::defVReg(flags), MOperand::immediate(0)}});
         return emitSimpleImportCall("HeapAlloc", "kernel32.dll", {heap, flags, size});
+    }
+    // System V: the size-class allocator in the core runtime (__ins_heap_alloc).
+    // A raw mmap per allocation cost a syscall and a whole page per object --
+    // ~8 us and 4 KiB for a 16-byte node. The allocator itself still reaches
+    // the kernel through the mmap path below for its arenas and large blocks.
+    if (!inHeapRuntime()) {
+        return emitRuntimeCall("__ins_heap_alloc", {size}, kInvalidVReg, false);
     }
     // Linux: mmap(NULL, size, PROT_READ|PROT_WRITE=3, MAP_PRIVATE|MAP_ANONYMOUS=0x22,
     //             fd=-1, offset=0)  via syscall 9. Result (the mapping) in RAX.
@@ -5266,8 +5548,14 @@ void InstructionSelector::emitFree(VReg ptr, VReg size) {
         return;
     }
 
-    // Linux: munmap(ptr, size) via syscall 11. The size must match the mmap
-    // allocation size, which scalar `delete` can compute from the pointee type.
+    // System V: return the block to the runtime allocator, which reads the
+    // block's size from its header (so `size` is not needed here).
+    if (!inHeapRuntime()) {
+        (void)emitRuntimeCall("__ins_heap_free", {ptr}, kInvalidVReg, false);
+        return;
+    }
+    // Linux: munmap(ptr, size) via syscall 11 -- only the allocator itself
+    // releases memory to the kernel, with the size it recorded.
     static const PhysReg kSysRegs[3] = {PhysReg::RAX, PhysReg::RDI, PhysReg::RSI};
     VReg num = fn_->newVReg();
     emit({MOpcode::MovRI, {MOperand::defVReg(num), MOperand::immediate(11)}});
@@ -5749,7 +6037,13 @@ VReg InstructionSelector::selArg(const AST::NodePtr& arg) {
         if (failed_) return kInvalidVReg;
         return materializeAddr(a);
     }
-    return selExpr(arg);
+    // An interpolated string passed straight to a call may stay in its stack
+    // buffer (see selInterpolation); mark it for the duration of this argument.
+    const AST::ExprAST* saved = interpCallArg_;
+    interpCallArg_ = arg.get();
+    VReg v = selExpr(arg);
+    interpCallArg_ = saved;
+    return v;
 }
 
 bool InstructionSelector::isAggregatePrvalueTemp(const AST::ExprAST* node) {
@@ -5784,7 +6078,14 @@ void InstructionSelector::appendAggregateArgValues(
     AggregateAbi cls = classifyAggregate(ty);
     if (cls.inMemory) {
         ElemAddr pass = addr;
-        if (!isAggregatePrvalueTemp(argNode)) {
+        // A class argument is BORROWED: the callee receives the caller's own
+        // object (sema rejects writes to its fields and returning it by value),
+        // so nothing is copied and no second object is destroyed. Copying it
+        // used to duplicate any pointer the class owned, and destroying the copy
+        // freed memory the caller still used. A prvalue temporary is passed the
+        // same way and destroyed by the caller after the statement.
+        const bool borrowed = ty && ty->kind == Types::Kind::Class;
+        if (!borrowed && !isAggregatePrvalueTemp(argNode)) {
             unsigned sz = sizeOf(ty), al = alignOf(ty);
             std::uint32_t tmp = fn_->addFrameSlot(sz ? sz : 8, al ? al : 8, false);
             VReg copyAddr = fn_->newVReg();
@@ -6869,8 +7170,7 @@ void InstructionSelector::selDelete(const AST::DeleteExpression& de) {
     spill8(totalSlot, total);
     spill8(countSlot, count);
 
-    const Sema::ClassInfo* ci = classInfoFor(elemTy);
-    if (ci && !ci->destructorMangled.empty()) {
+    if (hasNonTrivialDestructor(elemTy)) {
         // Destruct arrays in reverse construction order:
         //   i = count; while (i != 0) { --i; dtor(ptr + i*elemSz); }
         VReg elemSzV = fn_->newVReg();
@@ -6912,8 +7212,7 @@ void InstructionSelector::selDelete(const AST::DeleteExpression& de) {
         VReg elemPtr = fn_->newVReg();
         emit({MOpcode::MovRR, {MOperand::defVReg(elemPtr), MOperand::useVReg(userPtr)}});
         emit({MOpcode::Add, {MOperand::useDefVReg(elemPtr), MOperand::useVReg(off)}});
-        emitDirectCall(ci->destructorMangled, {elemPtr}, {false}, {8},
-                       /*resultTy=*/nullptr, /*sretResult=*/kInvalidVReg);
+        emitDestroyAt(elemTy, elemPtr);
         if (failed_) return;
         emit({MOpcode::Jmp, {MOperand::lbl(loopB)}});
 
@@ -6938,6 +7237,13 @@ InstructionSelector::computeLValueAddr(const AST::ExprAST* node) {
         case AST::NodeType::MemberAccess: {
             const auto& m = static_cast<const AST::MemberAccessExpr&>(*node);
             if (m.computed) {
+                // `obj[i]` through `operator []` returning an aggregate: the
+                // address of the call's result storage.
+                VReg out = kInvalidVReg;
+                if (selClassOperator("[]", m.object, m.property, out)) {
+                    if (failed_) return {};
+                    return ElemAddr{out, 0};
+                }
                 Types::TypeRef elemTy = nullptr;
                 return computeElementAddr(m, elemTy);
             }
@@ -7000,10 +7306,10 @@ InstructionSelector::computeLValueAddr(const AST::ExprAST* node) {
                 // symbol. This is what makes `&func` / `cast<u64>(&func)` produce
                 // a callable function pointer, as required for C callbacks such
                 // as a Win32 WNDPROC or any fnCall<...> target.
-                for (const auto& fi : sema_.functions) {
-                    if (fi.name != id.name && fi.mangledName != id.name) continue;
+                if (const Sema::FunctionInfo* fi =
+                        lookup(functionIndex().byNameOrMangled, id.name)) {
                     const std::string sym =
-                        fi.mangledName.empty() ? fi.name : fi.mangledName;
+                        fi->mangledName.empty() ? fi->name : fi->mangledName;
                     VReg a = fn_->newVReg();
                     emit({MOpcode::Lea, {MOperand::defVReg(a), MOperand::sym(sym)}});
                     // Taking a function's address implies it may be called, so
@@ -7049,6 +7355,12 @@ InstructionSelector::computeLValueAddr(const AST::ExprAST* node) {
         }
         case AST::NodeType::BuiltinCall: {
             const auto& b = static_cast<const AST::BuiltinCallExpr&>(*node);
+            // @take(p) is the lvalue *p; @clone of a type that owns nothing is
+            // its argument (copied by the consumer).
+            if (b.name == "clone" || b.name == "take") {
+                if (b.lowered) return computeLValueAddr(b.lowered.get());
+                if (!b.arguments.empty()) return computeLValueAddr(b.arguments[0].get());
+            }
             VReg addr = selBuiltinCall(b);
             if (failed_) return {};
             return ElemAddr{addr, 0};
@@ -7069,6 +7381,28 @@ InstructionSelector::computeLValueAddr(const AST::ExprAST* node) {
                 return materializeNewSlice(static_cast<const AST::NewExpression&>(*node));
             }
             fail("selector: scalar new is a pointer, not an aggregate lvalue");
+            return {};
+        }
+        case AST::NodeType::BinaryOperation:
+        case AST::NodeType::EqualityCheck: {
+            // An overloaded operator that returns a struct/class (`V z = x + y`)
+            // is a call; like FunctionCall, its value is the address of the
+            // result storage.
+            AST::NodePtr l, r;
+            std::string op;
+            if (node->nodeType() == AST::NodeType::BinaryOperation) {
+                const auto& b = static_cast<const AST::BinaryOperationExpr&>(*node);
+                l = b.lhs; r = b.rhs; op = b.op;
+            } else {
+                const auto& e = static_cast<const AST::EqualityCheckExpr&>(*node);
+                l = e.left; r = e.right; op = e.op;
+            }
+            VReg out = kInvalidVReg;
+            if (selClassOperator(op, l, r, out)) {
+                if (failed_) return {};
+                return ElemAddr{out, 0};
+            }
+            fail("selector: expression is not an addressable lvalue");
             return {};
         }
         default:
@@ -7124,23 +7458,39 @@ VReg InstructionSelector::selMemberLoad(const AST::MemberAccessExpr& m) {
     return v;
 }
 
+const InstructionSelector::FunctionIndex& InstructionSelector::functionIndex() const {
+    if (fnIndex_.built) return fnIndex_;
+    // emplace never overwrites, so every key maps to the first matching entry,
+    // exactly what the linear scans these maps replace returned.
+    for (const auto& fi : sema_.functions) {
+        fnIndex_.byNameOrMangled.emplace(fi.name, &fi);
+        fnIndex_.byNameOrMangled.emplace(fi.mangledName, &fi);
+        fnIndex_.byMangled.emplace(fi.mangledName, &fi);
+        fnIndex_.bySymbol.emplace(fi.mangledName.empty() ? fi.name : fi.mangledName, &fi);
+        if (!fi.mangledName.empty()) fnIndex_.mangledByName.emplace(fi.name, &fi);
+        if (fi.isExternal && fi.decl) {
+            fnIndex_.externByNameOrMangled.emplace(fi.name, &fi);
+            fnIndex_.externByNameOrMangled.emplace(fi.mangledName, &fi);
+        }
+    }
+    fnIndex_.built = true;
+    return fnIndex_;
+}
+
 std::string InstructionSelector::importDllFor(const std::string& name) const {
     std::string dll;
-    for (const auto& fi : sema_.functions) {
-        if (!fi.isExternal || !fi.decl) continue;
-        // Extern functions keep their source name; match it (or the mangled one).
-        if (fi.name != name && fi.mangledName != name) continue;
-        // This extern is being referenced. Inspect its link directives:
-        //   dll("lib.dll")  -> PE import table (first one wins; Windows only).
-        //   lib("name")     -> ELF shared library to link (`-lname`), repeatable.
-        for (const auto& attr : fi.decl->attributes) {
-            if (attr.name == "dll" && !attr.value.empty() && dll.empty()) {
-                dll = attr.value;
-            } else if (attr.name == "lib" && !attr.value.empty()) {
-                requiredLibs_.insert(attr.value);
-            }
+    // Extern functions keep their source name; match it (or the mangled one).
+    const Sema::FunctionInfo* fi = lookup(functionIndex().externByNameOrMangled, name);
+    if (!fi) return dll;
+    // This extern is being referenced. Inspect its link directives:
+    //   dll("lib.dll")  -> PE import table (first one wins; Windows only).
+    //   lib("name")     -> ELF shared library to link (`-lname`), repeatable.
+    for (const auto& attr : fi->decl->attributes) {
+        if (attr.name == "dll" && !attr.value.empty() && dll.empty()) {
+            dll = attr.value;
+        } else if (attr.name == "lib" && !attr.value.empty()) {
+            requiredLibs_.insert(attr.value);
         }
-        break;  // matched the referenced function; no other decl shares its name
     }
     return dll;
 }
@@ -7607,10 +7957,7 @@ bool InstructionSelector::selMethodCall(const AST::FunctionCallExpr& call, VReg&
     const std::string& mangled = mit->second;
 
     // Find the method's FunctionInfo for parameter typing (paramTypes[0] = this).
-    const Sema::FunctionInfo* mInfo = nullptr;
-    for (const auto& fi : sema_.functions) {
-        if (fi.mangledName == mangled) { mInfo = &fi; break; }
-    }
+    const Sema::FunctionInfo* mInfo = lookup(functionIndex().byMangled, mangled);
 
     // Compute the `this` pointer: if the object is already a pointer, its value
     // is `this`; otherwise take the object's lvalue address.
@@ -7764,6 +8111,12 @@ bool InstructionSelector::tryEmitConstructorInPlace(const AST::ExprAST* init,
 
 bool InstructionSelector::emitAggregatePrvalueInPlace(const AST::NodePtr& init,
                                                       VReg destAddr) {
+    // `@clone(x)` of an owning class is a `x.clone()` call: build it in place.
+    if (init && init->nodeType() == AST::NodeType::BuiltinCall) {
+        const auto& b = static_cast<const AST::BuiltinCallExpr&>(*init);
+        if (b.name == "clone" && b.lowered) return emitAggregatePrvalueInPlace(b.lowered, destAddr);
+        return false;
+    }
     // Constructor call: build directly into destAddr.
     if (tryEmitConstructorInPlace(init.get(), destAddr)) return true;
     // Non-constructor call returning an in-memory aggregate: thread destAddr as
@@ -7778,6 +8131,34 @@ bool InstructionSelector::emitAggregatePrvalueInPlace(const AST::NodePtr& init,
             pendingAggResultDest_ = destAddr;
             selExpr(init);
             pendingAggResultDest_ = kInvalidVReg;  // defensive; selCall also clears
+            return true;
+        }
+    }
+    // An overloaded operator returning an in-memory aggregate (`V z = x + y`,
+    // `V e = list[i]`) is a call too. Without this its result went to a
+    // temporary that was copied into the destination and then destroyed, which
+    // for a class owning memory frees what the destination now points at.
+    if (init) {
+        AST::NodePtr lhs;
+        std::string op;
+        if (init->nodeType() == AST::NodeType::BinaryOperation) {
+            const auto& b = static_cast<const AST::BinaryOperationExpr&>(*init);
+            lhs = b.lhs; op = b.op;
+        } else if (init->nodeType() == AST::NodeType::EqualityCheck) {
+            const auto& e = static_cast<const AST::EqualityCheckExpr&>(*init);
+            lhs = e.left; op = e.op;
+        } else if (init->nodeType() == AST::NodeType::MemberAccess &&
+                   static_cast<const AST::MemberAccessExpr&>(*init).computed) {
+            lhs = static_cast<const AST::MemberAccessExpr&>(*init).object;
+            op = "[]";
+        }
+        const Sema::ClassInfo* ci = lhs ? classInfoFor(concreteTypeOf(lhs.get())) : nullptr;
+        Types::TypeRef rty = concreteTypeOf(init.get());
+        if (ci && ci->operatorMangled.count(op) && isAggregateType(rty) &&
+            classifyAggregate(rty).inMemory) {
+            pendingAggResultDest_ = destAddr;
+            selExpr(init);
+            pendingAggResultDest_ = kInvalidVReg;
             return true;
         }
     }
@@ -7898,6 +8279,10 @@ bool InstructionSelector::selClassOperator(const std::string& op, const AST::Nod
     auto oit = ci->operatorMangled.find(op);
     if (oit == ci->operatorMangled.end()) return false;  // no overload for this op
     const std::string& mangled = oit->second;
+    // Committed to an operator call: claim any pending elision destination
+    // before the operands are evaluated (nested calls must not see it).
+    const VReg elideDest = pendingAggResultDest_;
+    pendingAggResultDest_ = kInvalidVReg;
 
     // this = address of lhs object (value class) or its pointer value.
     VReg thisPtr;
@@ -7910,10 +8295,46 @@ bool InstructionSelector::selClassOperator(const std::string& op, const AST::Nod
     }
     if (failed_) { out = kInvalidVReg; return true; }
 
-    std::vector<VReg> argVRegs{thisPtr};
-    std::vector<bool> argIsFloat{false};
-    std::vector<std::uint8_t> argFloatW{8};
-    std::vector<bool> argIsAggMem{false};
+    // The operator's result type is the call/binary expression's type. Use the
+    // operator method's recorded return type via its FunctionInfo when available.
+    Types::TypeRef resultTy = nullptr;
+    if (const Sema::FunctionInfo* fi = lookup(functionIndex().byMangled, mangled)) {
+        resultTy = fi->returnType;
+    }
+
+    std::vector<VReg> argVRegs;
+    std::vector<bool> argIsFloat;
+    std::vector<std::uint8_t> argFloatW;
+    std::vector<bool> argIsAggMem;
+    // An operator returning a struct/class (`operator +(V r) -> V`) returns
+    // through a result temporary, exactly as a method call does: a hidden
+    // pointer ahead of `this` for memory-class results, or registers that are
+    // reassembled into the temporary. Passing neither made the callee write its
+    // result through whatever was in the hidden-pointer register.
+    VReg sretTempAddr = kInvalidVReg;
+    AggregateAbi retCls;
+    bool retInRegs = false;
+    if (isAggregateType(resultTy)) {
+        retCls = classifyAggregate(resultTy);
+        if (elideDest != kInvalidVReg && retCls.inMemory) {
+            // Return-value elision into the caller's destination: no temporary.
+            sretTempAddr = elideDest;
+        } else {
+            unsigned sz = sizeOf(resultTy), al = alignOf(resultTy);
+            std::uint32_t tmp = fn_->addFrameSlot(sz ? sz : 8, al ? al : 8, false);
+            sretTempAddr = fn_->newVReg();
+            emit({MOpcode::LeaSlot, {MOperand::defVReg(sretTempAddr), MOperand::slot(tmp)}});
+            registerTemporaryCleanup(resultTy, tmp);
+        }
+        if (retCls.inMemory) {
+            argVRegs.push_back(sretTempAddr); argIsFloat.push_back(false);
+            argFloatW.push_back(8); argIsAggMem.push_back(true);
+        } else {
+            retInRegs = true;
+        }
+    }
+    argVRegs.push_back(thisPtr); argIsFloat.push_back(false);
+    argFloatW.push_back(8); argIsAggMem.push_back(false);
     Types::TypeRef rty = concreteTypeOf(r.get());
     if (isFloat128(rty)) {
         fail("selector: f128 call ABI is not supported yet");
@@ -7941,11 +8362,13 @@ bool InstructionSelector::selClassOperator(const std::string& op, const AST::Nod
     }
     if (failed_) { out = kInvalidVReg; return true; }
 
-    // The operator's result type is the call/binary expression's type. Use the
-    // operator method's recorded return type via its FunctionInfo when available.
-    Types::TypeRef resultTy = nullptr;
-    for (const auto& fi : sema_.functions) {
-        if (fi.mangledName == mangled) { resultTy = fi.returnType; break; }
+    if (sretTempAddr != kInvalidVReg) {
+        // The value of an aggregate-returning operator is its result's address.
+        out = emitDirectCall(mangled, argVRegs, argIsFloat, argFloatW, resultTy,
+                             retInRegs ? kInvalidVReg : sretTempAddr,
+                             retInRegs ? &retCls : nullptr,
+                             retInRegs ? sretTempAddr : kInvalidVReg);
+        return true;
     }
     out = emitDirectCall(mangled, argVRegs, argIsFloat, argFloatW, resultTy, kInvalidVReg);
     return true;
@@ -8085,11 +8508,8 @@ VReg InstructionSelector::selCall(const AST::FunctionCallExpr& call) {
         const std::string& srcName =
             static_cast<const AST::IdentifierExpr&>(*call.callee).name;
         target = srcName;
-        for (const auto& fi : sema_.functions) {
-            if (fi.name == srcName && !fi.mangledName.empty()) {
-                target = fi.mangledName;
-                break;
-            }
+        if (const Sema::FunctionInfo* fi = lookup(functionIndex().mangledByName, srcName)) {
+            target = fi->mangledName;
         }
     } else {
         fail("selector: unresolved call target");
@@ -8109,9 +8529,8 @@ VReg InstructionSelector::selCall(const AST::FunctionCallExpr& call) {
     // slice arguments such as an array or `new T[n]` passed to a `T[]` param).
     const std::vector<Types::TypeRef>* calleeParams = nullptr;
     if (!isIndirect && !target.empty()) {
-        for (const auto& fi : sema_.functions) {
-            const std::string& sym = fi.mangledName.empty() ? fi.name : fi.mangledName;
-            if (sym == target) { calleeParams = &fi.paramTypes; break; }
+        if (const Sema::FunctionInfo* fi = lookup(functionIndex().bySymbol, target)) {
+            calleeParams = &fi->paramTypes;
         }
     }
 
@@ -8215,17 +8634,22 @@ VReg InstructionSelector::selCall(const AST::FunctionCallExpr& call) {
             }
             continue;
         }
-        bool isF = isFloatType(aty);
+        // A float parameter takes the argument in the parameter's precision
+        // (an f64 literal passed to an f32 parameter, say).
+        Types::TypeRef pty = (expected && isFloatType(expected) && !isFloat128(expected))
+                                 ? expected : aty;
+        bool isF = isFloatType(pty);
         VReg av = selArg(arg);
         if (failed_) return kInvalidVReg;
-        if (isFloat16(aty)) {
+        if (pty != aty) av = coerceToFloat(av, aty, pty);
+        if (isFloat16(pty)) {
             VReg h = fn_->newVReg(RegClass::XMM);
             emitFW(MOpcode::CvtF32ToF16, {MOperand::defVReg(h), MOperand::useVReg(av)}, 4);
             av = h;
         }
         argVRegs.push_back(av);
         argIsFloat.push_back(isF);
-        argFloatW.push_back(isFloat16(aty) ? 4 : (isF ? floatWidthOf(aty) : 8));
+        argFloatW.push_back(isFloat16(pty) ? 4 : (isF ? floatWidthOf(pty) : 8));
         argIsAggMem.push_back(false);
         if (failed_) return kInvalidVReg;
     }

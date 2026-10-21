@@ -22,6 +22,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <extra/ast.hpp>
@@ -135,6 +136,39 @@ private:
     // choke point every call site uses to inspect an extern's link directives.
     mutable std::set<std::string> requiredLibs_;
 
+    // Name lookups into sema_.functions. Call sites used to scan the whole list
+    // (three scans per direct call), which made selection quadratic in program
+    // size. Each map keeps the *first* matching FunctionInfo, preserving the
+    // scans' first-match semantics. Built on first use; sema_ is immutable for
+    // the selector's lifetime, so the pointers stay valid.
+    struct FunctionIndex {
+        std::unordered_map<std::string, const Sema::FunctionInfo*> byNameOrMangled;
+        std::unordered_map<std::string, const Sema::FunctionInfo*> byMangled;
+        std::unordered_map<std::string, const Sema::FunctionInfo*> bySymbol;
+        std::unordered_map<std::string, const Sema::FunctionInfo*> mangledByName;
+        std::unordered_map<std::string, const Sema::FunctionInfo*> externByNameOrMangled;
+        bool built = false;
+    };
+    mutable FunctionIndex fnIndex_;
+
+    // The call argument currently being selected (set by selArg), so an
+    // interpolated string passed directly to a call can keep its stack buffer.
+    const AST::ExprAST* interpCallArg_ = nullptr;
+
+    // True while selecting the core runtime's allocator (__ins_heap_alloc /
+    // __ins_heap_free). Inside it @malloc / @free lower to the raw OS mapping
+    // calls; everywhere else on System V they call the allocator.
+    bool inHeapRuntime() const {
+        return fn_ && (fn_->name() == "__ins_heap_alloc" || fn_->name() == "__ins_heap_free");
+    }
+    const FunctionIndex& functionIndex() const;
+    static const Sema::FunctionInfo* lookup(
+        const std::unordered_map<std::string, const Sema::FunctionInfo*>& map,
+        const std::string& key) {
+        auto it = map.find(key);
+        return it == map.end() ? nullptr : it->second;
+    }
+
     // Monotonic counter for naming string-literal symbols (.Lstr.<n>). Persists
     // across functions (the selector instance is reused for the whole module) so
     // names stay unique within the shared object.
@@ -163,6 +197,11 @@ private:
     AggregateAbi sretRetCls_;
 
     const Sema::ClassInfo* currentDestructorClass_ = nullptr;
+    // True while selecting a constructor body (its `this` fields are being
+    // initialized, so assigning one does not destroy a previous value).
+    bool inConstructor_ = false;
+    // True for `this.f`, `this.f.g`, `this.a[i]`: storage inside `this`.
+    static bool rootedAtThis(const AST::ExprAST* e);
     Types::TypeRef currentDestructorClassType_ = nullptr;
 
     // Loop target stack for `break` / `skip` (continue). Each enclosing loop
@@ -215,6 +254,9 @@ private:
     void maybeRegisterCleanup(Types::TypeRef type, std::uint32_t slot);
     void registerTemporaryCleanup(Types::TypeRef type, std::uint32_t slot);
     void emitCleanup(const Cleanup& cleanup);
+    // Destroys the object of class type `t` at `addr`: its destructor, or (for a
+    // class without one) each field that needs destroying, in reverse order.
+    void emitDestroyAt(Types::TypeRef t, VReg addr);
     // `skipSlot`, when not kNoCleanupSlot, names one frame slot whose cleanup is
     // omitted from this emission. Used for NRVO: a local returned by value has
     // been moved into the caller's storage, so its destructor must not run on the
@@ -518,6 +560,7 @@ private:
     // Lowers a condition expression into a Cmp + the Cond for a conditional
     // branch that is TAKEN when the condition is TRUE.
     bool selCondition(const AST::NodePtr& cond, Cond& condOut);
+    bool selConditionRaw(const AST::NodePtr& cond, Cond& condOut);
 
     // maps an Insty type to a machine width in bytes (1/2/4/8).
     unsigned widthOf(Types::TypeRef t) const;
@@ -572,6 +615,7 @@ private:
     // to 16 bits at memory/ABI boundaries. f32/f64 compute at their storage width.
     // (f128 is never in a scalar XMM; it is handled as a 16-byte aggregate.)
     std::uint8_t floatComputeWidthOf(Types::TypeRef t) const;
+    VReg coerceToFloat(VReg v, Types::TypeRef valTy, Types::TypeRef target);
     // If `to` is f16, round an f32-register value to half precision (kept as
     // f32). Otherwise returns the value unchanged.
     VReg narrowToHalfIfNeeded(VReg v, Types::TypeRef to);
@@ -684,10 +728,10 @@ private:
     // reported as a single INTEGER eightbyte sized to the type (a convenience for
     // callers that only special-case aggregates).
 
-    // True for a class with a non-trivial destructor (one whose destructor runs
-    // via the cleanup machinery). Such types are passed/returned in memory so the
-    // object keeps a single identity and is destroyed exactly once.
-    bool hasNonTrivialDestructor(Types::TypeRef t) const;
+    // True for a class that needs destroying: it has a destructor, or a field
+    // (transitively) that does. Such objects run through the cleanup machinery
+    // and are destroyed exactly once.
+    bool hasNonTrivialDestructor(Types::TypeRef t, int depth = 0) const;
     // Recursively assigns each scalar field of an aggregate to eightbyte 0/1,
     // merging SSE/INTEGER classes (used by classifyAggregate for System V).
     void classifyFields(Types::TypeRef t, unsigned baseOff,

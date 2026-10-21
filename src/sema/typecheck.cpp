@@ -27,7 +27,17 @@ static bool isScopePath(const AST::ExprAST* node) {
 void Checker::pushScope() { scopes_.emplace_back(); }
 
 void Checker::popScope() {
-    if (!scopes_.empty()) scopes_.pop_back();
+    if (scopes_.empty()) return;
+    // Undo this scope's local `type` aliases, newest first.
+    auto& undo = scopes_.back().shadowedAliases;
+    for (auto it = undo.rbegin(); it != undo.rend(); ++it) {
+        if (it->second) {
+            typeAliases_[it->first] = *it->second;
+        } else {
+            typeAliases_.erase(it->first);
+        }
+    }
+    scopes_.pop_back();
 }
 
 bool Checker::declareLocal(const std::string& name, Types::TypeRef type,
@@ -40,7 +50,102 @@ bool Checker::declareLocal(const std::string& name, Types::TypeRef type,
         return false;
     }
     cur[name] = type ? type : types_.errorType();
+    // A later local of the same name is an ordinary (owned) variable.
+    borrowedParams_.erase(name);
     return true;
+}
+
+bool Checker::declareParam(const std::string& name, Types::TypeRef type,
+                           const AST::ExprAST* at) {
+    if (!declareLocal(name, type, at)) return false;
+    // A by-value class parameter is a read-only view of the caller's object:
+    // the backend passes the object itself, not a copy.
+    if (type && type->kind == Types::Kind::Class) borrowedParams_.insert(name);
+    return true;
+}
+
+const AST::IdentifierExpr* Checker::borrowedWriteRoot(const AST::NodePtr& target) const {
+    // Walks `b.field.inner` / `b.arr[i]` back to its root. A step through a
+    // pointer, slice or text writes into the pointee, not into the parameter's
+    // own storage, and is allowed.
+    const AST::ExprAST* cur = target.get();
+    while (cur && cur->nodeType() == AST::NodeType::MemberAccess) {
+        const auto* m = static_cast<const AST::MemberAccessExpr*>(cur);
+        if (!m->object) return nullptr;
+        auto it = result_.exprTypes.find(m->object.get());
+        if (it != result_.exprTypes.end() && it->second &&
+            (it->second->kind == Types::Kind::Pointer ||
+             it->second->kind == Types::Kind::Slice ||
+             it->second->kind == Types::Kind::Text)) {
+            return nullptr;
+        }
+        cur = m->object.get();
+    }
+    if (cur && cur->nodeType() == AST::NodeType::IdentifierExpr) {
+        const auto* id = static_cast<const AST::IdentifierExpr*>(cur);
+        if (borrowedParams_.count(id->name)) return id;
+    }
+    return nullptr;
+}
+
+bool Checker::isOwningType(Types::TypeRef t, int depth) const {
+    if (!t || t->kind != Types::Kind::Class || depth > 32) return false;
+    for (const auto& ci : result_.classes) {
+        if (ci.name != t->name) continue;
+        if (!ci.destructorMangled.empty()) return true;
+        for (const auto& f : ci.fields) {
+            if (isOwningType(f.second, depth + 1)) return true;
+        }
+        return false;
+    }
+    return false;
+}
+
+bool Checker::rejectImplicitCopy(const AST::NodePtr& value, Types::TypeRef t) {
+    // Only a read out of existing storage is a copy. A constructor call, a
+    // by-value return or an operator result is a fresh object that is moved
+    // into place.
+    if (!value || !isLValue(value) || !isOwningType(t)) return false;
+    if (!instantiationContext_.empty() &&
+        !copyReportedContexts_.insert(instantiationContext_).second) {
+        return true;  // one report per instantiation is enough
+    }
+    std::string what = "the value";
+    if (value->nodeType() == AST::NodeType::IdentifierExpr) {
+        what = "'" + static_cast<const AST::IdentifierExpr*>(value.get())->name + "'";
+    } else if (value->nodeType() == AST::NodeType::MemberAccess) {
+        const auto* m = static_cast<const AST::MemberAccessExpr*>(value.get());
+        if (m->computed) {
+            what = "an element";
+        } else if (m->property && m->property->nodeType() == AST::NodeType::IdentifierExpr) {
+            what = "field '" + static_cast<const AST::IdentifierExpr*>(m->property.get())->name + "'";
+        }
+    } else if (value->nodeType() == AST::NodeType::DereferenceExpr) {
+        what = "the pointee";
+    }
+    const std::string cls = types_.toString(t);
+    std::string msg = "cannot copy " + what + ": class " + cls +
+                      " owns resources, and a bitwise copy would free them twice";
+    if (!instantiationContext_.empty()) {
+        msg += " (in " + instantiationContext_ + ")";
+    }
+    emit("E2024", msg, instantiationSite_ ? instantiationSite_ : value.get(),
+         "use `.clone()` for an independent copy (declare `fun clone() -> " + cls +
+             "` if the class has none), or take a pointer with `&`");
+    return true;
+}
+
+void Checker::checkCloneSignature(const std::string& className, const AST::Method& m,
+                                  Types::TypeRef returnType, const AST::ExprAST* at) {
+    if (m.name != "clone" || m.isConstructor || m.isDestructor || m.isOperator) return;
+    const bool returnsSelf = returnType && returnType->kind == Types::Kind::Class &&
+                             returnType->name == className;
+    if (!m.parameters.empty() || !returnsSelf) {
+        emit("E1501", "method 'clone' of class '" + className +
+                          "' must be declared `fun clone() -> " + className + "`",
+             at, "`.clone()` is how owning classes are copied, so it takes no "
+                 "parameters and returns a new, independent object");
+    }
 }
 
 Types::TypeRef Checker::lookupLocal(const std::string& name) {
@@ -346,7 +451,16 @@ bool Checker::isAssignable(Types::TypeRef target, Types::TypeRef value,
     }
     if (target->isFloat() && value->isInteger() && valueIsLiteral) return true;
     if (target->isFloat() && value->isFloat()) {
-        if (valueIsFloatLit) return true;
+        if (valueIsFloatLit) {
+            // The literal takes the destination's precision. Left as f64, its
+            // 64-bit pattern was stored unconverted into f32/f16 fields, globals
+            // and array elements (`p.x = 2.5` read back as 0).
+            if (target->bitWidth != value->bitWidth && target->bitWidth != 128 &&
+                value->bitWidth != 128) {
+                retypeFloatLiteral(valueNode.get(), target);
+            }
+            return true;
+        }
         return target->bitWidth >= value->bitWidth;
     }
     if (target->isPointerLike() && value->isInteger() && valueIsLiteral) {
@@ -393,6 +507,13 @@ bool Checker::isAssignable(Types::TypeRef target, Types::TypeRef value,
             for (const auto& elem : al->elements) {
                 Types::TypeRef elemT = checkExpr(elem);
                 if (!isAssignable(target->element, elemT, elem)) return false;
+            }
+            // The literal was typed from its first element (`[1.5, 2.5]` is
+            // f64[2]); adopt the destination's element type so the backend
+            // builds it at that width rather than copying f64s into f32 slots.
+            if (target->element && value->element && target->element->isFloat() &&
+                !Types::TypeContext::equals(target->element, value->element)) {
+                record(al, target);
             }
             return true;
         }
@@ -469,10 +590,11 @@ void Checker::checkFunction(const FunctionInfo& info) {
     inUnsafe_ = info.isUnsafe;
 
     pushScope();
+    borrowedParams_.clear();
     for (size_t i = 0; i < info.paramNames.size(); ++i) {
         Types::TypeRef pt = i < info.paramTypes.size() ? info.paramTypes[i]
                                                        : types_.errorType();
-        declareLocal(info.paramNames[i], pt, info.decl);
+        declareParam(info.paramNames[i], pt, info.decl);
     }
 
     AST::FunctionDeclaration* decl = info.decl;
@@ -512,6 +634,12 @@ void Checker::checkInstantiationBody(const GenericInstantiation& inst) {
     Types::TypeRef savedReturn = currentReturn_;
     bool savedUnsafe = inUnsafe_;
 
+    const std::string savedContext = instantiationContext_;
+    instantiationContext_ = inst.templateName + "<";
+    for (size_t i = 0; i < inst.typeArgs.size(); ++i) {
+        instantiationContext_ += (i ? ", " : "") + inst.typeArgs[i];
+    }
+    instantiationContext_ += ">";
     currentSubst_.clear();
     for (size_t i = 0; i < decl->genericParams.size() && i < inst.typeArgs.size();
          ++i) {
@@ -529,13 +657,17 @@ void Checker::checkInstantiationBody(const GenericInstantiation& inst) {
     }
 
     pushScope();
+    const auto savedBorrowed = borrowedParams_;
+    borrowedParams_.clear();
     for (size_t i = 0; i < inst.paramNames.size(); ++i) {
         Types::TypeRef pt = i < inst.paramTypes.size() ? inst.paramTypes[i]
                                                        : types_.errorType();
-        declareLocal(inst.paramNames[i], pt, decl);
+        declareParam(inst.paramNames[i], pt, decl);
     }
     checkBlock(decl->body);
     popScope();
+    instantiationContext_ = savedContext;
+    borrowedParams_ = savedBorrowed;
 
     currentSubst_ = savedSubst;
     currentFn_ = savedFn;
@@ -562,6 +694,11 @@ std::string Checker::instantiateGenericClass(const std::string& templateName,
     }
 
     std::string mangled = Sema::mangleGenericInstance(templateName, typeArgs);
+    std::string displayName = templateName + "<";
+    for (size_t i = 0; i < typeArgs.size(); ++i) {
+        displayName += (i ? ", " : "") + typeArgs[i];
+    }
+    displayName += ">";
 
     if (instantiatedGenericClasses_.find(mangled) !=
         instantiatedGenericClasses_.end()) {
@@ -680,7 +817,9 @@ std::string Checker::instantiateGenericClass(const std::string& templateName,
             cinfo.methodMangled[m.name] = memberMangled;
         }
 
-        pendingGenericMethods_.push_back({mangled, classPtr, &m, subst});
+        checkCloneSignature(mangled, m, fi.returnType, at);
+        pendingGenericMethods_.push_back({mangled, classPtr, &m, subst, displayName,
+                                          importedClassTemplates_.count(tmpl) ? at : nullptr});
     }
 
     currentSubst_ = savedSubst;
@@ -709,6 +848,10 @@ void Checker::checkGenericClassMethod(const PendingGenericMethod& pm) {
     bool savedUnsafe = inUnsafe_;
 
     currentSubst_ = pm.subst;
+    const std::string savedContext = instantiationContext_;
+    instantiationContext_ = pm.displayName;
+    const AST::ExprAST* savedSite = instantiationSite_;
+    instantiationSite_ = pm.site;
     currentThis_ = pm.classPtr;
     currentClass_ = pm.className;
     currentReturn_ = (method.isConstructor || method.isDestructor)
@@ -718,12 +861,17 @@ void Checker::checkGenericClassMethod(const PendingGenericMethod& pm) {
     inUnsafe_ = false;
 
     pushScope();
+    const auto savedBorrowed = borrowedParams_;
+    borrowedParams_.clear();
     declareLocal("this", pm.classPtr, nullptr);
     for (const auto& p : method.parameters) {
-        declareLocal(p.name, resolveTypeSpelling(p.type, nullptr), nullptr);
+        declareParam(p.name, resolveTypeSpelling(p.type, nullptr), nullptr);
     }
     checkBlock(method.body);
     popScope();
+    instantiationContext_ = savedContext;
+    instantiationSite_ = savedSite;
+    borrowedParams_ = savedBorrowed;
 
     currentSubst_ = savedSubst;
     currentThis_ = savedThis;
@@ -745,6 +893,19 @@ void Checker::checkStatement(const AST::NodePtr& node) {
         case AST::NodeType::VariableDeclaration:
             checkVarDecl(static_cast<AST::VariableDeclarationExpr*>(node.get()));
             break;
+        case AST::NodeType::TypeAliasDeclaration: {
+            // A function-local `type N = i32`, visible until its scope closes.
+            // Module-level aliases are registered by declarePrepass; this one
+            // was never registered, so `N a = 4` reported N as an unknown type.
+            auto* ta = static_cast<AST::TypeAliasDeclaration*>(node.get());
+            if (scopes_.empty()) pushScope();
+            auto prev = typeAliases_.find(ta->name);
+            scopes_.back().shadowedAliases.push_back(
+                {ta->name, prev == typeAliases_.end() ? std::optional<std::string>{}
+                                                      : std::optional<std::string>{prev->second}});
+            typeAliases_[ta->name] = ta->targetType;
+            break;
+        }
         case AST::NodeType::DestructureStatement:
             checkDestructure(static_cast<AST::DestructureStatement*>(node.get()));
             break;
@@ -844,6 +1005,7 @@ void Checker::checkVarDecl(AST::VariableDeclarationExpr* node) {
                  node, "types must match (only implicit numeric widening is allowed)");
         }
     }
+    rejectImplicitCopy(node->initialValue, finalType);
 
     declareLocal(node->identifier, finalType, node);
     record(node, finalType);
@@ -872,6 +1034,15 @@ void Checker::checkDestructure(AST::DestructureStatement* node) {
             Types::TypeRef declT = b.typeHint.empty() ? nullptr : resolveTypeSpelling(b.typeHint, node);
             Types::TypeRef actualT = i < fieldTypes.size() ? fieldTypes[i] : types_.errorType();
             Types::TypeRef finalT = declT ? declT : actualT;
+            // Binding a field of an lvalue (or of any class, whose temporary is
+            // destroyed afterwards) duplicates the owner.
+            if (isOwningType(finalT) &&
+                (isLValue(node->value) || valType->kind != Types::Kind::Tuple)) {
+                emit("E2024", "cannot bind '" + b.name + "': class " +
+                                  types_.toString(finalT) +
+                                  " owns resources, and destructuring copies it",
+                     node, "access the field directly, or `.clone()` it");
+            }
             if (declT && actualT && !declT->isError() && !actualT->isError()) {
                 if (!isAssignable(declT, actualT, nullptr)) {
                     emit("E2005", "cannot bind '" + b.name + "' of type " + types_.toString(declT) +
@@ -893,6 +1064,15 @@ void Checker::checkAssignment(AST::AssignmentExpr* node) {
              "the left-hand side must be a variable, dereference, index, or member");
         return;
     }
+    if (const AST::IdentifierExpr* root = borrowedWriteRoot(node->target)) {
+        emit("E2023", "parameter '" + root->name +
+                          "' is a read-only view of the caller's object",
+             node, "class parameters are borrowed, not copied; take `" + root->name +
+                       "` as a pointer to modify the caller's object, or copy the "
+                       "fields you need into locals");
+        return;
+    }
+    if (rejectImplicitCopy(node->value, targetType)) return;
     if (targetType && valueType && !targetType->isError() && !valueType->isError()) {
         if (!isAssignable(targetType, valueType, node->value) &&
             !isSliceInitializer(targetType, valueType, node->value)) {
@@ -972,6 +1152,13 @@ void Checker::checkFor(AST::ForLoop* node) {
         if (it && !it->isError()) {
             if (it->kind == Types::Kind::Slice || it->kind == Types::Kind::Array) {
                 varType = it->element ? it->element : types_.errorType();
+                if (isOwningType(varType)) {
+                    emit("E2024", "cannot iterate " + types_.toString(it) +
+                                      " by value: class " + types_.toString(varType) +
+                                      " owns resources, and each element would be copied",
+                         node->iterable.get(),
+                         "iterate the indices instead: `for i in 0..xs.len { ... &xs[i] ... }`");
+                }
             } else if (it->kind == Types::Kind::Text) {
                 varType = types_.intType(8, false);  // bytes
             } else {
@@ -1140,6 +1327,31 @@ void Checker::checkReturn(AST::ReturnStatement* node) {
              "remove the return value or change the return type");
         return;
     }
+    // Returning a borrowed class parameter by value would hand back a second
+    // owner of the caller's object (and of any memory it owns).
+    if (node->returnValue->nodeType() == AST::NodeType::IdentifierExpr &&
+        borrowedParams_.count(
+            static_cast<AST::IdentifierExpr*>(node->returnValue.get())->name) &&
+        ret->kind == Types::Kind::Class) {
+        const std::string& n = static_cast<AST::IdentifierExpr*>(node->returnValue.get())->name;
+        emit("E2023", "cannot return parameter '" + n + "' by value: it is the caller's object",
+             node, "return a new object built from its fields, or return a pointer");
+        return;
+    }
+    // Returning an owned local moves it out (its destructor is skipped); any
+    // other storage (a global, a field, an element, `~p`) would be copied.
+    {
+        bool movesLocal = false;
+        if (node->returnValue->nodeType() == AST::NodeType::IdentifierExpr) {
+            const std::string& n =
+                static_cast<AST::IdentifierExpr*>(node->returnValue.get())->name;
+            // scopes_.front() holds the module's globals.
+            for (size_t i = scopes_.size(); i > 1 && !movesLocal; --i) {
+                movesLocal = scopes_[i - 1].vars.count(n) != 0;
+            }
+        }
+        if (!movesLocal && rejectImplicitCopy(node->returnValue, ret)) return;
+    }
     if (vt && ret && !vt->isError() && !ret->isError() &&
         !isAssignable(ret, vt, node->returnValue) &&
         !isSliceInitializer(ret, vt, node->returnValue)) {
@@ -1287,13 +1499,46 @@ Types::TypeRef Checker::checkExpr(const AST::NodePtr& node) {
             std::vector<Types::TypeRef> elemTypes;
             for (auto& elem : tl->elements) {
                 elemTypes.push_back(checkExpr(elem));
+                rejectImplicitCopy(elem, elemTypes.back());
             }
             return record(raw, types_.tupleType(elemTypes));
         }
         case AST::NodeType::StructInstantiation: {
             auto* si = static_cast<AST::StructInstantiation*>(raw);
-            for (const auto& fv : si->fieldValues) checkExpr(fv.value);
-            return record(raw, resolveTypeSpelling(si->typeName, raw));
+            Types::TypeRef sty = resolveTypeSpelling(si->typeName, raw);
+            // Each `field: value` must name a real field and fit its type. These
+            // used to be evaluated but never checked, so `P{ x: "oops", zz: 3 }`
+            // compiled, and an f64 literal for an f32 field kept its f64 bits.
+            const StructInfo* info = nullptr;
+            if (sty && !sty->isError() && sty->kind == Types::Kind::Struct) {
+                for (const auto& s : result_.structs) {
+                    if (s.name == sty->name) { info = &s; break; }
+                }
+            }
+            for (const auto& fv : si->fieldValues) {
+                Types::TypeRef vt = checkExpr(fv.value);
+                rejectImplicitCopy(fv.value, vt);
+                if (!info) continue;
+                const std::pair<std::string, Types::TypeRef>* field = nullptr;
+                for (const auto& f : info->fields) {
+                    if (f.first == fv.name) { field = &f; break; }
+                }
+                if (!field) {
+                    emit("E2007", "struct '" + info->name + "' has no field '" + fv.name + "'",
+                         fv.value ? fv.value.get() : raw, "check the field name");
+                    continue;
+                }
+                if (vt && !vt->isError() && field->second &&
+                    !isAssignable(field->second, vt, fv.value) &&
+                    !isSliceInitializer(field->second, vt, fv.value)) {
+                    emit("E2005", "cannot initialize field '" + fv.name + "' of type " +
+                                      types_.toString(field->second) + " with value of type " +
+                                      types_.toString(vt),
+                         fv.value ? fv.value.get() : raw,
+                         "types must match (only implicit numeric widening is allowed)");
+                }
+            }
+            return record(raw, sty);
         }
         case AST::NodeType::NewExpression: {
             auto* ne = static_cast<AST::NewExpression*>(raw);
@@ -1331,6 +1576,7 @@ Types::TypeRef Checker::checkExpr(const AST::NodePtr& node) {
             Types::TypeRef elem = nullptr;
             for (const auto& e : al->elements) {
                 Types::TypeRef et = checkExpr(e);
+                rejectImplicitCopy(e, et);
                 if (!elem) elem = et;
             }
             if (!elem) elem = types_.errorType();
@@ -1513,15 +1759,20 @@ Types::TypeRef Checker::checkShift(AST::ShiftOperationExpr* node) {
             bool isModuleObject = false;
             if (m->object->nodeType() == AST::NodeType::IdentifierExpr) {
                 const std::string& objIdent = static_cast<AST::IdentifierExpr*>(m->object.get())->name;
-                for (const auto& imp : moduleImports_) {
-                    if (imp == objIdent) {
-                        isModuleObject = true;
-                        break;
-                    }
-                    auto pos = imp.rfind("::");
-                    if (pos != std::string::npos && imp.substr(pos + 2) == objIdent) {
-                        isModuleObject = true;
-                        break;
+                // A local of that name is a value, not a module: `io.flush()` on a
+                // variable `io` stays a UFCS call even if some module is `io`.
+                if (!lookupLocal(objIdent)) {
+                    for (const auto& imp : moduleImports_) {
+                        // `import wasi::io` may be qualified by either end of its
+                        // path: `io.println` or `wasi.println`.
+                        const auto last = imp.rfind("::");
+                        const auto first = imp.find("::");
+                        if (imp == objIdent ||
+                            (last != std::string::npos && imp.substr(last + 2) == objIdent) ||
+                            (first != std::string::npos && imp.substr(0, first) == objIdent)) {
+                            isModuleObject = true;
+                            break;
+                        }
                     }
                 }
             }
@@ -1598,6 +1849,17 @@ Types::TypeRef Checker::checkShift(AST::ShiftOperationExpr* node) {
         Types::TypeRef intrinsic = nullptr;
         if (checkIntrinsicCall(node, name, intrinsic)) {
             return record(node, intrinsic ? intrinsic : types_.voidType());
+        }
+    }
+
+    // Inside a generic body, type arguments may name its own parameters
+    // (`Vector<T>()`, `pick<T>(...)`). This node belongs to the instantiation's
+    // own copy of the body, so spell them concretely in place.
+    if (!currentSubst_.empty()) {
+        for (auto& a : node->genericArgs) {
+            for (const auto& [g, gt] : currentSubst_) {
+                if (gt) a = substituteSpelling(a, g, types_.toString(gt));
+            }
         }
     }
 
@@ -1871,7 +2133,7 @@ Types::TypeRef Checker::checkShift(AST::ShiftOperationExpr* node) {
             preferModule = result_.moduleName;
         }
         if (!preferModule.empty()) {
-            const std::string wanted = preferModule + "_" + name;
+            const std::string wanted = Sema::mangleFunction(preferModule, name);
             for (auto cand = range.first; cand != range.second; ++cand) {
                 if (cand->second.mangledName == wanted) {
                     fn = &cand->second;
@@ -2044,6 +2306,104 @@ Types::TypeRef Checker::checkBuiltin(AST::BuiltinCallExpr* node) {
                      "e.g. @embedBytes(\"path/to/file.bin\")");
             }
             return record(node, types_.sliceType(types_.intType(8, false)));
+        }
+        // Generic value operations, so that one container body is right for
+        // every element type: they behave as plain copies/stores for a type that
+        // owns nothing, and run clone/destructors for one that does.
+        case Builtins::Builtin::Clone: {
+            // @clone(x): an independent copy of x. For an owning class this is
+            // `x.clone()`; otherwise a plain copy.
+            Types::TypeRef t = argTypes.empty() ? nullptr : argTypes.front();
+            if (!t || t->isError()) return record(node, types_.errorType());
+            if (isOwningType(t)) {
+                bool hasClone = false;
+                for (const auto& ci : result_.classes) {
+                    if (ci.name == t->name) hasClone = ci.methodMangled.count("clone") != 0;
+                }
+                if (!hasClone) {
+                    if (!instantiationContext_.empty() &&
+                        !copyReportedContexts_.insert(instantiationContext_).second) {
+                        return record(node, types_.errorType());
+                    }
+                    const std::string cls = types_.toString(t);
+                    emit("E2024", "cannot copy " + cls + ": class " + cls +
+                                      " owns resources and has no clone method" +
+                                      (instantiationContext_.empty()
+                                           ? std::string()
+                                           : " (needed by " + instantiationContext_ + ")"),
+                         instantiationSite_ ? instantiationSite_ : node,
+                         "declare `fun clone() -> " + cls + "` in class " + cls +
+                             ", or store pointers to it");
+                    return record(node, types_.errorType());
+                }
+                auto prop = std::make_shared<AST::IdentifierExpr>();
+                prop->name = "clone";
+                prop->range = node->range;
+                auto member = std::make_shared<AST::MemberAccessExpr>();
+                member->object = node->arguments.front();
+                member->property = prop;
+                member->range = node->range;
+                auto call = std::make_shared<AST::FunctionCallExpr>();
+                call->callee = member;
+                call->range = node->range;
+                node->lowered = call;
+                checkExpr(node->lowered);
+            }
+            return record(node, t);
+        }
+        case Builtins::Builtin::Take: {
+            // @take(p): moves the T out of *p. The storage is left logically
+            // uninitialized: nothing destroys it until something is placed there.
+            Types::TypeRef t = argTypes.empty() ? nullptr : argTypes.front();
+            if (!t || t->isError()) return record(node, types_.errorType());
+            if (t->kind != Types::Kind::Pointer || !t->element) {
+                emit("E2016", "@take requires a pointer argument", node,
+                     "pass the address of the element to move out, e.g. `@take(p + i)`");
+                return record(node, types_.errorType());
+            }
+            auto deref = std::make_shared<AST::DereferenceExpr>();
+            deref->operand = node->arguments.front();
+            deref->range = node->range;
+            node->lowered = deref;
+            checkExpr(node->lowered);
+            return record(node, t->element);
+        }
+        case Builtins::Builtin::Place: {
+            // @place(p, v): constructs *p from v without destroying what was there
+            // (raw storage). v must be a fresh value, as for any initialization.
+            Types::TypeRef t = argTypes.empty() ? nullptr : argTypes.front();
+            if (!t || t->isError()) return record(node, types_.voidType());
+            if (t->kind != Types::Kind::Pointer || !t->element) {
+                emit("E2016", "@place requires a pointer as its first argument", node,
+                     "pass the address of the slot to initialize, e.g. `@place(p + i, v)`");
+                return record(node, types_.voidType());
+            }
+            if (node->arguments.size() < 2) return record(node, types_.voidType());
+            auto deref = std::make_shared<AST::DereferenceExpr>();
+            deref->operand = node->arguments[0];
+            deref->range = node->range;
+            auto assign = std::make_shared<AST::AssignmentExpr>();
+            assign->target = deref;
+            assign->value = node->arguments[1];
+            assign->initializes = true;
+            assign->range = node->range;
+            node->lowered = assign;
+            checkAssignment(assign.get());
+            return record(node, types_.voidType());
+        }
+        case Builtins::Builtin::Destroy: {
+            // @destroy(p[, n]): destroys the T at p (or the n Ts from p). Nothing
+            // happens for a type that owns nothing.
+            Types::TypeRef t = argTypes.empty() ? nullptr : argTypes.front();
+            if (t && !t->isError() && (t->kind != Types::Kind::Pointer || !t->element)) {
+                emit("E2016", "@destroy requires a pointer as its first argument", node,
+                     "pass the address of the value to destroy");
+            }
+            if (argTypes.size() >= 2 && argTypes[1] && !argTypes[1]->isError() &&
+                !argTypes[1]->isInteger()) {
+                emit("E2016", "@destroy's count must be an integer", node, "");
+            }
+            return record(node, types_.voidType());
         }
         default:
             return record(node, types_.voidType());
@@ -2713,6 +3073,21 @@ Types::TypeRef Checker::checkIndex(AST::MemberAccessExpr* node) {
         if (base->element) {
             return record(node, base->element);
         }
+        // `obj[i]` on a class with `operator []`: a call to that operator.
+        if (base->kind == Types::Kind::Class) {
+            for (const auto& ci : result_.classes) {
+                if (ci.name != base->name) continue;
+                auto it = ci.operatorMangled.find("[]");
+                if (it == ci.operatorMangled.end()) break;
+                if (const FunctionInfo* fn = findFunctionByMangled(it->second)) {
+                    return record(node, fn->returnType ? fn->returnType : types_.voidType());
+                }
+            }
+        }
+        // Anything else cannot be indexed. This used to record an error type
+        // without reporting it, so the program compiled and read garbage.
+        emit("E2007", "cannot index a value of type " + types_.toString(base), node,
+             "indexing works on arrays, slices, pointers, text, and classes with operator []");
     }
     return record(node, types_.errorType());
 }

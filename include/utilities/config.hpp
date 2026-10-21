@@ -45,6 +45,10 @@ struct CompilerConfig {
     std::string linkerScript;
     std::string sysroot;
     std::string outputFormat;
+    // Built-in ELF linker: virtual / physical address of the first loaded byte.
+    // Empty => the target spec's, then the default for the target.
+    std::string baseAddress;
+    std::string loadAddress;
 
     std::vector<std::string> moduleSearchPaths;
     std::string stdLibDir;

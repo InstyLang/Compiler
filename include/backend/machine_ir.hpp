@@ -163,6 +163,10 @@ enum class MOpcode : std::uint16_t {
     AsmFixed, // a recognized fixed inline-asm template, selected by `imm` of
               // operand0: 0=nop, 1=syscall, 2=int3, 3=mfence, 4=ud2, 5=pause,
               // 6=cpuid, 7=hlt. Carries no value (void).
+    RepMovsb, // rep movsb: copy RCX bytes from [RSI] to [RDI]. Operands are
+              // usePhys(RDI), usePhys(RSI), usePhys(RCX); clobbers RDI/RSI/RCX.
+    RepStosb, // rep stosb: store AL to RCX bytes at [RDI]. Operands are
+              // usePhys(RDI), usePhys(RAX), usePhys(RCX); clobbers RDI/RCX.
     AsmBlock, // a raw `asm( ... )` block. `imm` of operand0 indexes
               // MFunction::asmBlocks. The instructions are assembled at lowering
               // time, once frame slots have addresses; `clobbers` carries the

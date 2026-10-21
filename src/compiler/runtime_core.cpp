@@ -503,6 +503,99 @@ fun [name(__ins_realloc)] realloc(u8* ptr, u64 old_size, u64 new_size, u64 align
     }
 }
 
+// --- heap (System V) ------------------------------------------------------
+// The allocator behind new/delete, @malloc/@free and the std containers on
+// System V targets (Windows uses HeapAlloc, wasm its own bump allocator).
+//
+// Every block starts with a 16-byte header: [class or mapping size, tag]. The
+// user pointer follows it, so it stays 16-byte aligned. Blocks of up to 64 KiB
+// (header included) come in 12 power-of-two classes (32 B .. 64 KiB) carved
+// from 1 MiB arenas and recycled through one free list per class; larger
+// blocks are mapped on their own and unmapped when freed. Inside these two
+// functions @malloc/@free lower to the raw mmap/munmap calls.
+//
+// State lives at __ins_heap_state, 128 bytes of .bss the backend defines when
+// these functions are linked in: slots 0..11 are the free-list heads, 12 the
+// arena cursor, 13 the arena end. Not thread-safe (Insty has no threads).
+extern fun __ins_heap_state() -> void
+
+fun [name(__ins_heap_alloc)] heap_alloc(u64 size) -> u8* {
+    unsafe {
+        u64* st = cast<u64*>(&__ins_heap_state)
+        u64 need = size + 16
+        if need < size {
+            return cast<u8*>(0)
+        }
+        if need > 65536 {
+            u64 total = (need + 4095) / 4096 * 4096
+            u64 big = cast<u64>(@malloc(total))
+            if cast<i64>(big) <= 0 {
+                return cast<u8*>(0)
+            }
+            u64* bh = cast<u64*>(big)
+            ~bh = total
+            u64* btag = bh + 1
+            ~btag = 1279349319
+            return cast<u8*>(big + 16)
+        }
+        u64 k = 0
+        u64 bsize = 32
+        while bsize < need {
+            bsize = bsize * 2
+            k = k + 1
+        }
+        u64* head = st + k
+        u64 blk = ~head
+        if blk != 0 {
+            u64* next = cast<u64*>(blk)
+            ~head = ~next
+        } else {
+            u64* cur = st + 12
+            u64* end = st + 13
+            if ~cur + bsize > ~end {
+                u64 chunk = cast<u64>(@malloc(1048576))
+                if cast<i64>(chunk) <= 0 {
+                    return cast<u8*>(0)
+                }
+                ~cur = chunk
+                ~end = chunk + 1048576
+            }
+            blk = ~cur
+            ~cur = blk + bsize
+        }
+        u64* h = cast<u64*>(blk)
+        ~h = k
+        u64* tag = h + 1
+        ~tag = 1396788300
+        return cast<u8*>(blk + 16)
+    }
+}
+
+fun [name(__ins_heap_free)] heap_free(u8* ptr) -> void {
+    unsafe {
+        u64 p = cast<u64>(ptr)
+        if p == 0 {
+            return
+        }
+        u64* h = cast<u64*>(p - 16)
+        u64* tag = h + 1
+        if ~tag == 1279349319 {
+            ~tag = 0
+            @free(cast<u8*>(h), ~h, 16)
+            return
+        }
+        if ~tag != 1396788300 {
+            return
+        }
+        // Clearing the tag turns a second free of this block into a no-op.
+        ~tag = 0
+        u64* st = cast<u64*>(&__ins_heap_state)
+        u64* head = st + ~h
+        ~h = ~head
+        ~head = cast<u64>(h)
+    }
+}
+
 // --- string hashing ------------------------------------------------------
 // Portable word-wise multiply/xor-shift hash. MUST stay bit-for-bit identical
 // to Hashing::portableStringHash in include/utilities/string_hash.hpp so a

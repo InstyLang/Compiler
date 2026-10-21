@@ -24,8 +24,10 @@ if(NOT rc EQUAL 0)
     message(FATAL_ERROR "insty failed on weak_strong (${rc}):\n${o}\n${e}")
 endif()
 
-set(WEAK_OBJ "${OBJDIR}/weak_def.o")
-set(STRONG_OBJ "${OBJDIR}/weak_strong.o")
+# Objects are named <source dir>_<stem>.o (see CompilerDriver::objectPathFor),
+# so modules with the same name in different directories do not collide.
+set(WEAK_OBJ "${OBJDIR}/fixtures_weak_def.o")
+set(STRONG_OBJ "${OBJDIR}/fixtures_weak_strong.o")
 
 # --- 1. Weak fallback alone -> exit 7 ---------------------------------------
 set(EXE1 "${OBJDIR}/weak_fallback.exe")

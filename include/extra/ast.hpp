@@ -143,6 +143,9 @@ struct VariableDeclarationExpr : ExprAST {
 struct AssignmentExpr : ExprAST {
     NodePtr target;
     NodePtr value;
+    // Writes into uninitialized storage (`@place`): there is no old value to
+    // destroy first.
+    bool initializes = false;
     NodeType nodeType() const override { return NodeType::AssignmentExpr; }
 };
 
@@ -300,6 +303,10 @@ struct BuiltinCallExpr : ExprAST {
     std::string name;
     NodeList arguments;
     std::vector<std::string> genericArgs;
+    // What sema lowered `@clone` / `@take` / `@place` to for this node's types (a
+    // `.clone()` call, a dereference, an initializing assignment), or null. Not
+    // cloned: each generic instantiation lowers its own copy.
+    NodePtr lowered;
     NodeType nodeType() const override { return NodeType::BuiltinCall; }
 };
 

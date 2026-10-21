@@ -3,6 +3,9 @@
 #include <compiler/comptime.hpp>
 #include <compiler/module_resolver.hpp>
 
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <iostream>
@@ -229,6 +232,18 @@ bool CompilerDriver::compileFile(const std::string& path,
         }
     }
 
+    // Generic templates imported from another module are instantiated here, so
+    // their bodies are checked against this module's imports. A template whose
+    // module did `import std::str` and calls `str.hash(...)` would see `str` as
+    // an unknown name (std::map's StringMap did exactly that). Make the import
+    // paths of every module compiled before this one recognizable qualifiers
+    // too; their exported functions are already in scope via `imported`.
+    for (const auto& dep : knownImportPaths_) {
+        if (std::find(ast->imports.begin(), ast->imports.end(), dep) == ast->imports.end()) {
+            ast->imports.push_back(dep);
+        }
+    }
+
     Sema::Analyzer analyzer(types_, ErrorReporting::globalErrorReporter.get());
     Sema::SemaResult sema = analyzer.analyze(ast, imported, importedStructs,
                                              importedClasses, importedEnums,
@@ -238,6 +253,12 @@ bool CompilerDriver::compileFile(const std::string& path,
                                              importedGlobals,
                                              importedTypeAliases);
 
+    for (const auto& imp : ast->imports) {
+        if (std::find(knownImportPaths_.begin(), knownImportPaths_.end(), imp) ==
+            knownImportPaths_.end()) {
+            knownImportPaths_.push_back(imp);
+        }
+    }
     out.moduleName = sema.moduleName.empty() ? ast->moduleName : sema.moduleName;
     out.sourcePath = path;
     out.exportedFunctions = sema.functions;
@@ -444,7 +465,17 @@ int CompilerDriver::runSingleFilePipeline(bool checkOnly, bool printModuleSummar
     // writes the final artifact in one shot from the combined program.
     const bool wholeProgramWasm = config_.mode == Config::OutputMode::Executable &&
                                   config_.target.isWasmModule();
-    const bool wholeProgram = wholeProgramPe || wholeProgramWasm;
+    // ELF executables are linked in-process too, by the built-in ELF linker. An
+    // external linker is used only when one is asked for: `--linker` (or a
+    // target's `linker`), or a linker script, which only a real linker can read.
+    const bool externalLinker = !config_.linkerPath.empty() ||
+                                !config_.target.linkerPath.empty() ||
+                                !config_.linkerScript.empty() ||
+                                !config_.target.linkerScript.empty();
+    const bool wholeProgramElf = config_.mode == Config::OutputMode::Executable &&
+                                 config_.target.isElf() &&
+                                 !config_.target.isWasmModule() && !externalLinker;
+    const bool wholeProgram = wholeProgramPe || wholeProgramWasm || wholeProgramElf;
 
     std::vector<Sema::FunctionInfo> imported;
     std::vector<Sema::StructInfo> importedStructs;
@@ -658,6 +689,51 @@ int CompilerDriver::runSingleFilePipeline(bool checkOnly, bool printModuleSummar
         }
         return 0;
     }
+    if (wholeProgramElf) {
+        Sema::SemaResult combined;
+        std::string combineError;
+        auto combinedProgram =
+            combineModulesForBackend(compiledModules, combined, combineError);
+        if (!combinedProgram) {
+            std::cerr << "error: " << combineError << "\n";
+            return 1;
+        }
+        Backend::ElfLinkSettings elf;
+        std::string settingsError;
+        if (!elfLinkSettings(elf, settingsError)) {
+            std::cerr << "error: " << settingsError << "\n";
+            return 1;
+        }
+        // InstantOS userland enters through mlibc; everything else gets the
+        // plain syscall `_start`, which the backend turns into the glibc entry
+        // if the program turns out to import shared libraries.
+        const Backend::EntryShim shim = config_.target.isInstantOS
+                                            ? Backend::EntryShim::Mlibc
+                                            : Backend::EntryShim::Elf;
+        const std::string exePath =
+            config_.outputFile.empty() ? "a.out" : config_.outputFile;
+        const bool elfAesHash = !config_.freestanding &&
+                                !config_.target.freestandingExecutable &&
+                                !config_.target.isEfi;
+        std::string err;
+        if (!Backend::emitModuleObject(combined, Backend::Abi::SystemV,
+                                       Backend::ObjectFormat::ElfExe, exePath, err,
+                                       /*entrySymbol=*/"main", combinedProgram.get(),
+                                       getCoreRuntimeModule(types_), shim,
+                                       config_.optLevel,
+                                       /*instantOsSyscalls=*/config_.target.isInstantOS,
+                                       /*preferHostedEntry=*/false,
+                                       /*requiredLibsOut=*/nullptr,
+                                       config_.boundsCheck, elfAesHash,
+                                       &config_.target, &elf)) {
+            std::cerr << "error: " << err << "\n";
+            return 1;
+        }
+        if (config_.verbose) {
+            std::cout << "wrote " << exePath << " (ELF executable, built-in linker)\n";
+        }
+        return 0;
+    }
 
     Linker::LinkOptions link;
     link.objectFiles = objectFiles;
@@ -727,6 +803,77 @@ bool CompilerDriver::validateTargetOptions() const {
         std::cerr << "error: " << r.flag << " is not supported for '"
                   << config_.target.cliName << "': " << r.why << "\n";
         return false;
+    }
+    return true;
+}
+
+bool CompilerDriver::elfLinkSettings(Backend::ElfLinkSettings& out,
+                                     std::string& error) const {
+    const Targeting::TargetSpec& t = config_.target;
+    auto parseAddress = [&](const std::string& text, const char* what,
+                            std::uint64_t& value) -> bool {
+        try {
+            std::size_t used = 0;
+            value = std::stoull(text, &used, 0);
+            if (used == text.size()) return true;
+        } catch (...) {
+        }
+        error = std::string(what) + " '" + text + "' is not a number (e.g. 0x100000)";
+        return false;
+    };
+
+    Backend::ElfExeOptions& exe = out.exe;
+    // An explicit entry wins over the startup shim's `_start`; a kernel target
+    // names its own (`entry = "kernel_main"`).
+    exe.entrySymbol = !config_.entrySymbol.empty() ? config_.entrySymbol : t.entrySymbol;
+    if (exe.entrySymbol == "_start") exe.entrySymbol.clear();
+
+    // Kernels conventionally load at 1 MiB; Linux programs at 4 MiB.
+    const bool bareMetal = t.os == "none" || t.abi == "kernel";
+    exe.baseAddress = bareMetal ? 0x100000 : 0x400000;
+    const std::string base = !config_.baseAddress.empty() ? config_.baseAddress : t.baseAddress;
+    if (!base.empty() && !parseAddress(base, "base address", exe.baseAddress)) return false;
+    const std::string load = !config_.loadAddress.empty() ? config_.loadAddress : t.loadAddress;
+    if (!load.empty()) {
+        if (!parseAddress(load, "load address", exe.loadAddress)) return false;
+        exe.hasLoadAddress = true;
+    }
+
+    const std::string format = config_.outputFormat.empty() ? t.outputFormat : config_.outputFormat;
+    exe.rawBinary = config_.rawBinary || format == "raw-binary" || format == "binary";
+    exe.multiboot2 = config_.multiboot2 || t.multiboot2;
+
+    std::string sysroot = !config_.sysroot.empty() ? config_.sysroot : t.sysroot;
+    if (t.isInstantOS) {
+        // A dynamic PIE on mlibc, as InstantOS's own build-mlibc-hello.sh links.
+        out.alwaysDynamic = true;
+        out.glibcSonames = false;
+        exe.pie = true;
+        exe.interpreter = t.dynamicLinker.empty() ? "/lib/mlibc/ld-instantos.so" : t.dynamicLinker;
+        exe.runpath = "/lib/mlibc";
+        exe.needed = {"libc.so"};
+        if (sysroot.empty()) {
+            if (const char* env = std::getenv("INSTY_MLIBC_SYSROOT")) sysroot = env;
+        }
+        if (!sysroot.empty()) out.librarySearchDirs.push_back(sysroot + "/lib");
+    } else {
+        exe.interpreter =
+            t.dynamicLinker.empty() ? "/lib64/ld-linux-x86-64.so.2" : t.dynamicLinker;
+        exe.needed = {"libc.so.6"};
+        std::vector<std::string> roots;
+        if (!sysroot.empty()) {
+            roots.push_back(sysroot);
+        } else {
+#if !defined(_WIN32)
+            roots.push_back("");  // building on Linux: read the host's own libraries
+#endif
+        }
+        for (const auto& root : roots) {
+            for (const char* dir : {"/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu",
+                                    "/lib64", "/usr/lib64", "/lib", "/usr/lib"}) {
+                out.librarySearchDirs.push_back(root + dir);
+            }
+        }
     }
     return true;
 }

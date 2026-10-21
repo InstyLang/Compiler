@@ -51,10 +51,8 @@ export class String {
             newCap = newCap * 2
         }
         u8[] bigger = new u8[newCap]
-        i64 i = 0
-        while i < this.count {
-            bigger[i] = this.data[i]
-            i = i + 1
+        unsafe {
+            @memcpy(bigger.ptr, this.data.ptr, cast<u64>(this.count))
         }
         delete this.data.ptr
         this.data = bigger
@@ -72,10 +70,10 @@ export class String {
     fun append(text s) -> void {
         i64 n = str.len(s)
         this.reserve(this.count + n)
-        i64 i = 0
-        while i < n {
-            this.data[this.count + i] = str.byte_at(s, i)
-            i = i + 1
+        // One bulk copy. This used to fetch each byte with str.byte_at(s, i),
+        // which rescans s from the start every time: O(n^2) per append.
+        unsafe {
+            @memcpy(this.data.ptr + this.count, cast<u8*>(s), cast<u64>(n))
         }
         this.count = this.count + n
         this.data[this.count] = 0
@@ -120,24 +118,21 @@ export class String {
         }
         this.reserve(this.count + n)
         unsafe {
-            i64 i = 0
-            while i < n {
-                this.data[this.count + i] = src[i]
-                i = i + 1
-            }
+            @memcpy(this.data.ptr + this.count, src, cast<u64>(n))
         }
         this.count = this.count + n
         this.data[this.count] = 0
     }
 
-    // Append another String's bytes.
-    fun append_string(String other) -> void {
-        i64 n = other.len()
+    // Append another String's bytes: `s.append_string(&t)`. Takes a pointer: a
+    // by-value String would be a shallow copy whose destructor frees `t`'s
+    // buffer when this call returns. `other` may be `this` (n is read before
+    // reserve and the source pointer after it).
+    fun append_string(String* other) -> void {
+        i64 n = other.count
         this.reserve(this.count + n)
-        i64 i = 0
-        while i < n {
-            this.data[this.count + i] = other.byte_at(i)
-            i = i + 1
+        unsafe {
+            @memcpy(this.data.ptr + this.count, other.data.ptr, cast<u64>(n))
         }
         this.count = this.count + n
         this.data[this.count] = 0
@@ -202,10 +197,19 @@ export class String {
             hi = this.count
         }
         String out = String()
-        i64 i = lo
-        while i < hi {
-            out.push(this.data[i])
-            i = i + 1
+        if hi > lo {
+            unsafe {
+                out.append_bytes(this.data.ptr + lo, hi - lo)
+            }
+        }
+        return out
+    }
+
+    // An independent copy: the same bytes in a buffer of its own.
+    fun clone() -> String {
+        String out = String()
+        unsafe {
+            out.append_bytes(this.data.ptr, this.count)
         }
         return out
     }

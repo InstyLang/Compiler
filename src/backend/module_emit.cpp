@@ -1,6 +1,8 @@
 #include <backend/module_emit.hpp>
 
+#include <algorithm>
 #include <cstring>
+#include <initializer_list>
 #include <memory>
 #include <set>
 #include <unordered_map>
@@ -193,6 +195,68 @@ std::unique_ptr<MFunction> buildEntryShim(const std::string& shimName,
     return fn;
 }
 
+// Appends the `_start` of a dynamically-linked ELF to .text as raw bytes, the
+// stand-in for the C runtime's crt1.o under the built-in ELF linker. It is not
+// Machine IR because it must see the stack exactly as the kernel built it
+// (argc, argv, envp, auxv at rsp), with no prologue in front.
+//
+//  glibc (sysdeps/x86_64/start.S):
+//      xor  ebp, ebp                 ; outermost frame
+//      mov  r9, rdx                  ; rtld_fini from the dynamic loader
+//      pop  rsi                      ; argc
+//      mov  rdx, rsp                 ; argv
+//      and  rsp, -16
+//      push rax                      ; keep 16-byte alignment
+//      push rsp                      ; stack_end
+//      xor  r8d, r8d                 ; fini = NULL
+//      xor  ecx, ecx                 ; init = NULL
+//      lea  rdi, [rip + main]
+//      call __libc_start_main        ; never returns
+//      hlt
+//
+//  mlibc (sysdeps/instantos/crt1.S):
+//      mov  rdi, rsp                 ; entry stack
+//      lea  rsi, [rip + main]
+//      call __mlibc_entry            ; never returns
+//      hlt
+void emitLibcStartShim(MachineCode& code, const std::string& mainSymbol, bool glibc) {
+    code.selectCodeSection("");
+    Section& text = code.text;
+    while (text.bytes.size() % 16 != 0) text.bytes.push_back(0xCC);
+    code.defineSymbol("_start", SectionKind::Text, text.bytes.size(), SymbolBinding::Global,
+                      /*isFunction=*/true);
+    auto bytes = [&](std::initializer_list<std::uint8_t> b) {
+        text.bytes.insert(text.bytes.end(), b.begin(), b.end());
+    };
+    auto rel32 = [&](const std::string& sym, RelocKind kind) {
+        code.addRelocation(SectionKind::Text, text.bytes.size(), code.referenceExternal(sym),
+                           kind, 0);
+        bytes({0, 0, 0, 0});
+    };
+    if (glibc) {
+        bytes({0x31, 0xED});              // xor ebp, ebp
+        bytes({0x49, 0x89, 0xD1});        // mov r9, rdx
+        bytes({0x5E});                    // pop rsi
+        bytes({0x48, 0x89, 0xE2});        // mov rdx, rsp
+        bytes({0x48, 0x83, 0xE4, 0xF0});  // and rsp, -16
+        bytes({0x50});                    // push rax
+        bytes({0x54});                    // push rsp
+        bytes({0x45, 0x31, 0xC0});        // xor r8d, r8d
+        bytes({0x31, 0xC9});              // xor ecx, ecx
+        bytes({0x48, 0x8D, 0x3D});        // lea rdi, [rip + main]
+        rel32(mainSymbol, RelocKind::RipData32);
+        bytes({0xE8});                    // call __libc_start_main
+        rel32("__libc_start_main", RelocKind::Rel32);
+    } else {
+        bytes({0x48, 0x89, 0xE7});        // mov rdi, rsp
+        bytes({0x48, 0x8D, 0x35});        // lea rsi, [rip + main]
+        rel32(mainSymbol, RelocKind::RipData32);
+        bytes({0xE8});                    // call __mlibc_entry
+        rel32("__mlibc_entry", RelocKind::Rel32);
+    }
+    bytes({0xF4});                        // hlt
+}
+
 // Hand-built AES string-hash runtime helper (hosted x86-64 fast path):
 //   __ins_hash_bytes_aes(u8* ptr, u64 len) -> u64
 // Kept bit-for-bit identical to Hashing::aesStringHash (include/utilities/
@@ -320,7 +384,12 @@ bool emitModuleObject(const Sema::SemaResult& sema, Abi abi, ObjectFormat format
                       bool preferHostedEntry,
                       std::vector<std::string>* requiredLibsOut,
                       bool boundsCheck, bool aesHash,
-                      const Targeting::TargetSpec* target) {
+                      const Targeting::TargetSpec* target,
+                      const ElfLinkSettings* elfLink) {
+    if (format == ObjectFormat::ElfExe && !elfLink) {
+        errorOut = "backend: ELF executable requested without link settings";
+        return false;
+    }
     // WebAssembly diverges before instruction selection. Everything below --
     // register allocation, x86 lowering, the ELF/COFF/Mach-O writers -- assumes
     // an x86-64 machine, so the wasm path runs its own selection loop and emits
@@ -591,15 +660,39 @@ bool emitModuleObject(const Sema::SemaResult& sema, Abi abi, ObjectFormat format
     // object so the driver can link it uniformly.
     (void)emitted;
 
+    // The runtime allocator's state (free-list heads and arena bounds), which it
+    // reaches as `&__ins_heap_state`. Defined here, zero-filled in .bss, only
+    // when the allocator was linked in. Local: every object gets its own, and
+    // because each block's header records its class, a block allocated by one
+    // object's allocator can still be freed by another's.
+    {
+        const std::int64_t idx = code.findSymbol("__ins_heap_state");
+        if (idx >= 0 && !code.symbols[static_cast<std::size_t>(idx)].defined) {
+            Section& bss = code.bss;
+            if (bss.alignment < 16) bss.alignment = 16;
+            while (bss.bssSize % 16 != 0) ++bss.bssSize;
+            code.defineSymbol("__ins_heap_state", SectionKind::Bss, bss.bssSize,
+                              SymbolBinding::Local, /*isFunction=*/false);
+            bss.bssSize += 128;
+        }
+    }
+
     // Hosted dynamic Linux link: the program is linked against a C runtime whose
     // crt1.o `_start` calls `main` through __libc_start_main, so we must NOT emit
     // our own ELF `_start` shim (it would collide with crt1.o's and skip libc
     // initialization). This is requested either explicitly by the driver (some
     // other module in the build pulled in a shared library) or implied when this
     // module itself referenced a `lib(...)`-tagged extern.
+    //
+    // The built-in ELF linker has no crt1.o to pull in, so it gets the
+    // equivalent `_start` (EntryShim::Glibc) instead of none at all.
     const bool hostedDynamic = preferHostedEntry || !isel.requiredLibs().empty();
     EntryShim effectiveShim = shim;
     if (effectiveShim == EntryShim::Elf && hostedDynamic) {
+        effectiveShim = format == ObjectFormat::ElfExe ? EntryShim::Glibc : EntryShim::None;
+    }
+    if ((effectiveShim == EntryShim::Glibc || effectiveShim == EntryShim::Mlibc) &&
+        format != ObjectFormat::ElfExe) {
         effectiveShim = EntryShim::None;
     }
 
@@ -610,7 +703,20 @@ bool emitModuleObject(const Sema::SemaResult& sema, Abi abi, ObjectFormat format
     // wasm emitter synthesizes it rather than buildEntryShim. Leaving it out of
     // this condition keeps it from falling through to the Elf shim below.
     std::string effectiveEntry = entrySymbol;
-    if (effectiveShim != EntryShim::None && effectiveShim != EntryShim::Wasi) {
+    if (effectiveShim == EntryShim::Glibc || effectiveShim == EntryShim::Mlibc) {
+        const Sema::FunctionInfo* mainInfo = nullptr;
+        for (const auto& info : sema.functions) {
+            if (info.name == "main" && info.decl && info.decl->hasBody) {
+                mainInfo = &info;
+                break;
+            }
+        }
+        if (mainInfo) {
+            emitLibcStartShim(code, functionSymbol(*mainInfo),
+                              effectiveShim == EntryShim::Glibc);
+            effectiveEntry = "_start";
+        }
+    } else if (effectiveShim != EntryShim::None && effectiveShim != EntryShim::Wasi) {
         const Sema::FunctionInfo* mainInfo = nullptr;
         for (const auto& info : sema.functions) {
             if (info.name == "main" && info.decl && info.decl->hasBody) {
@@ -658,6 +764,25 @@ bool emitModuleObject(const Sema::SemaResult& sema, Abi abi, ObjectFormat format
         ok = MachOWriter::write(code, outPath, errorOut);
     } else if (format == ObjectFormat::Elf) {
         ok = ElfWriter::write(code, outPath, errorOut);
+    } else if (format == ObjectFormat::ElfExe) {
+        ElfExeOptions exe = elfLink->exe;
+        if (exe.entrySymbol.empty()) exe.entrySymbol = effectiveEntry;
+        const bool dynamic = elfLink->alwaysDynamic || !isel.requiredLibs().empty();
+        if (dynamic) {
+            for (const auto& lib : isel.requiredLibs()) {
+                const std::string soname =
+                    elfSonameFor(lib, elfLink->librarySearchDirs, elfLink->glibcSonames);
+                if (std::find(exe.needed.begin(), exe.needed.end(), soname) == exe.needed.end()) {
+                    exe.needed.push_back(soname);
+                }
+            }
+        } else {
+            exe.interpreter.clear();
+            exe.pie = false;
+            exe.needed.clear();
+            exe.runpath.clear();
+        }
+        ok = ElfExeWriter::write(code, outPath, exe, errorOut);
     } else {
         // Unreachable: ObjectFormat::Wasm returns early above. Explicit so that
         // adding a container format cannot silently emit an ELF object.

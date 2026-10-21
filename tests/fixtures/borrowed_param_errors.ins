@@ -1,0 +1,28 @@
+module main
+
+// Class parameters are borrowed views of the caller's object: writing to
+// their fields (directly or nested) and returning them by value are errors
+// (E2023). A later local with its own name is an ordinary variable.
+class P {
+    i32 x
+    constructor(i32 x) { this.x = x }
+}
+class Q {
+    P inner
+    constructor() { }
+}
+fun set(P p) -> void {
+    p.x = 3
+}
+fun deep(Q q) -> void {
+    q.inner.x = 4
+}
+fun give(P p) -> P {
+    return p
+}
+fun shadow(P p) -> i32 {
+    P p2 = P(1)
+    p2.x = 9
+    return p2.x
+}
+fun main() -> i32 { return 0 }

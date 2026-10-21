@@ -1,0 +1,35 @@
+module main
+
+// Every marked line copies an owning class out of existing storage and must be
+// rejected with E2024.
+
+class Buf {
+    i64* data
+    constructor() { this.data = new i64 }
+    destructor() -> void { delete this.data }
+}
+
+class Holder {
+    Buf b
+    constructor() { this.b = Buf() }
+    fun take() -> Buf { return this.b }          // E2024: returns a field
+}
+
+struct Pair { Buf b  i32 n }
+
+Buf global
+
+fun from_global() -> Buf { return global }      // E2024: returns a global
+
+fun main() -> i32 {
+    Buf a = Buf()
+    Buf b = a                                    // E2024
+    auto c = a                                   // E2024
+    b = a                                        // E2024
+    Holder h = Holder()
+    h.b = a                                      // E2024
+    Buf[2] arr = [a, Buf()]                      // E2024
+    Pair p = Pair{ b: a, n: 1 }                  // E2024
+    for x in arr { }                             // E2024
+    return 0
+}

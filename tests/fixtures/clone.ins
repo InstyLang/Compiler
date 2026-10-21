@@ -1,0 +1,167 @@
+module main
+
+// Owning classes (a destructor, or a field that has one) are copied only
+// through `.clone()`. Each check returns its own code on failure; 42 means
+// everything held. Every destructor checks a live marker, so a double
+// destruction shows up as `doubles`.
+
+import std::string
+import std::vec
+import std::map
+
+i32 dtors = 0
+i32 doubles = 0
+
+class Buf {
+    i64* data
+    i64 live
+
+    constructor(i64 v) {
+        this.data = new i64
+        unsafe { ~this.data = v }
+        this.live = 777
+    }
+
+    destructor() -> void {
+        if this.live != 777 {
+            doubles = doubles + 1
+            return
+        }
+        this.live = 0
+        dtors = dtors + 1
+        delete this.data
+    }
+
+    fun get() -> i64 { unsafe { return ~this.data } }
+    fun set(i64 v) -> void { unsafe { ~this.data = v } }
+
+    fun clone() -> Buf {
+        return Buf(this.get())
+    }
+}
+
+// No destructor of its own, but its fields own memory: they are destroyed
+// when it is.
+class Person {
+    String name
+    Buf id
+
+    constructor(text n, i64 i) {
+        this.name = String()       // initializing: nothing old to destroy
+        this.name.append(n)
+        this.id = Buf(i)
+    }
+
+    fun clone() -> Person {
+        Person p = Person("", 0)
+        p.name = this.name.clone() // replaces (destroys) p's empty name
+        p.id = this.id.clone()
+        return p                   // moves p out
+    }
+}
+
+// Not owning: copies freely, no clone needed.
+class Vec2 {
+    i32 x
+    i32 y
+    constructor(i32 x, i32 y) {
+        this.x = x
+        this.y = y
+    }
+}
+
+fun make_buf(i64 v) -> Buf {
+    Buf b = Buf(v)
+    return b                       // a local is moved out, not copied
+}
+
+fun clones() -> i32 {
+    when true {
+        Buf a = Buf(5)
+        Buf b = a.clone()
+        b.set(6)
+        if a.get() != 5 { return 1 }
+        if b.get() != 6 { return 2 }
+        b = a.clone()              // destroys the old b first
+        if b.get() != 5 { return 3 }
+        if dtors != 1 { return 4 }
+        b = make_buf(9)            // and again
+        if b.get() != 9 { return 5 }
+        if dtors != 2 { return 6 }
+    }
+    if dtors != 4 { return 7 }
+    if doubles != 0 { return 8 }
+    return 0
+}
+
+fun fields() -> i32 {
+    dtors = 0
+    when true {
+        Person p = Person("ada", 3)
+        Person q = p.clone()
+        q.name.append("!")
+        q.id.set(4)
+        if !p.name.equals("ada") { return 10 }
+        if !q.name.equals("ada!") { return 11 }
+        if p.id.get() != 3 { return 12 }
+        if q.id.get() != 4 { return 13 }
+    }
+    // Person has no destructor, yet both Bufs were destroyed with p and q (2),
+    // plus the placeholder Buf(0) that clone() replaced (1).
+    if dtors != 3 { return 14 }
+    dtors = 0
+    Person* h = new Person("heap", 1)
+    delete h
+    if dtors != 1 { return 15 }
+    if doubles != 0 { return 16 }
+    return 0
+}
+
+fun plain_copies() -> i32 {
+    Vec2 a = Vec2(1, 2)
+    Vec2 b = a
+    b.x = 10
+    if a.x != 1 { return 20 }
+    if b.x != 10 { return 21 }
+    return 0
+}
+
+fun std_clones() -> i32 {
+    String s = String()
+    s.append("hello")
+    String t = s.clone()
+    t.append(" world")
+    if !s.equals("hello") { return 30 }
+    if !t.equals("hello world") { return 31 }
+
+    Vector<i32> v = Vector<i32>()
+    v.push(1)
+    v.push(2)
+    Vector<i32> w = v.clone()
+    w.set(0, 100)
+    w.push(3)
+    if v.get(0) != 1 || v.len() != 2 { return 32 }
+    if w.get(0) != 100 || w.len() != 3 { return 33 }
+
+    StringMap<i64> m = StringMap<i64>()
+    m.put("a", 1)
+    m.put("b", 2)
+    StringMap<i64> n = m.clone()
+    n.put("a", 10)
+    n.put("c", 3)
+    if m.get_or("a", 0) != 1 || m.has("c") { return 34 }
+    if n.get_or("a", 0) != 10 || n.get_or("b", 0) != 2 || n.len() != 3 { return 35 }
+    return 0
+}
+
+fun main() -> i32 {
+    i32 r = clones()
+    if r != 0 { return r }
+    r = fields()
+    if r != 0 { return r }
+    r = plain_copies()
+    if r != 0 { return r }
+    r = std_clones()
+    if r != 0 { return r }
+    return 42
+}

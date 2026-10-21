@@ -57,11 +57,13 @@ export fun print_int(i64 n) -> void {
     unsafe {
         u8* p = cast<u8*>(&buf)
         i64 i = 31
-        i64 v = n
+        // Work on the unsigned magnitude: negating i64's minimum overflows back
+        // to itself, which made it print as a bare "-".
+        u64 v = cast<u64>(n)
         bool neg = false
-        if v < 0 {
+        if n < 0 {
             neg = true
-            v = 0 - v
+            v = cast<u64>(0) - v
         }
         if v == 0 {
             p[i] = 48

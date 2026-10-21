@@ -1,0 +1,23 @@
+module main
+
+// Built-in ELF linker, dynamic case: externs tagged lib("c") are imported from
+// libc.so.6 through the GOT, and `_start` hands main to __libc_start_main the
+// way crt1.o would. Returns 42 only if every import resolved and libc was
+// initialized (printf's buffer is flushed by exit()).
+
+extern fun [lib("c")] strlen(text s) -> u64
+extern fun [lib("c")] labs(i64 v) -> i64
+extern fun [lib("c")] printf(text fmt, i64 a) -> i32
+
+fun main() -> i32 {
+    i64 total = 0
+    total = total + cast<i64>(strlen("abcdef"))     // 6
+    total = total + labs(-30)                       // 36
+    unsafe {
+        // The address of an import is its stub, callable like any function.
+        u64 fp = cast<u64>(&strlen)
+        total = total + cast<i64>(fnCall<u64>(fp, "xyzxyz"))   // 42
+    }
+    printf("elf_dynamic_libc total=%ld\n", total)
+    return cast<i32>(total)
+}

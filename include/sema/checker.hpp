@@ -2,6 +2,8 @@
 
 
 #include <map>
+#include <optional>
+#include <set>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -17,6 +19,9 @@ namespace Sema {
 
 struct Scope {
     std::map<std::string, Types::TypeRef> vars;
+    // Function-local `type` aliases declared in this scope, with whatever each
+    // name meant before (empty optional: nothing), restored when it closes.
+    std::vector<std::pair<std::string, std::optional<std::string>>> shadowedAliases;
 };
 
 class Checker {
@@ -58,6 +63,10 @@ public:
         Types::TypeRef classPtr = nullptr;
         AST::Method* method = nullptr;
         std::map<std::string, Types::TypeRef> subst;
+        std::string displayName;  // `Vector<String>`
+        // Where an imported template was instantiated; its body's own
+        // locations are in another file, so its diagnostics point here.
+        const AST::ExprAST* site = nullptr;
     };
     void checkGenericClassMethod(const PendingGenericMethod& pm);
 
@@ -119,10 +128,25 @@ public:
     void popScope();
     bool declareLocal(const std::string& name, Types::TypeRef type, const AST::ExprAST* at);
     Types::TypeRef lookupLocal(const std::string& name);
+    // Declares a parameter; a class-typed one is borrowed (see borrowedParams_).
+    bool declareParam(const std::string& name, Types::TypeRef type, const AST::ExprAST* at);
+    // The borrowed parameter an assignment target writes into, or null.
+    const AST::IdentifierExpr* borrowedWriteRoot(const AST::NodePtr& target) const;
+    // A class that owns resources: it has a destructor, or a class field that
+    // does. Its values may not be copied bitwise (see rejectImplicitCopy).
+    bool isOwningType(Types::TypeRef t, int depth = 0) const;
+    // Reports E2024 when `value` (of type `t`) would copy an owning class out of
+    // existing storage. Returns true when it reported.
+    bool rejectImplicitCopy(const AST::NodePtr& value, Types::TypeRef t);
+    // E1501 unless a `clone` method is `fun clone() -> <its class>`.
+    void checkCloneSignature(const std::string& className, const AST::Method& m,
+                             Types::TypeRef returnType, const AST::ExprAST* at);
 
     Types::TypeRef record(const AST::ExprAST* node, Types::TypeRef type);
     bool isIntLiteral(const AST::NodePtr& node) const;
     bool isFloatLiteral(const AST::NodePtr& node) const;
+    // Records a float literal expression (see isFloatLiteral) as `target`.
+    void retypeFloatLiteral(const AST::ExprAST* node, Types::TypeRef target);
     bool foldIntLiteral(const AST::NodePtr& node, Utilities::UInt128& bits,
                         bool& ok) const;
 
@@ -147,6 +171,12 @@ private:
     std::map<std::string, AST::ClassDeclaration*> genericClassTemplates_;
     std::map<std::string, bool> instantiatedGenericClasses_;
     std::vector<PendingGenericMethod> pendingGenericMethods_;
+    // Spelling of the generic instantiation whose body is being checked (e.g.
+    // `Vector<String>`), named in its diagnostics; empty outside one.
+    std::string instantiationContext_;
+    std::set<std::string> copyReportedContexts_;
+    const AST::ExprAST* instantiationSite_ = nullptr;
+    std::set<const AST::ClassDeclaration*> importedClassTemplates_;
     std::map<std::string, Types::TypeRef> currentSubst_;
 
     std::map<std::string, Types::TypeRef> enumConstants_;
@@ -163,6 +193,10 @@ private:
     std::string currentClass_;
 
     const FunctionInfo* currentFn_ = nullptr;
+    // Class-typed parameters of the function being checked. They are the
+    // caller's objects (passed by address, never copied): read-only, and not
+    // returnable by value.
+    std::set<std::string> borrowedParams_;
     Types::TypeRef currentReturn_ = nullptr;
     bool inUnsafe_ = false;
 

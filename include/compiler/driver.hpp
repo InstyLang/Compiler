@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include <backend/module_emit.hpp>
 #include <extra/ast.hpp>
 #include <extra/type_system.hpp>
 #include <sema/sema.hpp>
@@ -39,6 +40,8 @@ public:
 private:
     Config::CompilerConfig config_;
     Types::TypeContext types_;
+    // Import paths of every module compiled so far (see compileFile).
+    std::vector<std::string> knownImportPaths_;
 
     bool compileFile(const std::string& path,
                      const std::vector<Sema::FunctionInfo>& imported,
@@ -67,6 +70,11 @@ private:
     // Rejects command-line options the selected target cannot act on, so they
     // fail loudly instead of being silently ignored.
     bool validateTargetOptions() const;
+
+    // Resolves the built-in ELF linker's settings (base address, dynamic loader,
+    // default libraries, where lib(...) libraries are looked up) from the
+    // command line and the target spec.
+    bool elfLinkSettings(Backend::ElfLinkSettings& out, std::string& error) const;
 
     std::string objectPathFor(const std::string& sourcePath) const;
 };

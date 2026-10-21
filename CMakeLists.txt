@@ -190,6 +190,7 @@ if(INSTY_BUILD_BACKEND)
         src/backend/encoder.cpp
         src/backend/coff_writer.cpp
         src/backend/elf_writer.cpp
+        src/backend/elf_exe_writer.cpp
         src/backend/pe_writer.cpp
         src/backend/macho_writer.cpp
     src/backend/const_eval.cpp
@@ -208,6 +209,7 @@ if(INSTY_BUILD_BACKEND)
         include/backend/encoder.hpp
         include/backend/coff_writer.hpp
         include/backend/elf_writer.hpp
+        include/backend/elf_exe_writer.hpp
         include/backend/pe_writer.hpp
         include/backend/macho_writer.hpp
         include/backend/const_eval.hpp
@@ -254,8 +256,9 @@ add_custom_command(TARGET insty POST_BUILD
 )
 add_custom_target(insty_stdlib_copy ALL
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/libs $<TARGET_FILE_DIR:insty>/libs
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/AGENTS.md $<TARGET_FILE_DIR:insty>/AGENTS.md
     DEPENDS insty
-    COMMENT "Refreshing Insty standard library in $<TARGET_FILE_DIR:insty>/libs"
+    COMMENT "Refreshing Insty standard library and AGENTS.md in $<TARGET_FILE_DIR:insty>"
 )
 
 # ---------------------------------------------------------------------------
@@ -273,6 +276,15 @@ if(INSTY_BUILD_TESTS)
     target_link_libraries(insty_unit_tests PRIVATE
         InstyParse InstyLex InstySema InstyUtilities InstyBackend)
     add_test(NAME insty_unit_tests COMMAND insty_unit_tests)
+
+    # The language reference (AGENTS.md, installed beside insty): every ```ecx
+    # example in it must compile, so the documentation cannot drift from the
+    # compiler. See tests/doc_examples.cpp for the fence options.
+    add_executable(insty_doc_examples tests/doc_examples.cpp)
+    add_test(NAME insty_doc_examples
+        COMMAND insty_doc_examples $<TARGET_FILE:insty>
+                ${CMAKE_CURRENT_SOURCE_DIR}/AGENTS.md
+                ${CMAKE_CURRENT_BINARY_DIR}/doc_examples)
 
     # Backend: encode a tiny `main` (return 42), write COFF + ELF64 objects,
     # and validate each container.
@@ -414,6 +426,45 @@ if(INSTY_BUILD_TESTS)
     )
     set_tests_properties(insty_e2e_invalid_type PROPERTIES WILL_FAIL TRUE)
 
+    # A method in a struct body is a clear error (E1434), not an endless parse.
+    add_test(
+        NAME insty_e2e_struct_method_rejected
+        COMMAND ${CMAKE_COMMAND}
+            -DINSTY=$<TARGET_FILE:insty>
+            -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/struct_method_rejected.ins
+            -DEXE=${CMAKE_CURRENT_BINARY_DIR}/struct_method_rejected.out
+            -DMATCH=E1434
+            -DNAME=insty_e2e_struct_method_rejected
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/backend_expect_fail.cmake
+    )
+    set_tests_properties(insty_e2e_struct_method_rejected PROPERTIES TIMEOUT 20)
+
+    # Class parameters are borrowed: field writes and by-value returns of one are
+    # E2023 errors.
+    add_test(
+        NAME insty_e2e_borrowed_param_errors
+        COMMAND ${CMAKE_COMMAND}
+            -DINSTY=$<TARGET_FILE:insty>
+            -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/borrowed_param_errors.ins
+            -DEXE=${CMAKE_CURRENT_BINARY_DIR}/borrowed_param_errors.out
+            -DMATCH=E2023
+            -DNAME=insty_e2e_borrowed_param_errors
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/backend_expect_fail.cmake
+    )
+
+    # Copying a class that owns resources out of existing storage (a local, a
+    # field, an element, a global) must be rejected with E2024: use .clone().
+    add_test(
+        NAME insty_e2e_copy_errors
+        COMMAND ${CMAKE_COMMAND}
+            -DINSTY=$<TARGET_FILE:insty>
+            -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/copy_errors.ins
+            -DEXE=${CMAKE_CURRENT_BINARY_DIR}/copy_errors.out
+            -DMATCH=E2024
+            -DNAME=insty_e2e_copy_errors
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/backend_expect_fail.cmake
+    )
+
     add_test(
         NAME insty_e2e_duplicate_cross_module_global
         COMMAND ${CMAKE_COMMAND}
@@ -432,6 +483,39 @@ if(INSTY_BUILD_TESTS)
                 --objects-dir ${CMAKE_CURRENT_BINARY_DIR}/e2e_objects
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/classes.ins
     )
+
+    # Correctness audit regressions (float literal precision, unsigned compares
+    # against literals, operator overloading, escaping interpolations, std
+    # String/StringMap), integer semantics checked against gcc, and `.clone()` /
+    # destruction of owning classes, also as Vector/StringMap elements. Each
+    # returns 42; all are built and run on the host (Windows PE or native Linux
+    # ELF).
+    foreach(fixture correctness_regressions int_semantics clone owning_containers)
+        if(WIN32)
+            add_test(
+                NAME insty_e2e_${fixture}
+                COMMAND ${CMAKE_COMMAND}
+                    -DINSTY=$<TARGET_FILE:insty>
+                    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/${fixture}.ins
+                    -DEXE=${CMAKE_CURRENT_BINARY_DIR}/${fixture}_test.exe
+                    -DEXPECT=42
+                    -DUSE_STD=ON
+                    -DNAME=${fixture}
+                    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/backend_build_run.cmake
+            )
+        else()
+            add_test(
+                NAME insty_e2e_${fixture}
+                COMMAND ${CMAKE_COMMAND}
+                    -DINSTY=$<TARGET_FILE:insty>
+                    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/${fixture}.ins
+                    -DEXE=${CMAKE_CURRENT_BINARY_DIR}/${fixture}
+                    -DEXPECT=42
+                    -DNAME=${fixture}
+                    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/native_run.cmake
+            )
+        endif()
+    endforeach()
 
     # RAII destructors: block-scoped class locals run their destructor once each
     # at scope exit (regression: a parser desync once made `destructor()` and any
@@ -517,7 +601,7 @@ if(INSTY_BUILD_TESTS)
                 -DINSTY=$<TARGET_FILE:insty>
                 -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/arg_byvalue.ins
                 -DEXE=${CMAKE_CURRENT_BINARY_DIR}/arg_byvalue_test.exe
-                -DEXPECT=68
+                -DEXPECT=67
                 -DNAME=arg_byvalue
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/backend_build_run.cmake
         )
@@ -535,7 +619,7 @@ if(INSTY_BUILD_TESTS)
     # (constructed directly into the destination via elision), or discarded / used
     # as a subexpression / passed as an argument (result temporary registered and
     # destroyed at statement end). A live-magic guard would flag any double free.
-    # Returns 26.
+    # Assigning a new value destroys the old one first. Returns 27.
     if(WIN32)
         add_test(
             NAME insty_e2e_call_result
@@ -543,7 +627,7 @@ if(INSTY_BUILD_TESTS)
                 -DINSTY=$<TARGET_FILE:insty>
                 -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/call_result.ins
                 -DEXE=${CMAKE_CURRENT_BINARY_DIR}/call_result_test.exe
-                -DEXPECT=26
+                -DEXPECT=27
                 -DNAME=call_result
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/backend_build_run.cmake
         )
@@ -1977,6 +2061,42 @@ if(INSTY_BUILD_TESTS)
     )
 
 
+    # --- Built-in ELF linker --------------------------------------------------
+    #
+    # Static, dynamic (glibc), InstantOS and Multiboot2-kernel images, built with
+    # PATH emptied so no external linker can be involved, then checked byte by
+    # byte. Runs on every host; executing them is covered below and by WSL.
+    add_test(
+        NAME insty_elf_builtin_linker
+        COMMAND ${CMAKE_COMMAND}
+            -DINSTY=$<TARGET_FILE:insty>
+            -DFIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures
+            -DOUTDIR=${CMAKE_CURRENT_BINARY_DIR}/elf_builtin_linker
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/elf_builtin_linker.cmake
+    )
+    if(NOT WIN32)
+        add_test(
+            NAME insty_e2e_elf_dynamic_libc
+            COMMAND ${CMAKE_COMMAND}
+                -DINSTY=$<TARGET_FILE:insty>
+                -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/elf_dynamic_libc.ins
+                -DEXE=${CMAKE_CURRENT_BINARY_DIR}/elf_dynamic_libc
+                -DEXPECT=42
+                -DNAME=elf_dynamic_libc
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/native_run.cmake
+        )
+        add_test(
+            NAME insty_e2e_heap_stress
+            COMMAND ${CMAKE_COMMAND}
+                -DINSTY=$<TARGET_FILE:insty>
+                -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/heap_stress.ins
+                -DEXE=${CMAKE_CURRENT_BINARY_DIR}/heap_stress
+                -DEXPECT=42
+                -DNAME=heap_stress
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/native_run.cmake
+        )
+    endif()
+
     # --- Linux (System V) coverage via WSL -----------------------------------
     #
     # Off by default: it needs a WSL distro. Turn on with -DINSTY_CTEST_WSL=ON.
@@ -2030,6 +2150,26 @@ if(INSTY_BUILD_TESTS)
             # real file. Nothing else executes them.
             insty_add_wsl_test(stdlib
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/wsl_stdlib.ins 77 USE_STD)
+
+            # Built-in ELF linker, dynamic: imports from glibc through the GOT and
+            # enters through __libc_start_main.
+            insty_add_wsl_test(elf_dynamic_libc
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/elf_dynamic_libc.ins 42)
+
+            # The System V runtime allocator under a random alloc/free workload.
+            insty_add_wsl_test(heap_stress
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/heap_stress.ins 42)
+
+            # Correctness audit regressions and gcc-checked integer semantics,
+            # under the System V ABI.
+            insty_add_wsl_test(correctness_regressions
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/correctness_regressions.ins 42 USE_STD)
+            insty_add_wsl_test(clone
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/clone.ins 42 USE_STD)
+            insty_add_wsl_test(owning_containers
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/owning_containers.ins 42 USE_STD)
+            insty_add_wsl_test(int_semantics
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/int_semantics.ins 42 USE_STD)
 
             # The self-hosted compiler end to end, on the target it was written for.
             if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../compiler-v2/src/main.ins)

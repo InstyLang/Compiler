@@ -36,6 +36,10 @@ struct TargetSpec {
     std::string linkerPath;
     std::string sysroot;
     std::string dynamicLinker;
+    // Built-in ELF linker layout (`base_address`, `load_address`): where the
+    // image is linked to run and, for a higher-half kernel, where it is loaded.
+    std::string baseAddress;
+    std::string loadAddress;
     bool multiboot2 = false;
     bool isWindowsLike = false;
     bool isApple = false;

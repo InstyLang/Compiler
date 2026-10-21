@@ -19,6 +19,10 @@ constexpr BuiltinSpec kSpecs[] = {
     {Builtin::Hash,         "hash",         1,  1, false, true},
     {Builtin::EmbedFile,    "embedFile",    1,  1, false, true},
     {Builtin::EmbedBytes,   "embedBytes",   1,  1, false, true},
+    {Builtin::Clone,        "clone",        1,  1, false, true},
+    {Builtin::Take,         "take",         1,  1, true,  true},
+    {Builtin::Place,        "place",        2,  2, true,  true},
+    {Builtin::Destroy,      "destroy",      1,  2, true,  true},
     {Builtin::Unknown,      "",             0, -1, false, false},
 };
 

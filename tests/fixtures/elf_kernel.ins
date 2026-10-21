@@ -1,0 +1,18 @@
+module main
+
+// Built-in ELF linker, bare-metal case: a higher-half kernel image with a
+// Multiboot2 header, linked without a linker script. The bounds of .bss come
+// from symbols the built-in linker defines itself.
+
+extern fun __ins_bss_start() -> void
+extern fun __ins_bss_end() -> void
+
+u64 bss_bytes
+u8[4096] boot_stack
+
+fun [name(kernel_main), mangle(off)] kmain() -> void {
+    unsafe {
+        bss_bytes = cast<u64>(&__ins_bss_end) - cast<u64>(&__ins_bss_start)
+        asm( hlt )
+    }
+}
