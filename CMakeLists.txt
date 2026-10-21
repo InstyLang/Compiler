@@ -461,7 +461,7 @@ if(INSTY_BUILD_TESTS)
             -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/copy_errors.ins
             -DEXE=${CMAKE_CURRENT_BINARY_DIR}/copy_errors.out
             -DMATCH=error.E2024
-            -DCOUNT=10
+            -DCOUNT=12
             -DNAME=insty_e2e_copy_errors
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/backend_expect_fail.cmake
     )
@@ -491,7 +491,7 @@ if(INSTY_BUILD_TESTS)
     # destruction of owning classes, also as Vector/StringMap elements. Each
     # returns 42; all are built and run on the host (Windows PE or native Linux
     # ELF).
-    foreach(fixture correctness_regressions int_semantics clone owning_containers closures)
+    foreach(fixture correctness_regressions int_semantics clone owning_containers closures owning_aggregates)
         if(WIN32)
             add_test(
                 NAME insty_e2e_${fixture}
@@ -2171,6 +2171,8 @@ if(INSTY_BUILD_TESTS)
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/owning_containers.ins 42 USE_STD)
             insty_add_wsl_test(closures
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/closures.ins 42 USE_STD)
+            insty_add_wsl_test(owning_aggregates
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/owning_aggregates.ins 42 USE_STD)
             insty_add_wsl_test(int_semantics
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/int_semantics.ins 42 USE_STD)
 

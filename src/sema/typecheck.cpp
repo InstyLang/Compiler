@@ -59,8 +59,11 @@ bool Checker::declareParam(const std::string& name, Types::TypeRef type,
                            const AST::ExprAST* at) {
     if (!declareLocal(name, type, at)) return false;
     // A by-value class parameter is a read-only view of the caller's object:
-    // the backend passes the object itself, not a copy.
-    if (type && type->kind == Types::Kind::Class) borrowedParams_.insert(name);
+    // the backend passes the object itself, not a copy. So is a struct, tuple
+    // or array that holds an owning class.
+    if (type && (type->kind == Types::Kind::Class || isOwningType(type))) {
+        borrowedParams_.insert(name);
+    }
     return true;
 }
 
@@ -89,7 +92,27 @@ const AST::IdentifierExpr* Checker::borrowedWriteRoot(const AST::NodePtr& target
 }
 
 bool Checker::isOwningType(Types::TypeRef t, int depth) const {
-    if (!t || t->kind != Types::Kind::Class || depth > 32) return false;
+    if (!t || depth > 32) return false;
+    // A struct, tuple or fixed array owns resources when something it holds by
+    // value does.
+    if (t->kind == Types::Kind::Struct) {
+        for (const auto& si : result_.structs) {
+            if (si.name != t->name) continue;
+            for (const auto& f : si.fields) {
+                if (isOwningType(f.second, depth + 1)) return true;
+            }
+            return false;
+        }
+        return false;
+    }
+    if (t->kind == Types::Kind::Tuple) {
+        for (const auto& p : t->params) {
+            if (isOwningType(p, depth + 1)) return true;
+        }
+        return false;
+    }
+    if (t->kind == Types::Kind::Array) return isOwningType(t->element, depth + 1);
+    if (t->kind != Types::Kind::Class) return false;
     for (const auto& ci : result_.classes) {
         if (ci.name != t->name) continue;
         if (!ci.destructorMangled.empty()) return true;
@@ -124,14 +147,19 @@ bool Checker::rejectImplicitCopy(const AST::NodePtr& value, Types::TypeRef t) {
         what = "the pointee";
     }
     const std::string cls = types_.toString(t);
-    std::string msg = "cannot copy " + what + ": class " + cls +
-                      " owns resources, and a bitwise copy would free them twice";
+    const bool isClass = t->kind == Types::Kind::Class;
+    std::string msg = "cannot copy " + what + ": " +
+                      (isClass ? "class " + cls + " owns resources"
+                               : cls + " holds a class that owns resources") +
+                      ", and a bitwise copy would free them twice";
     if (!instantiationContext_.empty()) {
         msg += " (in " + instantiationContext_ + ")";
     }
     emit("E2024", msg, instantiationSite_ ? instantiationSite_ : value.get(),
-         "use `.clone()` for an independent copy (declare `fun clone() -> " + cls +
-             "` if the class has none), or take a pointer with `&`");
+         isClass ? "use `.clone()` for an independent copy (declare `fun clone() -> " + cls +
+                       "` if the class has none), or take a pointer with `&`"
+                 : "use `@clone(...)` for an independent copy (it clones each field), "
+                   "or take a pointer with `&`");
     return true;
 }
 
@@ -1035,14 +1063,13 @@ void Checker::checkDestructure(AST::DestructureStatement* node) {
             Types::TypeRef declT = b.typeHint.empty() ? nullptr : resolveTypeSpelling(b.typeHint, node);
             Types::TypeRef actualT = i < fieldTypes.size() ? fieldTypes[i] : types_.errorType();
             Types::TypeRef finalT = declT ? declT : actualT;
-            // Binding a field of an lvalue (or of any class, whose temporary is
-            // destroyed afterwards) duplicates the owner.
-            if (isOwningType(finalT) &&
-                (isLValue(node->value) || valType->kind != Types::Kind::Tuple)) {
-                emit("E2024", "cannot bind '" + b.name + "': class " +
-                                  types_.toString(finalT) +
+            // Destructuring copies each field out bitwise and never destroys the
+            // source as a whole, so a field that owns resources would be
+            // duplicated (from an lvalue) or leaked (from a temporary).
+            if (isOwningType(finalT)) {
+                emit("E2024", "cannot bind '" + b.name + "': " + types_.toString(finalT) +
                                   " owns resources, and destructuring copies it",
-                     node, "access the field directly, or `.clone()` it");
+                     node, "access the field directly (`v.f`), or `@clone(v.f)` it");
             }
             if (declT && actualT && !declT->isError() && !actualT->isError()) {
                 if (!isAssignable(declT, actualT, nullptr)) {
@@ -1333,7 +1360,7 @@ void Checker::checkReturn(AST::ReturnStatement* node) {
     if (node->returnValue->nodeType() == AST::NodeType::IdentifierExpr &&
         borrowedParams_.count(
             static_cast<AST::IdentifierExpr*>(node->returnValue.get())->name) &&
-        ret->kind == Types::Kind::Class) {
+        (ret->kind == Types::Kind::Class || isOwningType(ret))) {
         const std::string& n = static_cast<AST::IdentifierExpr*>(node->returnValue.get())->name;
         emit("E2023", "cannot return parameter '" + n + "' by value: it is the caller's object",
              node, "return a new object built from its fields, or return a pointer");
@@ -2329,6 +2356,68 @@ Types::TypeRef Checker::checkBuiltin(AST::BuiltinCallExpr* node) {
             // `x.clone()`; otherwise a plain copy.
             Types::TypeRef t = argTypes.empty() ? nullptr : argTypes.front();
             if (!t || t->isError()) return record(node, types_.errorType());
+            // A struct, tuple or array holding an owning class is cloned field by
+            // field: `S{ a: @clone(x.a), ... }`, `(@clone(x.0), ...)`,
+            // `[@clone(x[0]), ...]`.
+            if (isOwningType(t) && t->kind != Types::Kind::Class) {
+                const AST::NodePtr& src = node->arguments.front();
+                auto cloneOf = [&](AST::NodePtr part) {
+                    auto c = std::make_shared<AST::BuiltinCallExpr>();
+                    c->name = "clone";
+                    c->arguments.push_back(std::move(part));
+                    c->range = node->range;
+                    return c;
+                };
+                auto member = [&](const std::string& name) {
+                    auto prop = std::make_shared<AST::IdentifierExpr>();
+                    prop->name = name;
+                    prop->range = node->range;
+                    auto m = std::make_shared<AST::MemberAccessExpr>();
+                    m->object = src;
+                    m->property = prop;
+                    m->range = node->range;
+                    return m;
+                };
+                if (t->kind == Types::Kind::Struct) {
+                    auto lit = std::make_shared<AST::StructInstantiation>();
+                    lit->typeName = t->name;
+                    lit->range = node->range;
+                    for (const auto& si : result_.structs) {
+                        if (si.name != t->name) continue;
+                        for (const auto& f : si.fields) {
+                            lit->fieldValues.push_back({f.first, cloneOf(member(f.first))});
+                        }
+                    }
+                    node->lowered = lit;
+                } else if (t->kind == Types::Kind::Tuple) {
+                    auto lit = std::make_shared<AST::TupleLiteral>();
+                    lit->range = node->range;
+                    for (size_t i = 0; i < t->params.size(); ++i) {
+                        lit->elements.push_back(cloneOf(member(std::to_string(i))));
+                    }
+                    node->lowered = lit;
+                } else {
+                    auto lit = std::make_shared<AST::ArrayLiteral>();
+                    lit->range = node->range;
+                    for (std::int64_t i = 0; i < t->arrayLength; ++i) {
+                        auto idx = std::make_shared<AST::IntegerLiteral>();
+                        idx->raw = std::to_string(i);
+                        idx->value = Utilities::Int128(i);
+                        idx->range = node->range;
+                        auto m = std::make_shared<AST::MemberAccessExpr>();
+                        m->object = src;
+                        m->property = idx;
+                        m->computed = true;
+                        m->range = node->range;
+                        lit->elements.push_back(cloneOf(m));
+                    }
+                    node->lowered = lit;
+                }
+                Types::TypeRef lt = checkExpr(node->lowered);
+                // An array literal is typed from its first element; it is t.
+                if (t->kind == Types::Kind::Array) record(node->lowered.get(), t);
+                return record(node, lt && !lt->isError() ? t : types_.errorType());
+            }
             if (isOwningType(t)) {
                 bool hasClone = false;
                 for (const auto& ci : result_.classes) {

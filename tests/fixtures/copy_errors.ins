@@ -32,5 +32,7 @@ fun main() -> i32 {
     Pair p = Pair{ b: a, n: 1 }                  // E2024
     for x in arr { }                             // E2024
     auto peek = |i64 k| => a.data == a.data      // E2024: lambda captures a
+    Pair q = p                                   // E2024: a struct holding a Buf
+    (Buf bb, i32 nn) = p                         // E2024: destructuring copies b
     return 0
 }

@@ -254,9 +254,12 @@ private:
     void maybeRegisterCleanup(Types::TypeRef type, std::uint32_t slot);
     void registerTemporaryCleanup(Types::TypeRef type, std::uint32_t slot);
     void emitCleanup(const Cleanup& cleanup);
-    // Destroys the object of class type `t` at `addr`: its destructor, or (for a
-    // class without one) each field that needs destroying, in reverse order.
+    // Destroys the object of type `t` at `addr`: a class's destructor, or (for a
+    // class without one, a struct, a tuple or a fixed array) each field or
+    // element that needs destroying, in reverse order. No-op for other types.
     void emitDestroyAt(Types::TypeRef t, VReg addr);
+    // Destroys `count` objects of type `elemTy` starting at `ptr`, last first.
+    void emitDestroyRange(Types::TypeRef elemTy, VReg ptr, VReg count);
     // `skipSlot`, when not kNoCleanupSlot, names one frame slot whose cleanup is
     // omitted from this emission. Used for NRVO: a local returned by value has
     // been moved into the caller's storage, so its destructor must not run on the
@@ -445,6 +448,11 @@ private:
     // element is stored at `base + i*stride`. Returns the temp's address. Used as
     // a copy-init source and as an addressable rvalue.
     ElemAddr materializeArrayLiteral(const AST::ArrayLiteral& lit);
+    // Builds a struct, tuple or array literal directly at `dest`, constructing
+    // each aggregate field/element in place (no temporary to copy and destroy).
+    // False when `lit` is not one of those literals.
+    bool emitAggregateLiteralInto(const AST::ExprAST* lit, VReg dest);
+    static bool isAggregateLiteral(const AST::ExprAST* e);
     // Builds a concrete slice value at `destAddr` as `{ ptr, len }`. Accepts an
     // existing slice (copy), a fixed array/array literal (ptr + static length), or
     // `new T[n]` (ptr + allocation count). Returns false on unsupported input.

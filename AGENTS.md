@@ -432,7 +432,13 @@ fun main() -> i32 {
 
 - Structs hold **fields only**; a method inside a struct is error E1434. Use a
   free function with UFCS (`r.width()`) or a class.
-- `(i32 a, i32 b) = point` destructures a struct's fields in order.
+- `(i32 a, i32 b) = point` destructures a struct's fields in order. A field
+  whose type owns resources cannot be bound this way (E2024).
+- A struct that holds a class owning resources (`struct Named { Buf buf }`)
+  follows that class's rules (see "Classes"): it is destroyed field by field,
+  never copied implicitly, and borrowed when passed. Copy it with `@clone(s)`,
+  which clones each field. The same goes for tuples and fixed arrays of such
+  values.
 - Directives: `struct [packed(on)] S { ... }` removes padding; `align(N)`
   raises the alignment of stack instances; `repr(C)` is accepted (fields are
   always kept in declared order).
@@ -492,13 +498,21 @@ fun main() -> i32 {
   on the caller's object. Assigning to `b`'s fields (`b.n = 3`, also nested) and
   returning `b` by value are errors (E2023); take `Buf*` to modify the caller's
   object on purpose. A temporary argument (`use(Buf(8))`) is built by the
-  caller and destroyed after the statement. Structs are still passed as copies.
-- A class **owns resources** when it has a destructor or a class field that
-  does. Such a class is never copied implicitly: `Buf c = b`, `c = b`,
-  `h.f = b`, `return this.f`, `[b]`, `S{ f: b }`, `(b, 1)` and `for x in bufs`
-  are errors (E2024). Copy with `.clone()`, or take a pointer. A fresh value
-  (`Buf(1)`, a call result, `b.clone()`) is moved into place, and `return b` of
-  a local moves it out. Classes that own nothing copy bitwise as before.
+  caller and destroyed after the statement. Structs are passed as copies,
+  unless they hold an owning class, in which case they are borrowed too.
+- A class **owns resources** when it has a destructor or a field that does
+  (a class, or a struct, tuple or array holding one). Such a value is never
+  copied implicitly: `Buf c = b`, `c = b`, `h.f = b`, `return this.f`, `[b]`,
+  `S{ f: b }`, `(b, 1)`, `for x in bufs` and capturing `b` in a lambda are
+  errors (E2024). Copy with `.clone()` (or `@clone`), or take a pointer. A
+  fresh value (`Buf(1)`, a call result, `b.clone()`, a literal) is built in
+  place, and `return b` of a local moves it out. Classes that own nothing copy
+  bitwise as before.
+- `new` of a type that needs destroying (without a constructor that sets every
+  field) gives zero-filled storage, as a local does. Assigning to an owning
+  field of it (`h.buf = Buf(6)`) first destroys that zeroed placeholder, which
+  runs the destructor on zeroes; to construct a whole value there, use
+  `@place(h, make())`.
 - `.clone()` is an ordinary method the class declares as exactly
   `fun clone() -> Buf` (anything else is E1501); `String`, `Vector<T>` and
   `StringMap<V>` have one. Generic code copies with `@clone(x)`, which calls it
@@ -815,7 +829,8 @@ through the Linux syscall numbers today, which InstantOS does not share.
 - Value operations for generic containers over raw storage, correct whether or
   not `T` owns resources (see "Classes"):
   - `@clone(x)` - an independent copy of `x`: `x.clone()` for an owning class
-    (E2024 if it has none), a plain copy otherwise. Safe; the result is a fresh
+    (E2024 if it has none), field by field for a struct, tuple or array that
+    holds one, a plain copy otherwise. Safe; the result is a fresh
     value, so it can initialize anything.
   - `@place(p, v)` - construct `*p` (a `T*`) from `v` without destroying what
     was there, for uninitialized storage. `v` must be a fresh value

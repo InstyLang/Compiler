@@ -1,0 +1,117 @@
+// Structs, tuples and fixed arrays holding a class that owns resources: each
+// owned object is built once in place and destroyed exactly once. `live` counts
+// Buf objects that exist; every check compares it. Returns 42.
+import std::string
+import std::vec
+
+i32 live = 0
+
+class Buf {
+    i64 n
+    constructor(i64 n) {
+        this.n = n
+        live = live + 1
+    }
+    fun clone() -> Buf {
+        return Buf(this.n)
+    }
+    destructor() -> void {
+        live = live - 1
+    }
+}
+
+struct Named {
+    i64 id
+    Buf buf
+}
+
+struct Outer {
+    Named inner
+    Buf extra
+}
+
+fun make(i64 n) -> Named {
+    return Named{ id: n, buf: Buf(n * 10) }
+}
+
+fun peek(Named v) -> i64 {                   // borrowed: no copy, no destroy
+    return v.buf.n
+}
+
+fun scopes() -> i32 {
+    i32 bad = 0
+    if true {
+        Named a = Named{ id: 1, buf: Buf(5) }
+        if live != 1 || a.buf.n != 5 { bad = bad + 1 }
+        Named b = make(2)
+        if live != 2 || b.buf.n != 20 { bad = bad + 2 }
+        i64 peeked = peek(a) + peek(make(3))  // make(3) lives to the end of this statement
+        if peeked != 35 || live != 2 { bad = bad + 4 }
+        a = make(4)                          // the old Buf(5) is destroyed
+        if live != 2 || a.buf.n != 40 { bad = bad + 8 }
+        Named c = @clone(a)
+        c.buf.n = 7
+        if live != 3 || a.buf.n != 40 { bad = bad + 16 }
+        Outer o = Outer{ inner: Named{ id: 9, buf: Buf(1) }, extra: Buf(2) }
+        if live != 5 { bad = bad + 32 }
+    }
+    if live != 0 { bad = bad + 64 }
+    if true {
+        Buf[3] arr = [Buf(1), Buf(2), Buf(3)]
+        if live != 3 || arr[2].n != 3 { bad = bad + 128 }
+        (Buf, i64) t = (Buf(8), 1)
+        if live != 4 || t.0.n != 8 { bad = bad + 256 }
+        (Buf, i64) u = @clone(t)
+        if live != 5 { bad = bad + 512 }
+        Named* h = new Named                // raw storage: construct it with @place
+        unsafe { @place(h, make(6)) }
+        delete h
+        if live != 5 { bad = bad + 1024 }
+    }
+    if live != 0 { bad = bad + 2048 }
+    if true {
+        Vector<Named> v = Vector<Named>()
+        v.push(make(1))
+        v.push(Named{ id: 2, buf: Buf(2) })
+        Named got = v.get(1)
+        if live != 3 || got.buf.n != 2 { bad = bad + 4096 }
+    }
+    if live != 0 { bad = bad + 8192 }
+    return bad
+}
+
+struct Doc {
+    i64 id
+    String s
+}
+
+// `new` of a type that needs destroying starts zeroed even when the heap hands
+// back a recycled block full of garbage, so deleting it untouched is safe.
+fun heap() -> i32 {
+    i64 i = 0
+    while i < 50 {
+        unsafe {
+            u8* p = @malloc(cast<u64>(40), cast<u64>(16))
+            @memset(p, 255, cast<u64>(40))
+            @free(p, cast<u64>(40), cast<u64>(16))
+        }
+        i = i + 1
+    }
+    Doc* d = new Doc
+    delete d
+    Doc[] many = new Doc[5]
+    delete many
+    Doc* e = new Doc
+    e.s = String()
+    e.s.append("hi")
+    i64 n = e.s.len()
+    delete e
+    if n != 2 { return 1 }
+    return 0
+}
+
+fun main() -> i32 {
+    i32 bad = scopes() + heap() * 16384
+    if bad != 0 { return 1 + bad % 200 }
+    return 42
+}
