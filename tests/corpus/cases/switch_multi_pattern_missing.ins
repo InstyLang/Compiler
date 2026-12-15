@@ -1,0 +1,13 @@
+module main
+
+// expect-error: E2014
+
+enum TK { TPlus, TMinus, TStar }
+
+fun main() -> i32 {
+    TK k = TPlus
+    switch k {
+        TPlus | TMinus => return 1
+    }
+    return 0
+}

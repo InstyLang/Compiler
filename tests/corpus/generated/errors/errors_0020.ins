@@ -1,0 +1,9 @@
+module main
+
+// expect-error: E2006
+
+fun main() -> i32 {
+    f64 x = 1.5
+    i64 r = cast<i64>(x << 2)
+    return 0
+}

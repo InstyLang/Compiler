@@ -4,7 +4,7 @@
 #include <memory>
 
 AST::NodePtr Parser::parseLoop() {
-    const Token& start = current();
+    const Token start = current();
     advance();
 
     auto node = std::make_shared<AST::InfiniteLoop>();

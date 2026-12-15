@@ -9,7 +9,7 @@ long long parseIntegerValue(const std::string& raw);
 }
 
 AST::NodePtr Parser::parseEnumDeclaration() {
-    const Token& start = current();
+    const Token start = current();
     expect(TokenType::KwEnum, "E1440", "'enum'");
     match(TokenType::KwEnum);
 
@@ -65,11 +65,17 @@ AST::NodePtr Parser::parseEnumDeclaration() {
         } else if (check(TokenType::Assign)) {
             advance();
             variant.hasExplicitValue = true;
+            // An optional `-`: `Read = -1`. The value is range-checked against
+            // the underlying type in sema.
+            const bool negative = check(TokenType::Minus);
+            if (negative) advance();
             if (check(TokenType::IntegerLiteral)) {
                 variant.value = ecxlit::parseIntegerValue(current().value);
+                if (negative) variant.value = -variant.value;
                 advance();
             } else {
-                error("E1444", "expected integer value for enum variant", "");
+                error("E1444", "expected integer value for enum variant",
+                      "e.g. `Busy = 5` or `Invalid = -1`");
             }
             nextImplicit = variant.value + 1;
         } else {

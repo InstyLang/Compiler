@@ -1,0 +1,71 @@
+module main
+
+// Multi-pattern switch arms: `A | B => ...` on C-style enums and sum types,
+// patterns split across lines, payload variants matched without bindings.
+
+enum TK : u8 { TNum, TIdent, TPlus, TMinus, TStar, TSlash, TLParen, TRParen, TEof }
+
+enum Expr {
+    Lit(i64),
+    Add(Expr*, Expr*),
+    Sub(Expr*, Expr*),
+    Neg(Expr*),
+    Nil
+}
+
+fun prec(TK k) -> i64 {
+    switch k {
+        TPlus | TMinus => return 1
+        TStar | TSlash => return 2
+        TNum | TIdent
+            | TLParen => return 9
+        _ => return 0
+    }
+    return 99
+}
+
+fun class_of(TK k) -> i64 {
+    // Exhaustive without a default: every variant appears exactly once.
+    switch k {
+        TNum | TIdent => return 1
+        TPlus | TMinus | TStar | TSlash => return 2
+        TLParen | TRParen => return 3
+        TEof => return 4
+    }
+    return 0
+}
+
+fun arity(Expr e) -> i64 {
+    switch e {
+        Add | Sub => return 2          // payload variants, nothing bound
+        Neg(x) => return 1
+        Lit(v) => return 0
+        Nil => return 0 - 1
+    }
+    return 99
+}
+
+fun main() -> i32 {
+    if prec(TPlus) != 1 || prec(TMinus) != 1 { return 1 }
+    if prec(TStar) != 2 || prec(TSlash) != 2 { return 2 }
+    if prec(TLParen) != 9 || prec(TIdent) != 9 { return 3 }
+    if prec(TEof) != 0 || prec(TRParen) != 0 { return 4 }
+    if class_of(TRParen) != 3 || class_of(TEof) != 4 || class_of(TSlash) != 2 { return 5 }
+
+    Expr leaf = Expr.Lit(1)
+    Expr* p = &leaf
+    if arity(Expr.Add(p, p)) != 2 || arity(Expr.Sub(p, p)) != 2 { return 6 }
+    if arity(Expr.Neg(p)) != 1 || arity(leaf) != 0 || arity(Expr.Nil) != 0 - 1 { return 7 }
+
+    i64 total = 0
+    TK[6] ks = [TNum, TPlus, TStar, TMinus, TEof, TIdent]
+    for k in ks {
+        switch k {
+            TPlus | TMinus => total += 10
+            TEof => break
+            _ => total += 1
+        }
+    }
+    if total != 22 { return 8 }        // TNum 1, TPlus 10, TStar 1, TMinus 10; stops at TEof
+    return 42
+}

@@ -1,0 +1,93 @@
+module main
+
+// closure<(A) -> R>: closures as values. Capturing lambdas passed directly,
+// stored, returned and reassigned; non-capturing lambdas and named functions
+// converted where a closure<...> is expected; a closure kept in a class field
+// and in a Vector, called through a local; generic code taking a closure.
+
+import std::vec
+
+fun apply(closure<(i64) -> i64> f, i64 x) -> i64 {
+    return f(x)
+}
+
+fun twice(closure<(i64) -> i64> f, i64 x) -> i64 {
+    return f(f(x))
+}
+
+fun adder(i64 k) -> closure<(i64) -> i64> {
+    return |i64 x| => x + k                  // captures k; outlives this call
+}
+
+fun triple(i64 x) -> i64 {
+    return x * 3
+}
+
+fun run_void(closure<(i64) -> void> f) -> void {
+    f(5)
+}
+
+i64 seen = 0
+
+fun note(i64 v) -> void {
+    seen += v
+}
+
+class Button {
+    closure<(i64) -> i64> on_click
+    constructor(closure<(i64) -> i64> f) {
+        this.on_click = f
+    }
+    fun click(i64 v) -> i64 {
+        closure<(i64) -> i64> f = this.on_click
+        return f(v)
+    }
+}
+
+fun map_all<T>(i64[] xs, closure<(i64) -> i64> f) -> i64 {
+    i64 total = 0
+    for x in xs {
+        total += f(x)
+    }
+    return total
+}
+
+fun main() -> i32 {
+    i64 k = 10
+    if apply(|i64 x| => x + k, 1) != 11 { return 1 }          // captures, passed directly
+    if apply(|i64 x| => x * 2, 4) != 8 { return 2 }           // no captures: converted
+    if apply(triple, 5) != 15 { return 3 }                     // named function: wrapped
+    if twice(adder(7), 1) != 15 { return 4 }                   // returned closure
+
+    closure<(i64) -> i64> f = adder(100)
+    if f(1) != 101 { return 5 }
+    f = triple                                                 // reassigned
+    if f(2) != 6 { return 6 }
+    i64 base = 1000
+    f = |i64 x| => x + base
+    if f(1) != 1001 { return 7 }
+
+    run_void(note)
+    run_void(|i64 v| => {
+        seen += v * 10
+    })
+    if seen != 55 { return 8 }
+
+    i64 bonus = 3
+    Button b = Button(|i64 v| => v + bonus)
+    if b.click(4) != 7 { return 9 }
+
+    Vector<closure<(i64) -> i64>> handlers = Vector<closure<(i64) -> i64>>()
+    handlers.push(adder(1))
+    handlers.push(triple)
+    i64 acc = 0
+    for i in 0..handlers.len() {
+        closure<(i64) -> i64> h = handlers.get(i)
+        acc += h(10)
+    }
+    if acc != 41 { return 10 }
+
+    i64[3] xs = [1, 2, 3]
+    if map_all<i64>(xs, adder(1)) != 9 { return 11 }
+    return 42
+}

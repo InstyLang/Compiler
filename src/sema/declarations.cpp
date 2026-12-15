@@ -1,5 +1,10 @@
 #include <sema/checker.hpp>
 
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <set>
+
 
 namespace Sema {
 
@@ -18,6 +23,24 @@ const AST::Attribute* findAttr(const std::vector<AST::Attribute>& attrs,
 }
 
 void Checker::declarePrepass(const std::shared_ptr<AST::ProgramRoot>& program) {
+    // One function per name: a second definition used to be accepted and the
+    // first one silently won every call (`g(text)` next to `g(i64)` looked like
+    // an overload but was not). A bodiless declaration (extern) may coexist with
+    // a definition.
+    {
+        std::map<std::string, const AST::FunctionDeclaration*> defined;
+        for (const auto& node : program->body) {
+            if (!node || node->nodeType() != AST::NodeType::FunctionDeclaration) continue;
+            const auto* fn = static_cast<const AST::FunctionDeclaration*>(node.get());
+            if (!fn->hasBody || fn->isExtern || fn->name.empty()) continue;
+            auto [it, inserted] = defined.emplace(fn->name, fn);
+            if (!inserted) {
+                emit("E2003", "duplicate definition of function '" + fn->name + "'", node.get(),
+                     "a function name can be defined once per module (there is no overloading)");
+            }
+        }
+    }
+
     for (const auto& node : program->body) {
         if (!node) continue;
         if (node->nodeType() == AST::NodeType::TypeAliasDeclaration) {
@@ -85,6 +108,66 @@ void Checker::declarePrepass(const std::shared_ptr<AST::ProgramRoot>& program) {
                 break;
         }
     }
+
+    // A struct or class that contains itself by value -- directly, through
+    // another aggregate, a fixed array or a tuple -- has no finite size. It used
+    // to be accepted, and computing its layout then never terminated. A pointer
+    // or a slice breaks the cycle.
+    {
+        std::map<std::string, StructInfo*> byName;
+        for (auto& s : result_.structs) byName[s.name] = &s;
+        std::map<std::string, int> state;  // 0 unvisited, 1 on the stack, 2 done
+        std::set<std::string> reported;
+        std::function<bool(Types::TypeRef, const std::string&)> reaches;
+        std::function<void(const std::string&)> visit = [&](const std::string& name) {
+            state[name] = 1;
+            auto it = byName.find(name);
+            if (it != byName.end()) {
+                for (auto& f : it->second->fields) {
+                    if (reaches(f.second, name)) {
+                        // Break the cycle so nothing later tries to lay the
+                        // type out (that recursed without end).
+                        f.second = types_.errorType();
+                        break;
+                    }
+                }
+            }
+            state[name] = 2;
+        };
+        reaches = [&](Types::TypeRef t, const std::string& owner) -> bool {
+            if (!t) return false;
+            if (t->kind == Types::Kind::Array) return reaches(t->element, owner);
+            if (t->kind == Types::Kind::Tuple) {
+                for (const auto& p : t->params) {
+                    if (reaches(p, owner)) return true;
+                }
+                return false;
+            }
+            if (t->kind != Types::Kind::Struct && t->kind != Types::Kind::Class) return false;
+            if (!byName.count(t->name)) return false;
+            if (state[t->name] == 1) {
+                if (reported.insert(owner).second) {
+                    const AST::ExprAST* at = nullptr;
+                    for (const auto& n : program->body) {
+                        if (!n) continue;
+                        if (n->nodeType() == AST::NodeType::StructDeclaration &&
+                            static_cast<AST::StructDeclaration*>(n.get())->name == owner) at = n.get();
+                        if (n->nodeType() == AST::NodeType::ClassDeclaration &&
+                            static_cast<AST::ClassDeclaration*>(n.get())->name == owner) at = n.get();
+                    }
+                    emit("E2019", "'" + owner + "' contains itself by value through '" +
+                                      t->name + "', so it has no finite size",
+                         at, "hold it through a pointer (" + t->name + "*) instead");
+                }
+                return true;
+            }
+            if (state[t->name] == 0) visit(t->name);
+            return false;
+        };
+        for (const auto& s : result_.structs) {
+            if (state[s.name] == 0) visit(s.name);
+        }
+    }
 }
 
 void Checker::declareStruct(AST::StructDeclaration* node) {
@@ -132,24 +215,39 @@ void Checker::declareEnum(AST::EnumDeclaration* node) {
             sv.tag = tag++;
             for (const auto& spelling : v.payloadTypes) {
                 Types::TypeRef ft = resolveTypeSpelling(spelling, node);
-                // MVP: payloads are scalar / pointer / text values (<= 8 bytes),
-                // which keeps construction/match to single loads/stores and lets a
-                // variant reference the enum by pointer (`Expr*`). Reject by-value
-                // aggregates and 128-bit scalars.
+                // Payloads are scalars (<= 64 bits), pointers, text, enums, or a
+                // struct (or another sum type) that owns no resources, stored
+                // by value. An owning struct would need per-variant destruction;
+                // the enum itself by value would have no finite size (use `E*`).
                 if (ft && !ft->isError()) {
+                    const bool aggregate = ft->kind == Types::Kind::Struct;
                     bool ok = ft->kind == Types::Kind::Pointer ||
                               ft->kind == Types::Kind::Text ||
                               ft->kind == Types::Kind::Bool ||
                               ft->kind == Types::Kind::Enum ||
                               (ft->kind == Types::Kind::Int && ft->bitWidth <= 64) ||
-                              (ft->kind == Types::Kind::Float && ft->bitWidth <= 64);
+                              (ft->kind == Types::Kind::Float && ft->bitWidth <= 64) ||
+                              (aggregate && ft->name != node->name && !isOwningType(ft));
+                    if (aggregate && !ok) {
+                        emit("E2017",
+                             "payload '" + types_.toString(ft) + "' of variant '" + v.name +
+                                 "' in '" + node->name + "' " +
+                                 (ft->name == node->name ? "is the enum itself"
+                                                         : "owns resources"),
+                             node,
+                             ft->name == node->name
+                                 ? "a variant refers to its own enum through a pointer: " +
+                                       node->name + "*"
+                                 : "store a pointer to it instead");
+                        ok = true;   // reported
+                    }
                     if (!ok) {
                         emit("E2017",
                              "unsupported payload type '" + types_.toString(ft) +
                                  "' in variant '" + v.name + "' of '" + node->name + "'",
                              node,
-                             "sum-type payloads must be scalars, pointers, or text "
-                             "(use a pointer for aggregates or recursion)");
+                             "sum-type payloads are scalars, pointers, text, enums or "
+                             "structs that own nothing (use a pointer otherwise)");
                     }
                 }
                 sv.payload.push_back(ft);
@@ -171,8 +269,29 @@ void Checker::declareEnum(AST::EnumDeclaration* node) {
     }
     Types::TypeRef enumType = types_.namedType(Types::Kind::Enum, node->name);
     long long next = 0;
+    // The values an enum of this underlying type can hold.
+    long long lo = 0, hi = 0;
+    bool checkRange = false;
+    if (info.underlying && !info.underlying->isError() && info.underlying->isInteger() &&
+        info.underlying->bitWidth > 0 && info.underlying->bitWidth <= 64) {
+        const unsigned w = info.underlying->bitWidth;
+        checkRange = true;
+        if (info.underlying->isSigned) {
+            lo = w == 64 ? INT64_MIN : -(1LL << (w - 1));
+            hi = w == 64 ? INT64_MAX : (1LL << (w - 1)) - 1;
+        } else {
+            lo = 0;
+            hi = w >= 63 ? INT64_MAX : (1LL << w) - 1;
+        }
+    }
     for (const auto& v : node->variants) {
         long long value = v.hasExplicitValue ? v.value : next;
+        if (checkRange && (value < lo || value > hi)) {
+            emit("E2005", "enum variant '" + v.name + "' = " + std::to_string(value) +
+                              " does not fit the underlying type " + underlying,
+                 node, "values of " + underlying + " range from " + std::to_string(lo) +
+                           " to " + std::to_string(hi));
+        }
         info.variants[v.name] = value;
         next = value + 1;
         enumConstants_[v.name] = enumType;
@@ -290,6 +409,7 @@ void Checker::checkClassMethod(const std::string& className, Types::TypeRef clas
                          ? types_.voidType()
                          : resolveTypeSpelling(method.returnType, nullptr);
     inUnsafe_ = false;
+    rejectArrayByValue(currentReturn_, "the return type of '" + method.name + "'", nullptr);
     if (const auto* a = findAttr(method.attributes, "unsafe")) {
         inUnsafe_ = (a->value == "on" || a->value.empty());
     }

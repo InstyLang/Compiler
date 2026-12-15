@@ -22,6 +22,7 @@ std::vector<SwitchArm> cloneSwitchArms(const std::vector<SwitchArm>& arms) {
     for (const auto& arm : arms) {
         SwitchArm copy;
         copy.variant = arm.variant;
+        copy.alternatives = arm.alternatives;
         copy.bindings = arm.bindings;
         copy.body = cloneNodeList(arm.body);
         copy.isDefault = arm.isDefault;
@@ -93,6 +94,7 @@ NodePtr cloneNode(const NodePtr& node) {
             auto out = make<ProgramRoot>(n);
             out->moduleName = n.moduleName;
             out->imports = n.imports;
+            out->importAliases = n.importAliases;
             out->body = cloneNodeList(n.body);
             return out;
         }
@@ -217,6 +219,9 @@ NodePtr cloneNode(const NodePtr& node) {
             auto out = make<StringLiteral>(n);
             out->value = n.value;
             out->hasInterpolation = n.hasInterpolation;
+            // A raw or byte literal keeps its kind: b"..." is a u8[], not text.
+            out->isRaw = n.isRaw;
+            out->isByte = n.isByte;
             out->literalParts = n.literalParts;
             out->exprParts = cloneNodeList(n.exprParts);
             return out;
@@ -433,11 +438,16 @@ NodePtr cloneNode(const NodePtr& node) {
         }
         case NodeType::TypeAliasDeclaration: {
             const auto& n = static_cast<const TypeAliasDeclaration&>(*node);
-            return make<TypeAliasDeclaration>(n);
+            auto out = make<TypeAliasDeclaration>(n);
+            out->name = n.name;
+            out->targetType = n.targetType;
+            out->isExported = n.isExported;
+            return out;
         }
         case NodeType::DestructureStatement: {
             const auto& n = static_cast<const DestructureStatement&>(*node);
             auto out = make<DestructureStatement>(n);
+            out->bindings = n.bindings;
             out->value = cloneNode(n.value);
             return out;
         }

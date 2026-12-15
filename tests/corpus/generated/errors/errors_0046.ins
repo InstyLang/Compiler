@@ -1,0 +1,9 @@
+module main
+
+// expect-error: E2019
+
+struct A { B b }
+struct B { A a }
+fun main() -> i32 {
+    return 0
+}

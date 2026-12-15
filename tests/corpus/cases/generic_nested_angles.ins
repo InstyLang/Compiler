@@ -1,0 +1,36 @@
+module main
+
+// `>>` closing two generic argument lists in expression position: the parser
+// used to read `Vector<Vector<i64>>()` as comparisons and a shift.
+
+import std::vec
+import std::map
+
+fun total(Vector<Vector<i64>>* rows) -> i64 {
+    i64 sum = 0
+    for i in 0..rows.len() {
+        Vector<i64>* row = rows.get_ptr(i)
+        for j in 0..row.len() {
+            sum = sum + row.get(j)
+        }
+    }
+    return sum
+}
+
+fun main() -> i32 {
+    Vector<Vector<i64>> rows = Vector<Vector<i64>>()
+    Vector<i64> a = Vector<i64>()
+    a.push(10)
+    a.push(20)
+    rows.push(a)
+    Vector<i64> b = Vector<i64>()
+    b.push(4)
+    rows.push(b)
+    StringMap<Vector<i64>> byName = StringMap<Vector<i64>>()
+    byName.put("b", b)
+    Vector<i64>* got = byName.get_ptr("b")
+    i64 shifted = 32 >> 4                  // still a shift
+    if shifted != 2 { return 1 }
+    if got.get(0) != 4 { return 2 }
+    return cast<i32>(total(&rows) + shifted + got.len() + 5)   // 34 + 2 + 1 + 5
+}

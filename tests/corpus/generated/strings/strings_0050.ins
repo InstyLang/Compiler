@@ -1,0 +1,106 @@
+module main
+
+// Generated: std::string String edits and queries and std::str helpers,
+// checked against Python's str; run-time vs compile-time @hash.
+
+import std::string
+import std::str
+
+fun main() -> i32 {
+    String s = String()
+    s.append("b1ax a")
+    if s.len() != 6 { return 1 }
+    if s.starts_with("9") != false { return 2 }
+    if s.ends_with("") != true { return 3 }
+    if s.len() != 6 { return 4 }
+    if true {
+        String t = s.substring(3, 9)
+        if !t.equals("x a") { return 5 }
+        if t.len() != 3 { return 6 }
+    }
+    if true {
+        String t = s.substring(7, (0 - 3))
+        if !t.equals("") { return 7 }
+        if t.len() != 0 { return 8 }
+    }
+    if s.find("a") != 2 { return 9 }
+    if s.contains("a") != true { return 10 }
+    s.clear()
+    if true {
+        String c = s.clone()
+        c.append("ab0")
+        if !c.equals("ab0") { return 11 }
+    }
+    if !s.equals("") { return 12 }
+    if s.find("") != 0 { return 13 }
+    if s.contains("") != true { return 14 }
+    s.append("")
+    s.append("-9 bb9")
+    s.append("aa0bb")
+    if true {
+        String t = s.substring(13, (0 - 3))
+        if !t.equals("") { return 15 }
+        if t.len() != 0 { return 16 }
+    }
+    if s.len() != 11 { return 17 }
+    s.append("9z")
+    s.push(32)
+    if s.starts_with("-9 bb9aa0bb9") != true { return 18 }
+    if s.ends_with("bb9z ") != true { return 19 }
+    s.append_int(9223372036854775807)
+    s.append("aa")
+    s.append("900z-x")
+    s.append("z91")
+    s.append(" a bcb0a")
+    if s.hash() != @hash("-9 bb9aa0bb9z 9223372036854775807aa900z-xz91 a bcb0a") { return 20 }
+    if s.len() != 52 { return 21 }
+    if s.find("z1x") != (0 - 1) { return 22 }
+    if s.contains("z1x") != false { return 23 }
+    if s.find("-y") != (0 - 1) { return 24 }
+    if s.contains("-y") != false { return 25 }
+    if s.byte_at(45) != 97 { return 26 }
+    s.append("9 y")
+    s.append_int(7)
+    s.push(121)
+    s.append_int((0 - 9223372036854775807 - 1))
+    if s.hash() != @hash("-9 bb9aa0bb9z 9223372036854775807aa900z-xz91 a bcb0a9 y7y-9223372036854775808") { return 27 }
+    if !s.equals("-9 bb9aa0bb9z 9223372036854775807aa900z-xz91 a bcb0a9 y7y-9223372036854775808") { return 28 }
+    s.append("aa")
+    if s.byte_at(15) != 50 { return 29 }
+    s.push(57)
+    if s.byte_at(9) != 98 { return 30 }
+    s.append("a")
+    if s.len() != 81 { return 31 }
+    if s.starts_with("-9 bb9aa0bb9z ") != true { return 32 }
+    if s.ends_with("") != true { return 33 }
+    if !s.equals("-9 bb9aa0bb9z 9223372036854775807aa900z-xz91 a bcb0a9 y7y-9223372036854775808aa9a") { return 34 }
+    s.append("a")
+    s.append("y9")
+    if s.hash() != @hash("-9 bb9aa0bb9z 9223372036854775807aa900z-xz91 a bcb0a9 y7y-9223372036854775808aa9aay9") { return 35 }
+    if s.len() != 84 { return 36 }
+    text t = s.cstr()
+    if str.len(t) != 84 { return 37 }
+    if str.cmp(t, "bzzx") != (0 - 1) { return 38 }
+    if str.eq(t, "bzzx") != false { return 39 }
+    if str.index_of(t, 97) != 6 { return 40 }
+    if str.last_index_of(t, 97) != 81 { return 1 }
+    if str.count_byte(t, 97) != 10 { return 2 }
+    if str.index_of(t, 98) != 3 { return 3 }
+    if str.last_index_of(t, 98) != 49 { return 4 }
+    if str.count_byte(t, 98) != 6 { return 5 }
+    if str.index_of(t, 32) != 2 { return 6 }
+    if str.last_index_of(t, 32) != 53 { return 7 }
+    if str.count_byte(t, 32) != 5 { return 8 }
+    if str.index_of(t, 122) != 12 { return 9 }
+    if str.last_index_of(t, 122) != 41 { return 10 }
+    if str.count_byte(t, 122) != 3 { return 11 }
+    if str.index_of(t, 45) != 0 { return 12 }
+    if str.last_index_of(t, 45) != 57 { return 13 }
+    if str.count_byte(t, 45) != 3 { return 14 }
+    if "<${t}>" != "<-9 bb9aa0bb9z 9223372036854775807aa900z-xz91 a bcb0a9 y7y-9223372036854775808aa9aay9>" { return 15 }
+    if str.to_i64("42") != 42 { return 16 }
+    if str.to_i64("-1") != (0 - 1) { return 17 }
+    if str.to_i64("-9223372036854775807") != (0 - 9223372036854775807) { return 18 }
+    if str.to_i64("0") != 0 { return 19 }
+    return 42
+}

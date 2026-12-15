@@ -6,7 +6,7 @@
 AST::NodePtr ecxParseCondition(Parser& parser);
 
 AST::NodePtr Parser::parseIf() {
-    const Token& start = current();
+    const Token start = current();
     advance();
 
     auto node = std::make_shared<AST::IfStatement>();

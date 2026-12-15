@@ -1,0 +1,80 @@
+module main
+
+// `switch` on C-style enums: explicit values, a u8 underlying type, a default
+// arm, field and call subjects, and control flow (return/break/skip) in arms.
+
+enum TK : u8 { TNum, TIdent, TPlus = 10, TStar, TEof = 255 }
+enum Mode { Read = 3, Write = 7 }
+
+struct Token { TK kind, i64 value }
+
+fun prec(TK k) -> i64 {
+    switch k {
+        TPlus => return 1
+        TStar => return 2
+        _ => return 0
+    }
+    return 99
+}
+
+fun name_len(TK k) -> i64 {
+    i64 n = 0
+    switch k {
+        TNum => n = 3
+        TIdent => { n = 5 }
+        TPlus => n = 4
+        TStar => n = 4
+        TEof => n = 3
+    }
+    return n
+}
+
+fun next_kind(i64 i) -> TK {
+    if i == 0 { return TStar }
+    return TEof
+}
+
+fun mode_code(Mode m) -> i64 {
+    switch m {
+        Read => return 1
+        Write => return 2
+    }
+    return 0
+}
+
+fun main() -> i32 {
+    if prec(TPlus) != 1 { return 1 }
+    if prec(TStar) != 2 { return 2 }
+    if prec(TEof) != 0 { return 3 }
+    if name_len(TIdent) != 5 { return 4 }
+    if name_len(TEof) != 3 { return 5 }
+
+    Token t = Token{ kind: TStar, value: 0 }
+    switch t.kind {
+        TStar => t.value = 6
+        _ => t.value = 0 - 1
+    }
+    if t.value != 6 { return 6 }
+
+    switch next_kind(1) {
+        TEof => t.value = 7
+        _ => return 7
+    }
+
+    if mode_code(Read) != 1 { return 8 }
+    if mode_code(Write) != 2 { return 9 }
+
+    // break / skip from inside an arm reach the enclosing loop.
+    TK[5] ks = [TNum, TPlus, TIdent, TEof, TStar]
+    i64 seen = 0
+    for k in ks {
+        switch k {
+            TPlus => skip
+            TEof => break
+            _ => seen = seen + 1
+        }
+    }
+    if seen != 2 { return 10 }      // TNum, TIdent; stops at TEof
+
+    return cast<i32>(prec(TStar) * 20 + name_len(TNum) - 1)   // 40 + 3 - 1
+}

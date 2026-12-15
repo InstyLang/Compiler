@@ -130,6 +130,10 @@ exception to "no linker": they still link through `ld64.lld`.
   target's `entry`).
 - `--base-address <addr>` / `--load-address <addr>` - ELF image layout (see
   "The built-in ELF linker").
+- `--stack-size <bytes>` - Windows PE only: the main thread's stack reserve
+  (`8M`, `0x800000`, `8388608`; K/M/G suffixes; at least 64K; default 1 MiB).
+  Deep recursion overflows the default after a few thousand frames. Other
+  targets reject the flag: Linux takes the stack from `ulimit -s`.
 - `--raw-binary` / `--output-format raw-binary` - flat binary instead of ELF.
 - `--multiboot2` - put a Multiboot2 header at the start of an ELF image.
 - `--linker <path>`, `--linker-script <file>` - opt out of the built-in linker:
@@ -224,17 +228,23 @@ fun main() -> i32 {
 
 - A file starts with `module name`.
 - Comments are `// ...` only; there are no block comments.
-- Statements end at a newline; `;` may separate statements on one line.
+- Statements end at a newline; `;` may separate statements on one line. An
+  expression continues onto the next line after a binary operator or `=` at
+  the end of a line (`a &&` / `b`), and anywhere inside parentheses.
 - Functions: `fun name(T a, U b) -> R { ... }`. Omitting `-> R` means `void`.
   There are no default parameter values, no overloading (one function per name)
   and no nested function declarations.
 - Variables are declared `Type name = value` (or `Type name`, zero-initialized
   storage for aggregates). `let Type name` and `const Type name` are also
   accepted; `const` forbids reassignment. `auto name = expr` infers the type.
-- Assignment is plain `=`; there is no `+=`-style compound assignment and no
-  `++`/`--`.
-- `main` returns the exit status (`i32`); on hosted targets it may also take
-  no parameters only.
+- Assignment is `=`. Compound assignment `+= -= *= /= %= &= |= ^= <<= >>=`
+  and postfix `x++` / `x--` mean `x = x op (v)` / `x = x + 1`, with the same
+  typing and wrapping as the spelled-out form. Because the target is evaluated
+  twice, it may not contain a call (E1360): `a[next()] += 1` is rejected; take
+  a pointer first. There is no prefix `++x`, and `a--b` lexes as `a-- b`
+  (E1361; write `a - -b`).
+- `main` returns the exit status (`i32`); on hosted targets it takes no
+  parameters. Read the command line and environment with `std::os`.
 
 ### Module-level declarations
 
@@ -280,7 +290,10 @@ fun main() -> i32 {
   `import std::math`, `wasi.println` or `io.println` after `import wasi::io`),
   or call exported names unqualified. A local variable of the same name wins:
   `io.f()` on a local `io` is a method-style call on that value.
-- An alias is used with `::` (`s::len`); `s.len` does not resolve.
+- An alias qualifies like a module name, with `::` or `.` (`s::len`, `s.len`).
+- An unqualified call to a name that two imported modules both export (and
+  this module does not define) binds to the first import and draws warning
+  W2002; qualify it to say which one you mean.
 - To call a C or platform function, declare it with `extern fun` (see "Externs")
   rather than including a header.
 
@@ -301,6 +314,13 @@ fun main() -> i32 {
 
 Integer widening is implicit (`i64 b = some_i32`). Everything else converts with
 `cast<T>(v)`.
+
+Operands of one type compute in that type and wrap there: `u8 + u8` and
+`i8 + i8` stay 8-bit (there is no C-style promotion to `i32`). An integer
+literal is `i32` (or `i64` when it does not fit), and in a binary operation a
+literal that fits takes the other operand's type, so `x + 1` computes in `x`'s
+type whatever that is. An expression made only of literals is computed in
+`i32`: `i64 big = 65536 * 65536` is 0; write `cast<i64>(65536) * 65536`.
 
 ### Literals
 
@@ -324,7 +344,9 @@ There are no binary (`0b`) or octal (`0o`) literals and no `null` keyword: a nul
 pointer is `cast<T*>(0)` (inside `unsafe`).
 
 String interpolation (`"x=$x"`, `"${expr}"`) formats integers, floats (6
-decimals), `bool`, `text`, single bytes (`u8`) and structs. Its result is at most
+decimals), `bool`, `text`, single bytes (`u8`) and structs. Inside `${...}`
+the expression may contain string and char literals (`"${f("x")}"`); the
+short `$name(...)` form may not. Its result is at most
 1024 bytes; longer output is cut off and ends in `..`. Passed straight to a call
 (`io.println("x=$x")`) it uses a stack buffer and costs no allocation; anywhere
 else (stored, returned) it is copied to the heap so it outlives the function,
@@ -340,7 +362,8 @@ in a hot loop unless they go straight into a call.
   dereference. Use `x ^ (0 - 1)`.
 - `!n` on an integer is true when `n == 0`.
 - `==`/`!=` on `text` compare contents (null-safe); other pointers compare
-  addresses.
+  addresses. Structs, sum types, tuples and fixed arrays have no `==`/`!=`
+  (E2006): compare fields, `switch` on a sum type, or use a class `operator ==`.
 - There is no ternary operator and `if` is not an expression.
 
 ## Control Flow
@@ -400,7 +423,7 @@ fun sum(i32[] xs) -> i32 {
 ```
 
 `in` is a contextual keyword, and `..` is only valid in a `for` header and in
-slice bounds. `switch` works on sum types only (see "Enums").
+slice bounds. `switch` works on enums: sum types and C-style enums (see "Enums").
 
 ## Structs
 
@@ -578,8 +601,32 @@ fun main() -> i32 {
 ```
 
 - Variants are named **bare** (`Busy`); `Status.Busy` and `Status::Busy` do not
-  resolve. Values may be given with `= N`; the default underlying type is `i32`.
-- Compare with `==`. `switch` does not accept C-style enums.
+  resolve. Values may be given with `= N` or `= -N` and must fit the
+  underlying type (E2005); the default underlying type is `i32`.
+- Compare with `==`, or `switch` with arms naming variants (no bindings), or
+  a `_` default; a missing variant is E2014. One arm may list several variants
+  with `|` (a long list can continue on the next line with a leading `|`):
+
+```ecx
+enum Op : u8 { Add, Sub, Mul, Div, Nop }
+
+fun apply(Op op, i64 a, i64 b) -> i64 {
+    switch op {
+        Add => return a + b
+        Sub => return a - b
+        Mul | Div => {
+            if op == Mul { return a * b }
+            return a / b
+        }
+        _ => return 0
+    }
+    return 0
+}
+
+fun main() -> i32 {
+    return cast<i32>(apply(Mul, 6, 7))
+}
+```
 
 ### Sum types (tagged unions) and `switch`
 
@@ -625,9 +672,13 @@ fun main() -> i32 {
   variant.
 - `switch subject { Variant(bindings) => stmt, ..., _ => stmt }` dispatches on
   the tag and binds payload fields for the arm; an arm body may be a block. The
-  arms must cover every variant or include `_`.
-- Payloads are scalars, pointers, `text` and enums (8 bytes or less each); wrap
-  aggregates in a pointer.
+  arms must cover every variant, each once, or include `_`. `Add | Sub => ...`
+  matches several variants and binds nothing (payload variants are allowed
+  there without bindings; E1466 if an alternative tries to bind).
+- Payloads are scalars (up to 64 bits), pointers, `text`, enums, and structs
+  or other sum types that own no resources, stored by value and bound as copies.
+  A payload that owns resources, or the enum itself, is E2017: use a pointer
+  (`Expr*`).
 - Layout is `{ i64 tag; payload }`, passed by value like a struct.
 - Exported sum types can be constructed and matched in importing modules.
 - Generic enums (`enum Opt<T>`) are not supported.
@@ -656,12 +707,39 @@ fun main() -> i32 {
 }
 ```
 
-- A non-capturing, expression-bodied lambda converts to a `func<...>`.
-- A lambda that captures variables, or has a block body, is a closure: bind it
-  with `auto` and call it directly. Closures cannot yet be assigned or passed to
-  a `func<...>` parameter.
+- A lambda that captures nothing (expression or block body) is a plain
+  function and converts to a `func<...>`, a bare code pointer (what a C
+  callback takes).
+- A lambda that captures variables is a closure, of type `closure<(A) -> R>`.
+  That type works for parameters, locals, class fields, return values and
+  container elements; call a closure held in a local or parameter directly
+  (copy a field to a local first). Where a `closure<...>` is expected, a
+  non-capturing lambda or a named function with the same signature converts
+  to one. A closure does not convert to `func<...>` (E2009).
+
+```ecx
+fun apply(closure<(i64) -> i64> f, i64 x) -> i64 {
+    return f(x)
+}
+
+fun adder(i64 k) -> closure<(i64) -> i64> {
+    return |i64 x| => x + k                  // the closure outlives this call
+}
+
+fun double_it(i64 x) -> i64 { return x * 2 }
+
+fun main() -> i32 {
+    i64 base = 30
+    i64 a = apply(|i64 x| => x + base, 2)   // 32
+    i64 b = apply(double_it, 3)             // 6: a named function converts
+    closure<(i64) -> i64> f = adder(4)
+    return cast<i32>(a + b + f(0))          // 42
+}
+```
+
 - Captures are copies of the enclosing function's locals, taken when the
-  lambda is created; globals and functions are used directly, not captured.
+  lambda is created, into a heap environment that is never freed; globals and
+  functions are used directly, not captured.
   A class that owns resources cannot be captured (E2024): capture a pointer to
   it instead (`String* p = &s`, then `p.len()` inside the lambda).
 - Function pointers can also be called with `fnCall` (see "Unsafe").
@@ -689,10 +767,16 @@ fun main() -> i32 {
 }
 ```
 
-- Monomorphized. Generic functions are called with **explicit type arguments**
-  (`pick<i32>(...)`); type arguments are not inferred.
+- Monomorphized. Type arguments of a generic function may be written
+  (`pick<i32>(...)`) or left out (`pick(true, a, b)`): they are inferred from
+  arguments whose parameter is spelled `T`, `T*`, `T[]` or `T[N]`. A typed
+  argument wins over a literal, and two integer widths unify to the wider.
+  Anything else (`Vector<T>`, a `T` only in the result) needs explicit
+  arguments (E2025). Generic class constructors always take them
+  (`Vector<i64>()`).
 - Generic functions and classes work across modules (`std::vec`'s
-  `Vector<T>`).
+  `Vector<T>`), including instances an importer only reaches through another
+  module's class fields.
 - Generic structs and enums are not supported.
 
 ## Tuples
@@ -915,6 +999,14 @@ fun main() -> i32 {
 }
 ```
 
+A call is folded wherever it appears (an initializer, a condition, a cast, a
+loop body, a method) when every argument is a constant and the function takes
+and returns integers, `bool` or `f64`. It may call other `[comptime(on)]`
+functions. When the compiler cannot finish it -- more than a million steps,
+a call to a function that is not `[comptime(on)]`, a division by zero, an
+operation the evaluator does not model -- the call is simply left to run at
+run time, so folding never changes what a program computes.
+
 `#if` / `#else if` / `#else` selects source by target. It is resolved right
 after parsing, so a branch that is not taken is never type-checked. A branch may
 hold statements or top-level declarations, including imports:
@@ -1110,14 +1202,26 @@ The library is `<insty dir>/libs/`; `import <dir>::<name>` loads
     `get_ptr`, `has`, `len`, `clone`). Keys are stored by reference, so they
     must outlive their entries. Values follow the same rules as `Vector`'s
     elements; `put` on an existing key destroys the old value.
-  - `std::fs` - `open`, `read`, `write`, `close`, `read_file`, `write_file`.
+  - `std::fs` - `open`, `read`, `write`, `close`, `read_file`, `write_file`,
+    `file_exists`, `dir_exists`. Paths are UTF-8 on every target (Windows
+    converts them for the `*W` APIs).
+  - `std::os` - `args()` (`Vector<String>`, element 0 is the program),
+    `env(name)`, `has_env(name)`, `exe_path()`, `exe_dir()`, `cwd()`, all
+    UTF-8. Windows
+    (Win32 wide APIs), Linux (`/proc/self`; the environment the process started
+    with) and WASI (`args_get`/`environ_get`; no executable path). Other targets
+    return empty results.
   - `std::math` - `abs`, `min`, `max`, `clamp`, `sign`, `pow`.
   - `std::json` - JSON parse/stringify over `object` values.
   - `std::window` - native windows (X11 on Linux, Win32 on Windows).
   - `std::syscall` - `sys0`..`sys6`, raw syscalls from `asm` (Linux or
     InstantOS register convention). Not on wasm or freestanding.
-  - `std::alloc`, `std::fmt`, `std::ascii`, `std::parse`, `std::coff`,
-    `std::uefi`.
+  - `std::parse` - `u64_at`, `i64_at`, `bool_at`, and `f64_at` / `f64`:
+    decimal text to the correctly rounded `f64` (what a correct `strtod`
+    gives; no inf/nan/hex).
+  - `std::wide` - `to_wide` / `from_wide`: UTF-8 to and from UTF-16 for
+    Win32 `*W` calls (Windows only).
+  - `std::alloc`, `std::fmt`, `std::ascii`, `std::coff`, `std::uefi`.
 - `net`: `net::tcp`, `net::udp`, `net::dial`, `net::http`, `net::https`,
   `net::quic`, `net::ws`, `net::wss`.
 - `windows` (Win32 via `dll(...)` externs): `windows::core`, `windows::io`,
@@ -1249,6 +1353,7 @@ base_address = "0x100000"        # built-in ELF linker: where the image runs
 # load_address = "0x100000"      # physical load address (higher-half kernels)
 freestanding = true
 multiboot2 = false
+# stack_size = "8M"              # PE: main-thread stack reserve (as --stack-size)
 # dynamic_linker = "/lib/ld.so"  # PT_INTERP for lib(...) imports
 # linker = "ld.lld"              # use an external linker instead
 # linker_script = "linker.ld"    # implies an external linker
@@ -1272,6 +1377,6 @@ example.
 - For kernels, prefer `--target <spec.toml> --freestanding` with the entry and
   addresses in the spec.
 - When a feature you expect is missing, check this file's caveats before
-  assuming a bug in your code: no compound assignment, no ternary, no struct
-  methods, explicit generic type arguments, bare C-enum variants, `.clone()`
+  assuming a bug in your code: no ternary, no struct methods, explicit type
+  arguments for generic classes, bare C-enum variants, `.clone()`
   (not `=`) to copy a class that owns resources.

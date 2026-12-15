@@ -1,0 +1,135 @@
+module main
+
+// Generated: a value class with overloaded arithmetic, comparison and
+// index operators in random expression trees.
+
+// Integers modulo 7 with overloaded operators.
+class Mod {
+    i64 v
+    constructor(i64 x) {
+        i64 r = x % 7
+        if r < 0 {
+            r = r + 7
+        }
+        this.v = r
+    }
+    operator +(Mod o) -> Mod {
+        return Mod(this.v + o.v)
+    }
+    operator -(Mod o) -> Mod {
+        return Mod(this.v - o.v)
+    }
+    operator *(Mod o) -> Mod {
+        return Mod(this.v * o.v)
+    }
+    operator ^(Mod o) -> Mod {
+        return Mod(this.v * 2 + o.v * 3)
+    }
+    operator ==(Mod o) -> bool {
+        return this.v == o.v
+    }
+    operator <(Mod o) -> bool {
+        return this.v < o.v
+    }
+    operator [](i64 i) -> i64 {
+        return this.v * 10 + i
+    }
+}
+
+fun main() -> i32 {
+    Mod a = Mod((0 - 23980491))
+    Mod b = Mod((0 - 989249118))
+    Mod c = Mod(576349342)
+    Mod d = Mod(131346878)
+    Mod r0 = ((a ^ c) + (d + a))
+    if r0.v != 2 { return 1 }
+    if (r0 == d) != false { return 2 }
+    if (r0 < d) != true { return 3 }
+    if r0[5] != 25 { return 4 }
+    Mod r1 = ((b - (b - d)) ^ ((b + a) + (a - d)))
+    if r1.v != 0 { return 5 }
+    if (r1 == c) != false { return 6 }
+    if (r1 < c) != true { return 7 }
+    if r1[4] != 4 { return 8 }
+    Mod r2 = (b + (c ^ c))
+    if r2.v != 6 { return 9 }
+    if (r2 == d) != false { return 10 }
+    if (r2 < d) != false { return 11 }
+    if r2[9] != 69 { return 12 }
+    Mod r3 = (b * b)
+    if r3.v != 2 { return 13 }
+    if (r3 == d) != false { return 14 }
+    if (r3 < d) != true { return 15 }
+    if r3[6] != 26 { return 16 }
+    a = ((d ^ b) * (c + a))
+    Mod r4 = b
+    if r4.v != 3 { return 17 }
+    if (r4 == c) != false { return 18 }
+    if (r4 < c) != false { return 19 }
+    if r4[6] != 36 { return 20 }
+    Mod r5 = (b - d)
+    if r5.v != 5 { return 21 }
+    if (r5 == a) != false { return 22 }
+    if (r5 < a) != false { return 23 }
+    if r5[4] != 54 { return 24 }
+    Mod r6 = b
+    if r6.v != 3 { return 25 }
+    if (r6 == a) != false { return 26 }
+    if (r6 < a) != false { return 27 }
+    if r6[4] != 34 { return 28 }
+    Mod r7 = b
+    if r7.v != 3 { return 29 }
+    if (r7 == d) != false { return 30 }
+    if (r7 < d) != true { return 31 }
+    if r7[1] != 31 { return 32 }
+    d = a
+    Mod r8 = ((a - a) * (d * a))
+    if r8.v != 0 { return 33 }
+    if (r8 == c) != false { return 34 }
+    if (r8 < c) != true { return 35 }
+    if r8[5] != 5 { return 36 }
+    Mod r9 = ((c ^ a) ^ (a - d))
+    if r9.v != 6 { return 37 }
+    if (r9 == c) != false { return 38 }
+    if (r9 < c) != false { return 39 }
+    if r9[8] != 68 { return 40 }
+    Mod r10 = b
+    if r10.v != 3 { return 1 }
+    if (r10 == a) != false { return 2 }
+    if (r10 < a) != false { return 3 }
+    if r10[6] != 36 { return 4 }
+    a = ((c * a) + (a ^ b))
+    Mod r11 = (((d * a) ^ (a ^ d)) ^ ((a * d) ^ (d - b)))
+    if r11.v != 4 { return 5 }
+    if (r11 == d) != false { return 6 }
+    if (r11 < d) != false { return 7 }
+    if r11[8] != 48 { return 8 }
+    Mod r12 = ((((d * c) - (c ^ d)) + (a * (b + a))) - c)
+    if r12.v != 3 { return 9 }
+    if (r12 == d) != false { return 10 }
+    if (r12 < d) != false { return 11 }
+    if r12[4] != 34 { return 12 }
+    b = a
+    Mod r13 = b
+    if r13.v != 3 { return 13 }
+    if (r13 == d) != false { return 14 }
+    if (r13 < d) != false { return 15 }
+    if r13[1] != 31 { return 16 }
+    c = ((c + c) - (a ^ d))
+    Mod r14 = (d ^ ((b ^ d) * (a + b)))
+    if r14.v != 3 { return 17 }
+    if (r14 == c) != false { return 18 }
+    if (r14 < c) != true { return 19 }
+    if r14[0] != 30 { return 20 }
+    Mod r15 = (d - c)
+    if r15.v != 3 { return 21 }
+    if (r15 == c) != false { return 22 }
+    if (r15 < c) != true { return 23 }
+    if r15[7] != 37 { return 24 }
+    Mod r16 = (c - b)
+    if r16.v != 3 { return 25 }
+    if (r16 == b) != true { return 26 }
+    if (r16 < b) != false { return 27 }
+    if r16[8] != 38 { return 28 }
+    return 42
+}

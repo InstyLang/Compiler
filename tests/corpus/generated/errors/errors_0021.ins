@@ -1,0 +1,9 @@
+module main
+
+// expect-error: E2007
+
+struct S { i64 a }
+fun main() -> i32 {
+    S s = S{ a: 1 }
+    return cast<i32>(s.b)
+}

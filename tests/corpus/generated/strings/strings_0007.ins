@@ -1,0 +1,93 @@
+module main
+
+// Generated: std::string String edits and queries and std::str helpers,
+// checked against Python's str; run-time vs compile-time @hash.
+
+import std::string
+import std::str
+
+fun main() -> i32 {
+    String s = String()
+    if s.hash() != @hash("") { return 1 }
+    s.clear()
+    s.append_int((0 - 1))
+    s.append("xzby9b")
+    if s.byte_at(6) != 57 { return 2 }
+    s.append("czzc  x")
+    s.append_int((0 - 1))
+    if s.byte_at(8) != 99 { return 3 }
+    s.append_int((0 - 45))
+    if s.hash() != @hash("-1xzby9bczzc  x-1-45") { return 4 }
+    if s.len() != 20 { return 5 }
+    if true {
+        String c = s.clone()
+        c.append("1")
+        if !c.equals("-1xzby9bczzc  x-1-451") { return 6 }
+    }
+    if !s.equals("-1xzby9bczzc  x-1-45") { return 7 }
+    if true {
+        String c = s.clone()
+        c.append("cb")
+        if !c.equals("-1xzby9bczzc  x-1-45cb") { return 8 }
+    }
+    if !s.equals("-1xzby9bczzc  x-1-45") { return 9 }
+    s.append("9yzbazz")
+    s.append("ay   aa9")
+    s.append("1")
+    if s.find("c") != 8 { return 10 }
+    if s.contains("c") != true { return 11 }
+    if s.len() != 36 { return 12 }
+    s.clear()
+    s.push(121)
+    s.append_int(123456789)
+    if s.len() != 10 { return 13 }
+    s.append("-01")
+    s.append_int(7)
+    if !s.equals("y123456789-017") { return 14 }
+    if !s.equals("y123456789-017") { return 15 }
+    if !s.equals("y123456789-017") { return 16 }
+    if s.hash() != @hash("y123456789-017") { return 17 }
+    if true {
+        String t = s.substring((0 - 1), 2)
+        if !t.equals("y1") { return 18 }
+        if t.len() != 2 { return 19 }
+    }
+    s.push(99)
+    s.append("0ay zzzb")
+    s.push(45)
+    if true {
+        String t = s.substring(16, 19)
+        if !t.equals("ay ") { return 20 }
+        if t.len() != 3 { return 21 }
+    }
+    if !s.equals("y123456789-017c0ay zzzb-") { return 22 }
+    s.append("acz11")
+    s.append("zabb")
+    s.append("aa9 ")
+    s.append("9xa 1a")
+    text t = s.cstr()
+    if str.len(t) != 43 { return 23 }
+    if str.cmp(t, "y") != 1 { return 24 }
+    if str.eq(t, "y") != false { return 25 }
+    if str.index_of(t, 97) != 16 { return 26 }
+    if str.last_index_of(t, 97) != 42 { return 27 }
+    if str.count_byte(t, 97) != 7 { return 28 }
+    if str.index_of(t, 98) != 22 { return 29 }
+    if str.last_index_of(t, 98) != 32 { return 30 }
+    if str.count_byte(t, 98) != 3 { return 31 }
+    if str.index_of(t, 32) != 18 { return 32 }
+    if str.last_index_of(t, 32) != 40 { return 33 }
+    if str.count_byte(t, 32) != 3 { return 34 }
+    if str.index_of(t, 122) != 19 { return 35 }
+    if str.last_index_of(t, 122) != 29 { return 36 }
+    if str.count_byte(t, 122) != 5 { return 37 }
+    if str.index_of(t, 45) != 10 { return 38 }
+    if str.last_index_of(t, 45) != 23 { return 39 }
+    if str.count_byte(t, 45) != 2 { return 40 }
+    if "<${t}>" != "<y123456789-017c0ay zzzb-acz11zabbaa9 9xa 1a>" { return 1 }
+    if str.to_i64("-999999") != (0 - 999999) { return 2 }
+    if str.to_i64("9223372036854775807") != 9223372036854775807 { return 3 }
+    if str.to_i64("9223372036854775807") != 9223372036854775807 { return 4 }
+    if str.to_i64("-9223372036854775807") != (0 - 9223372036854775807) { return 5 }
+    return 42
+}

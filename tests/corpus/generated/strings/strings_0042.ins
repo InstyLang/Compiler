@@ -1,0 +1,141 @@
+module main
+
+// Generated: std::string String edits and queries and std::str helpers,
+// checked against Python's str; run-time vs compile-time @hash.
+
+import std::string
+import std::str
+
+fun main() -> i32 {
+    String s = String()
+    if true {
+        String t = s.substring(2, 2)
+        if !t.equals("") { return 1 }
+        if t.len() != 0 { return 2 }
+    }
+    s.append("9x")
+    s.append_int((0 - 1))
+    if s.len() != 4 { return 3 }
+    s.push(97)
+    if s.hash() != @hash("9x-1a") { return 4 }
+    if s.hash() != @hash("9x-1a") { return 5 }
+    s.append("1a")
+    if s.find("") != 0 { return 6 }
+    if s.contains("") != true { return 7 }
+    s.append("c- a ")
+    if true {
+        String t = s.substring(7, 8)
+        if !t.equals("c") { return 8 }
+        if t.len() != 1 { return 9 }
+    }
+    s.append_int(9223372036854775807)
+    if !s.equals("9x-1a1ac- a 9223372036854775807") { return 10 }
+    s.append_int((0 - 784936))
+    if s.hash() != @hash("9x-1a1ac- a 9223372036854775807-784936") { return 11 }
+    s.append_int(0)
+    if true {
+        String c = s.clone()
+        c.append("1 0x")
+        if !c.equals("9x-1a1ac- a 9223372036854775807-78493601 0x") { return 12 }
+    }
+    if !s.equals("9x-1a1ac- a 9223372036854775807-7849360") { return 13 }
+    if s.hash() != @hash("9x-1a1ac- a 9223372036854775807-7849360") { return 14 }
+    if !s.equals("9x-1a1ac- a 9223372036854775807-7849360") { return 15 }
+    s.clear()
+    s.append("")
+    if !s.equals("") { return 16 }
+    if true {
+        String t = s.substring((0 - 3), 0)
+        if !t.equals("") { return 17 }
+        if t.len() != 0 { return 18 }
+    }
+    s.clear()
+    s.append("a")
+    s.append_int(7)
+    if s.hash() != @hash("a7") { return 19 }
+    s.push(121)
+    s.append_int(0)
+    s.append(" zy")
+    s.append_int(7)
+    if s.hash() != @hash("a7y0 zy7") { return 20 }
+    if !s.equals("a7y0 zy7") { return 21 }
+    if s.len() != 8 { return 22 }
+    if true {
+        String t = s.substring(2, 4)
+        if !t.equals("y0") { return 23 }
+        if t.len() != 2 { return 24 }
+    }
+    if !s.equals("a7y0 zy7") { return 25 }
+    if true {
+        String t = s.substring(5, 8)
+        if !t.equals("zy7") { return 26 }
+        if t.len() != 3 { return 27 }
+    }
+    s.append("z09xa1")
+    if s.find("a") != 0 { return 28 }
+    if s.contains("a") != true { return 29 }
+    s.push(57)
+    s.append_int((0 - 9223372036854775807 - 1))
+    if s.find("922") != 16 { return 30 }
+    if s.contains("922") != true { return 31 }
+    if s.byte_at(29) != 55 { return 32 }
+    if true {
+        String t = s.substring(25, 32)
+        if !t.equals("6854775") { return 33 }
+        if t.len() != 7 { return 34 }
+    }
+    if s.len() != 35 { return 35 }
+    s.append(" y10ay ")
+    s.append_int((0 - 45))
+    s.append("abaa  y")
+    s.append_int(9223372036854775807)
+    if s.hash() != @hash("a7y0 zy7z09xa19-9223372036854775808 y10ay -45abaa  y9223372036854775807") { return 36 }
+    if s.hash() != @hash("a7y0 zy7z09xa19-9223372036854775808 y10ay -45abaa  y9223372036854775807") { return 37 }
+    if true {
+        String t = s.substring(52, 18)
+        if !t.equals("") { return 38 }
+        if t.len() != 0 { return 39 }
+    }
+    if s.hash() != @hash("a7y0 zy7z09xa19-9223372036854775808 y10ay -45abaa  y9223372036854775807") { return 40 }
+    if true {
+        String c = s.clone()
+        c.append("ya -")
+        if !c.equals("a7y0 zy7z09xa19-9223372036854775808 y10ay -45abaa  y9223372036854775807ya -") { return 1 }
+    }
+    if !s.equals("a7y0 zy7z09xa19-9223372036854775808 y10ay -45abaa  y9223372036854775807") { return 2 }
+    if s.hash() != @hash("a7y0 zy7z09xa19-9223372036854775808 y10ay -45abaa  y9223372036854775807") { return 3 }
+    s.append(" cyyx0")
+    if s.find("") != 0 { return 4 }
+    if s.contains("") != true { return 5 }
+    if s.starts_with("bx0") != false { return 6 }
+    if s.ends_with("") != true { return 7 }
+    if s.byte_at(64) != 52 { return 8 }
+    s.append(" -a")
+    if s.find("x") != 11 { return 9 }
+    if s.contains("x") != true { return 10 }
+    text t = s.cstr()
+    if str.len(t) != 80 { return 11 }
+    if str.cmp(t, "1zaayb91") != 1 { return 12 }
+    if str.eq(t, "1zaayb91") != false { return 13 }
+    if str.index_of(t, 97) != 0 { return 14 }
+    if str.last_index_of(t, 97) != 79 { return 15 }
+    if str.count_byte(t, 97) != 7 { return 16 }
+    if str.index_of(t, 98) != 46 { return 17 }
+    if str.last_index_of(t, 98) != 46 { return 18 }
+    if str.count_byte(t, 98) != 1 { return 19 }
+    if str.index_of(t, 32) != 4 { return 20 }
+    if str.last_index_of(t, 32) != 77 { return 21 }
+    if str.count_byte(t, 32) != 7 { return 22 }
+    if str.index_of(t, 122) != 5 { return 23 }
+    if str.last_index_of(t, 122) != 8 { return 24 }
+    if str.count_byte(t, 122) != 2 { return 25 }
+    if str.index_of(t, 45) != 15 { return 26 }
+    if str.last_index_of(t, 45) != 78 { return 27 }
+    if str.count_byte(t, 45) != 3 { return 28 }
+    if "<${t}>" != "<a7y0 zy7z09xa19-9223372036854775808 y10ay -45abaa  y9223372036854775807 cyyx0 -a>" { return 29 }
+    if str.to_i64("-999999") != (0 - 999999) { return 30 }
+    if str.to_i64("0") != 0 { return 31 }
+    if str.to_i64("-999999") != (0 - 999999) { return 32 }
+    if str.to_i64("-999999") != (0 - 999999) { return 33 }
+    return 42
+}

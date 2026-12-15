@@ -1,0 +1,287 @@
+// Insty standard library: os
+//
+// The process's command line, environment and executable path, as UTF-8
+// Strings, with no libc on any target:
+//
+//   windows  GetCommandLineW + CommandLineToArgvW, GetEnvironmentVariableW,
+//            GetModuleFileNameW, GetCurrentDirectoryW; UTF-16 is converted
+//            to UTF-8.
+//   linux    /proc/self/cmdline, /proc/self/environ, readlink(/proc/self/exe),
+//            getcwd.
+//            The environment is the one the process started with.
+//   wasm     WASI args_get / environ_get. There is no executable path.
+//
+// On other targets (macOS, UEFI, InstantOS, freestanding) every function
+// returns an empty result.
+
+module os
+
+import std::fs
+import std::str
+import std::string
+import std::syscall
+import std::vec
+import std::wide
+
+// --- platform entry points -------------------------------------------------
+// An extern only becomes an import if it is called, and every call sits in a
+// branch that other targets discard.
+
+extern fun [dll("kernel32.dll")] GetCommandLineW() -> u16*
+extern fun [dll("shell32.dll")] CommandLineToArgvW(u16* cmd, i32* argc) -> u64
+extern fun [dll("kernel32.dll")] LocalFree(u64 mem) -> u64
+extern fun [dll("kernel32.dll")] GetEnvironmentVariableW(u16* name, u16* buf, u32 size) -> u32
+extern fun [dll("kernel32.dll")] GetModuleFileNameW(u64 hmodule, u16* buf, u32 size) -> u32
+extern fun [dll("kernel32.dll")] GetCurrentDirectoryW(u32 size, u16* buf) -> u32
+
+extern fun [dll("wasi_snapshot_preview1")] args_sizes_get(u32* argc, u32* bufSize) -> i32
+extern fun [dll("wasi_snapshot_preview1")] args_get(u32* argv, u8* buf) -> i32
+extern fun [dll("wasi_snapshot_preview1")] environ_sizes_get(u32* count, u32* bufSize) -> i32
+extern fun [dll("wasi_snapshot_preview1")] environ_get(u32* env, u8* buf) -> i32
+
+// --- public API --------------------------------------------------------------
+
+// The command line: element 0 is the program as it was invoked, then each
+// argument.
+export fun args() -> Vector<String> {
+    Vector<String> out = Vector<String>()
+    #if @targetIs("windows") {
+        unsafe {
+            i32 argc = 0
+            u64 argv = CommandLineToArgvW(GetCommandLineW(), &argc)
+            if argv == 0 {
+                return out
+            }
+            u64* entries = cast<u64*>(argv)
+            for i in 0..argc {
+                out.push(wide.from_wide(cast<u16*>(entries[i])))
+            }
+            LocalFree(argv)
+        }
+    } #else if @targetIs("wasm") {
+        String block = wasi_block(true)
+        split_nul(&block, &out)
+    } #else if @targetIs("linux") {
+        String block = fs.read_file("/proc/self/cmdline")
+        split_nul(&block, &out)
+    }
+    return out
+}
+
+// The value of environment variable `name`, or an empty String when it is not
+// set (use `has_env` to tell an unset variable from an empty one).
+export fun env(text name) -> String {
+    String value = String()
+    env_lookup(name, &value)
+    return value
+}
+
+// Whether environment variable `name` is set (possibly to the empty string).
+export fun has_env(text name) -> bool {
+    String value = String()
+    return env_lookup(name, &value)
+}
+
+// The absolute path of the running executable, or an empty String when the
+// target has none.
+export fun exe_path() -> String {
+    String out = String()
+    #if @targetIs("windows") {
+        unsafe {
+            u32 cap = 512
+            loop {
+                u16* buf = cast<u16*>(@malloc(cast<u64>(cap) * 2))
+                u32 n = GetModuleFileNameW(0, buf, cap)
+                // A truncated path fills the buffer exactly: grow and retry.
+                if n > 0 && n < cap {
+                    out = wide.from_wide(buf)
+                    @free(cast<u8*>(buf))
+                    break
+                }
+                @free(cast<u8*>(buf))
+                if n == 0 || cap >= 65536 {
+                    break
+                }
+                cap = cap * 2
+            }
+        }
+    } #else if @targetIs("wasm") {
+        return out
+    } #else if @targetIs("linux") {
+        u8[4096] buf
+        unsafe {
+            i64 n = syscall.sys3(89, cast<i64>("/proc/self/exe"), cast<i64>(buf.ptr), 4096)
+            if n > 0 {
+                out.append_bytes(buf.ptr, n)
+            }
+        }
+    }
+    return out
+}
+
+// The current working directory (empty on wasm and the other targets without
+// one): GetCurrentDirectoryW on Windows, getcwd on Linux.
+export fun cwd() -> String {
+    String out = String()
+    #if @targetIs("windows") {
+        unsafe {
+            // The first call asks for the size, terminator included.
+            u32 need = GetCurrentDirectoryW(0, cast<u16*>(0))
+            if need == 0 {
+                return out
+            }
+            u16* buf = cast<u16*>(@malloc(cast<u64>(need) * 2))
+            u32 n = GetCurrentDirectoryW(need, buf)
+            if n > 0 && n < need {
+                out = wide.from_wide(buf)
+            }
+            @free(cast<u8*>(buf))
+        }
+    } #else if @targetIs("wasm") {
+        return out
+    } #else if @targetIs("linux") {
+        u8[4096] buf
+        unsafe {
+            // getcwd returns the length including the terminating NUL.
+            i64 n = syscall.sys2(79, cast<i64>(buf.ptr), 4096)
+            if n > 1 {
+                out.append_bytes(buf.ptr, n - 1)
+            }
+        }
+    }
+    return out
+}
+
+// The directory holding the running executable, without a trailing separator
+// (empty when exe_path is).
+export fun exe_dir() -> String {
+    String path = exe_path()
+    i64 cut = 0 - 1
+    for i in 0..path.len() {
+        u8 b = path.byte_at(i)
+        if b == '/' || b == '\\' {
+            cut = i
+        }
+    }
+    if cut < 0 {
+        return String()
+    }
+    if cut == 0 {
+        return path.substring(0, 1)          // the root, "/"
+    }
+    return path.substring(0, cut)
+}
+
+// --- helpers -------------------------------------------------------------------
+
+// Splits a block of NUL-terminated strings (`a\0b\0`) into `out`.
+fun split_nul(String* block, Vector<String>* out) -> void {
+    i64 start = 0
+    for i in 0..block.len() {
+        if block.byte_at(i) == 0 {
+            out.push(block.substring(start, i))
+            start = i + 1
+        }
+    }
+    if start < block.len() {
+        out.push(block.substring(start, block.len()))
+    }
+}
+
+// Finds `name=value` in a block of NUL-terminated `NAME=value` strings.
+fun find_in_block(String* block, text name, String* value) -> bool {
+    i64 nameLen = str.len(name)
+    i64 start = 0
+    i64 total = block.len()
+    while start < total {
+        i64 end = start
+        while end < total && block.byte_at(end) != 0 {
+            end = end + 1
+        }
+        if end - start > nameLen && block.byte_at(start + nameLen) == '=' {
+            bool same = true
+            for k in 0..nameLen {
+                u8 want
+                unsafe { want = name[k] }
+                if block.byte_at(start + k) != want {
+                    same = false
+                    break
+                }
+            }
+            if same {
+                value.clear()
+                String part = block.substring(start + nameLen + 1, end)
+                value.append_string(&part)
+                return true
+            }
+        }
+        start = end + 1
+    }
+    return false
+}
+
+fun env_lookup(text name, String* value) -> bool {
+    #if @targetIs("windows") {
+        unsafe {
+            u16* wname = wide.to_wide(name)
+            // The size query returns the length including the terminator (so
+            // at least 1 for a set, empty variable) and 0 when it is unset.
+            u32 need = GetEnvironmentVariableW(wname, cast<u16*>(0), 0)
+            if need == 0 {
+                @free(cast<u8*>(wname))
+                return false
+            }
+            u16* buf = cast<u16*>(@malloc(cast<u64>(need) * 2))
+            u32 got = GetEnvironmentVariableW(wname, buf, need)
+            value.clear()
+            if got > 0 {
+                String part = wide.from_wide(buf)
+                value.append_string(&part)
+            }
+            @free(cast<u8*>(buf))
+            @free(cast<u8*>(wname))
+            return true
+        }
+    } #else if @targetIs("wasm") {
+        String block = wasi_block(false)
+        return find_in_block(&block, name, value)
+    } #else if @targetIs("linux") {
+        String block = fs.read_file("/proc/self/environ")
+        return find_in_block(&block, name, value)
+    }
+    return false
+}
+
+// WASI's argument (`args`) or environment block: NUL-terminated strings packed
+// back to back, the layout /proc/self/cmdline uses.
+fun wasi_block(bool args) -> String {
+    String out = String()
+    #if @targetIs("wasm") {
+        unsafe {
+            u32 count = 0
+            u32 size = 0
+            i32 rc = 0
+            if args {
+                rc = args_sizes_get(&count, &size)
+            } else {
+                rc = environ_sizes_get(&count, &size)
+            }
+            if rc != 0 || size == 0 {
+                return out
+            }
+            u32* ptrs = cast<u32*>(@malloc(cast<u64>(count + 1) * 4))
+            u8* buf = @malloc(cast<u64>(size))
+            if args {
+                rc = args_get(ptrs, buf)
+            } else {
+                rc = environ_get(ptrs, buf)
+            }
+            if rc == 0 {
+                out.append_bytes(buf, cast<i64>(size))
+            }
+            @free(buf)
+            @free(cast<u8*>(ptrs))
+        }
+    }
+    return out
+}

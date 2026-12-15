@@ -1,0 +1,15 @@
+module main
+
+// expect-error: E2008
+// Method calls are arity-checked like free functions.
+
+class C {
+    i64 v
+    constructor() { this.v = 0 }
+    fun two(i64 a, i64 b) -> i64 { return a + b }
+}
+
+fun main() -> i32 {
+    C c = C()
+    return cast<i32>(c.two(1))
+}

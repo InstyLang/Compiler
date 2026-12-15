@@ -448,12 +448,99 @@ class JsonParser {
         }
         this.next() // skip closing '"'
 
+        // Decode the escapes (\" \\ \/ \b \f \n \r \t \uXXXX, surrogate pairs
+        // included) into UTF-8. The result is never longer than the raw text.
+        // The bytes used to be copied verbatim, so `"a\"b"` read back as a\"b.
         u8[] buf = new u8[count + 1]
-        for i in 0..count {
-            unsafe { buf[i] = this.src[start + i] }
+        i64 o = 0
+        i64 i = 0
+        while i < count {
+            u8 c = 0
+            unsafe { c = this.src[start + i] }
+            if c != 92 || i + 1 >= count {
+                unsafe { buf[o] = c }
+                o = o + 1
+                i = i + 1
+                skip
+            }
+            u8 e = 0
+            unsafe { e = this.src[start + i + 1] }
+            i = i + 2
+            if e == 117 && i + 4 <= count {
+                i64 cp = this.hex4(start + i)
+                i = i + 4
+                if cp >= 55296 && cp < 56320 && i + 6 <= count {
+                    u8 b0 = 0
+                    u8 b1 = 0
+                    unsafe {
+                        b0 = this.src[start + i]
+                        b1 = this.src[start + i + 1]
+                    }
+                    if b0 == 92 && b1 == 117 {
+                        i64 lo = this.hex4(start + i + 2)
+                        if lo >= 56320 && lo < 57344 {
+                            cp = 65536 + ((cp - 55296) << 10) + (lo - 56320)
+                            i = i + 6
+                        }
+                    }
+                }
+                if cp < 0 || (cp >= 55296 && cp < 57344) {
+                    cp = 65533  // U+FFFD for a bad escape or a lone surrogate
+                }
+                o = this.put_utf8(buf, o, cp)
+                skip
+            }
+            u8 d = e
+            if e == 98 { d = 8 }
+            if e == 102 { d = 12 }
+            if e == 110 { d = 10 }
+            if e == 114 { d = 13 }
+            if e == 116 { d = 9 }
+            unsafe { buf[o] = d }  // also \" \\ \/ and any other escaped byte
+            o = o + 1
         }
-        unsafe { buf[count] = 0 }
+        unsafe { buf[o] = 0 }
         unsafe { return cast<text>(buf.ptr) }
+    }
+
+    // The value of four hex digits at src[at..at+4], or -1.
+    fun hex4(i64 at) -> i64 {
+        i64 v = 0
+        for k in 0..4 {
+            u8 c = 0
+            unsafe { c = this.src[at + k] }
+            i64 d = 0 - 1
+            if c >= 48 && c <= 57 { d = cast<i64>(c) - 48 }
+            if c >= 97 && c <= 102 { d = cast<i64>(c) - 87 }
+            if c >= 65 && c <= 70 { d = cast<i64>(c) - 55 }
+            if d < 0 { return 0 - 1 }
+            v = v * 16 + d
+        }
+        return v
+    }
+
+    // Writes code point cp at buf[o] as UTF-8; returns the new offset.
+    fun put_utf8(u8[] buf, i64 o, i64 cp) -> i64 {
+        if cp < 128 {
+            buf[o] = cast<u8>(cp)
+            return o + 1
+        }
+        if cp < 2048 {
+            buf[o] = cast<u8>(192 | (cp >> 6))
+            buf[o + 1] = cast<u8>(128 | (cp & 63))
+            return o + 2
+        }
+        if cp < 65536 {
+            buf[o] = cast<u8>(224 | (cp >> 12))
+            buf[o + 1] = cast<u8>(128 | ((cp >> 6) & 63))
+            buf[o + 2] = cast<u8>(128 | (cp & 63))
+            return o + 3
+        }
+        buf[o] = cast<u8>(240 | (cp >> 18))
+        buf[o + 1] = cast<u8>(128 | ((cp >> 12) & 63))
+        buf[o + 2] = cast<u8>(128 | ((cp >> 6) & 63))
+        buf[o + 3] = cast<u8>(128 | (cp & 63))
+        return o + 4
     }
 
     fun parse_string() -> Json* {

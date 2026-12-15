@@ -1,0 +1,529 @@
+// Type layout and calling-convention classification: the parts of
+// src/backend/isel.cpp that depend only on sema's tables (sizes, alignments,
+// field offsets, sum-type layout, how an aggregate is passed).
+//
+// The C++ computes in 32-bit `unsigned`; this uses u64, which differs only for
+// aggregates of 4 GB or more.
+
+module layout
+
+import std::string
+import std::vec
+import machine_ir
+import sema_info
+import types
+
+export fun align_up(u64 v, u64 a) -> u64 {
+    if a <= 1 { return v }
+    return (v + a - 1) / a * a
+}
+
+// One eightbyte of an aggregate passed in registers.
+export struct AbiEightbyte {
+    bool is_sse
+    u64 bytes
+}
+
+export class AggregateAbi {
+    bool in_memory                       // the hidden-pointer path
+    Vector<AbiEightbyte> eightbytes      // 1 or 2 when in registers
+    u64 size
+    constructor() {
+        this.in_memory = true
+        this.eightbytes = Vector<AbiEightbyte>()
+        this.size = 0
+    }
+}
+
+export fun no_struct_info() -> StructInfo* {
+    unsafe { return cast<StructInfo*>(0) }
+}
+
+export fun is_no_struct_info(StructInfo* s) -> bool {
+    unsafe { return cast<u64>(s) == 0 }
+}
+
+export fun no_class_info() -> ClassInfo* {
+    unsafe { return cast<ClassInfo*>(0) }
+}
+
+export fun is_no_class_info(ClassInfo* c) -> bool {
+    unsafe { return cast<u64>(c) == 0 }
+}
+
+export fun no_sum_info() -> SumTypeInfo* {
+    unsafe { return cast<SumTypeInfo*>(0) }
+}
+
+export fun is_no_sum_info(SumTypeInfo* s) -> bool {
+    unsafe { return cast<u64>(s) == 0 }
+}
+
+export class Layout {
+    SemaResult* sema
+    AbiInfo* abi
+
+    constructor(SemaResult* sema, AbiInfo* abi) {
+        this.sema = sema
+        this.abi = abi
+    }
+
+    fun is_slice_type(Type* t) -> bool {
+        return !is_null(t) && t.kind == KSlice
+    }
+
+    fun is_aggregate_type(Type* t) -> bool {
+        return !is_null(t) && (t.kind == KStruct || t.kind == KClass || t.kind == KSlice ||
+                               t.kind == KTuple)
+    }
+
+    fun sum_type_by_name(text name) -> SumTypeInfo* {
+        for i in 0..this.sema.sum_types.len() {
+            SumTypeInfo* st = this.sema.sum_types.get(i)
+            if st.name.equals(name) { return st }
+        }
+        return no_sum_info()
+    }
+
+    fun is_sum_type(Type* t) -> bool {
+        return !is_null(t) && t.kind == KStruct && !is_no_sum_info(this.sum_type_by_name(t.name.cstr()))
+    }
+
+    fun struct_info_for(Type* t) -> StructInfo* {
+        if is_null(t) { return no_struct_info() }
+        if t.kind != KStruct && t.kind != KClass { return no_struct_info() }
+        for i in 0..this.sema.structs.len() {
+            StructInfo* s = this.sema.structs.get(i)
+            if s.name.equals(t.name.cstr()) { return s }
+        }
+        return no_struct_info()
+    }
+
+    // A class, or a pointer to one.
+    fun class_info_for(Type* t) -> ClassInfo* {
+        if is_null(t) { return no_class_info() }
+        Type* ct = t
+        if t.kind == KPointer && !is_null(t.element) { ct = t.element }
+        if ct.kind != KClass { return no_class_info() }
+        for i in 0..this.sema.classes.len() {
+            ClassInfo* ci = this.sema.classes.get(i)
+            if ci.name.equals(ct.name.cstr()) { return ci }
+        }
+        return no_class_info()
+    }
+
+    fun sum_size_of(SumTypeInfo* st) -> u64 {
+        u64 max_payload = 0
+        for i in 0..st.variants.len() {
+            SumVariant* v = st.variants.get(i)
+            u64 cursor = 0
+            for k in 0..v.payload.len() {
+                Type* ft = v.payload.get(k)
+                u64 fa = this.align_of(ft)
+                if fa == 0 { fa = 1 }
+                cursor = align_up(cursor, fa)
+                cursor = cursor + this.size_of(ft)
+            }
+            if cursor > max_payload { max_payload = cursor }
+        }
+        return align_up(8 + max_payload, 8)
+    }
+
+    // Tag at [0, 8); payload fields after it, each aligned to its own type.
+    fun sum_variant_field_offsets(SumVariant* v, Vector<i64>* out) -> void {
+        u64 cursor = 0
+        for k in 0..v.payload.len() {
+            Type* ft = v.payload.get(k)
+            u64 fa = this.align_of(ft)
+            if fa == 0 { fa = 1 }
+            cursor = align_up(cursor, fa)
+            out.push(cast<i64>(8 + cursor))
+            cursor = cursor + this.size_of(ft)
+        }
+    }
+
+    // Storage width in bytes of an integer-like type (pointers, text: 8).
+    fun width_of(Type* t) -> u64 {
+        if is_null(t) { return 8 }
+        if t.kind == KBool { return 1 }
+        if t.kind == KPointer || t.kind == KText || t.kind == KSlice { return 8 }
+        if t.kind == KInt || t.kind == KEnum {
+            i64 bits = 64
+            if t.bit_width > 0 { bits = t.bit_width }
+            if bits <= 8 { return 1 }
+            if bits <= 16 { return 2 }
+            if bits <= 32 { return 4 }
+            if bits <= 64 { return 8 }
+            return 16
+        }
+        return 8
+    }
+
+    fun is_int128(Type* t) -> bool {
+        return !is_null(t) && t.kind == KInt && t.bit_width > 64
+    }
+
+    fun is_signed_of(Type* t) -> bool {
+        if is_null(t) { return true }
+        if t.kind == KBool { return false }
+        if t.kind == KPointer || t.kind == KText { return false }
+        return t.is_signed
+    }
+
+    fun is_integer_like(Type* t) -> bool {
+        if is_null(t) { return true }
+        return t.kind == KInt || t.kind == KBool || t.kind == KEnum
+    }
+
+    fun is_float_type(Type* t) -> bool {
+        return !is_null(t) && t.kind == KFloat
+    }
+
+    fun is_float16(Type* t) -> bool {
+        return !is_null(t) && t.kind == KFloat && t.bit_width == 16
+    }
+
+    fun is_float128(Type* t) -> bool {
+        return !is_null(t) && t.kind == KFloat && t.bit_width == 128
+    }
+
+    // Storage width: f16 2, f32 4, f128 16, otherwise 8.
+    fun float_width_of(Type* t) -> u8 {
+        if !is_null(t) && t.kind == KFloat {
+            if t.bit_width == 16 { return 2 }
+            if t.bit_width == 32 { return 4 }
+            if t.bit_width == 128 { return 16 }
+        }
+        return 8
+    }
+
+    // f16 computes in f32 registers.
+    fun float_compute_width_of(Type* t) -> u8 {
+        if this.is_float16(t) { return 4 }
+        return this.float_width_of(t)
+    }
+
+    fun align_of(Type* t) -> u64 {
+        if !is_null(t) && t.kind == KArray {
+            if is_null(t.element) { return 1 }
+            return this.align_of(t.element)
+        }
+        if this.is_slice_type(t) { return 8 }
+        if this.is_sum_type(t) { return 8 }
+        StructInfo* si = this.struct_info_for(t)
+        if !is_no_struct_info(si) {
+            if si.packed { return 1 }
+            u64 a = 1
+            for i in 0..si.field_types.len() {
+                u64 fa = this.align_of(si.field_types.get(i))
+                if fa > a { a = fa }
+            }
+            return a
+        }
+        if this.is_float_type(t) { return cast<u64>(this.float_width_of(t)) }
+        if t.kind == KAny || t.kind == KObject || t.kind == KClosure { return 8 }
+        if t.kind == KTuple {
+            u64 a = 1
+            for i in 0..t.params.len() {
+                u64 fa = this.align_of(t.params.get(i))
+                if fa > a { a = fa }
+            }
+            return a
+        }
+        return this.width_of(t)
+    }
+
+    fun size_of(Type* t) -> u64 {
+        if is_null(t) { return 8 }
+        if t.kind == KArray {
+            u64 elem = 1
+            if !is_null(t.element) { elem = this.size_of(t.element) }
+            u64 n = 0
+            if t.array_length > 0 { n = cast<u64>(t.array_length) }
+            return elem * n
+        }
+        if this.is_slice_type(t) { return 16 }
+        if this.is_sum_type(t) {
+            SumTypeInfo* st = this.sum_type_by_name(t.name.cstr())
+            if !is_no_sum_info(st) { return this.sum_size_of(st) }
+        }
+        StructInfo* si = this.struct_info_for(t)
+        if !is_no_struct_info(si) {
+            u64 off = 0
+            u64 max_align = 1
+            for i in 0..si.field_types.len() {
+                Type* ft = si.field_types.get(i)
+                u64 fa = 1
+                if !si.packed { fa = this.align_of(ft) }
+                off = align_up(off, fa)
+                off = off + this.size_of(ft)
+                if fa > max_align { max_align = fa }
+            }
+            return align_up(off, max_align)
+        }
+        if t.kind == KTuple {
+            u64 off = 0
+            u64 max_align = 1
+            for i in 0..t.params.len() {
+                Type* e = t.params.get(i)
+                u64 fa = this.align_of(e)
+                off = align_up(off, fa)
+                off = off + this.size_of(e)
+                if fa > max_align { max_align = fa }
+            }
+            return align_up(off, max_align)
+        }
+        if this.is_float_type(t) { return cast<u64>(this.float_width_of(t)) }
+        if t.kind == KAny { return 24 }
+        if t.kind == KObject || t.kind == KClosure { return 8 }
+        return this.width_of(t)
+    }
+
+    // A field's byte offset and type (a slice's ptr/len have no field type:
+    // `ty` is left null). False when the type has no such field.
+    fun field_offset_of(Type* struct_ty, String* field, i64* offset, Type** ty) -> bool {
+        if this.is_slice_type(struct_ty) {
+            unsafe { ~ty = no_type() }
+            if field.equals("ptr") {
+                unsafe { ~offset = 0 }
+                return true
+            }
+            if field.equals("len") {
+                unsafe { ~offset = 8 }
+                return true
+            }
+            return false
+        }
+        if !is_null(struct_ty) && struct_ty.kind == KTuple {
+            // std::stoul of the member name.
+            u64 target = 0
+            if !parse_index(field, &target) { return false }
+            if target >= cast<u64>(struct_ty.params.len()) { return false }
+            u64 off = 0
+            for i in 0..struct_ty.params.len() {
+                Type* e = struct_ty.params.get(i)
+                off = align_up(off, this.align_of(e))
+                if cast<u64>(i) == target {
+                    unsafe {
+                        ~offset = cast<i64>(off)
+                        ~ty = e
+                    }
+                    return true
+                }
+                off = off + this.size_of(e)
+            }
+            return false
+        }
+        StructInfo* si = this.struct_info_for(struct_ty)
+        if is_no_struct_info(si) { return false }
+        u64 off = 0
+        for i in 0..si.field_types.len() {
+            Type* ft = si.field_types.get(i)
+            u64 fa = 1
+            if !si.packed { fa = this.align_of(ft) }
+            off = align_up(off, fa)
+            String* name = si.field_names.get_ptr(i)
+            if name.equals(field.cstr()) {
+                unsafe {
+                    ~offset = cast<i64>(off)
+                    ~ty = ft
+                }
+                return true
+            }
+            off = off + this.size_of(ft)
+        }
+        return false
+    }
+
+    // Marks, for each of the two eightbytes (bytes 0-7, 8-15), whether the
+    // scalar leaves of `t` at `base` put a float and/or a non-float there.
+    fun classify_fields(Type* t, u64 base, bool* eb0_sse, bool* eb0_int, bool* eb1_sse, bool* eb1_int) -> void {
+        if this.is_slice_type(t) {
+            mark(base, 16, false, eb0_sse, eb0_int, eb1_sse, eb1_int)
+            return
+        }
+        if !is_null(t) && (t.kind == KStruct || t.kind == KClass) {
+            StructInfo* si = this.struct_info_for(t)
+            if !is_no_struct_info(si) {
+                u64 off = 0
+                for i in 0..si.field_types.len() {
+                    Type* ft = si.field_types.get(i)
+                    u64 fa = 1
+                    if !si.packed { fa = this.align_of(ft) }
+                    off = align_up(off, fa)
+                    this.classify_fields(ft, base + off, eb0_sse, eb0_int, eb1_sse, eb1_int)
+                    off = off + this.size_of(ft)
+                }
+            }
+            return
+        }
+        if !is_null(t) && t.kind == KArray && !is_null(t.element) {
+            u64 stride = this.size_of(t.element)
+            i64 n = 0
+            if t.array_length > 0 { n = t.array_length }
+            for k in 0..n {
+                this.classify_fields(t.element, base + cast<u64>(k) * stride, eb0_sse, eb0_int, eb1_sse, eb1_int)
+            }
+            return
+        }
+        mark(base, this.size_of(t), this.is_float_type(t), eb0_sse, eb0_int, eb1_sse, eb1_int)
+    }
+
+    // A class with a destructor, or a value holding one by value.
+    fun has_nontrivial_destructor(Type* t, i64 depth) -> bool {
+        if is_null(t) || depth > 32 { return false }
+        if t.kind == KStruct {
+            StructInfo* si = this.struct_info_for(t)
+            if is_no_struct_info(si) { return false }
+            for i in 0..si.field_types.len() {
+                if this.has_nontrivial_destructor(si.field_types.get(i), depth + 1) { return true }
+            }
+            return false
+        }
+        if t.kind == KTuple {
+            for i in 0..t.params.len() {
+                if this.has_nontrivial_destructor(t.params.get(i), depth + 1) { return true }
+            }
+            return false
+        }
+        if t.kind == KArray {
+            return t.array_length > 0 && this.has_nontrivial_destructor(t.element, depth + 1)
+        }
+        if t.kind != KClass { return false }
+        ClassInfo* ci = this.class_info_for(t)
+        if is_no_class_info(ci) { return false }
+        if ci.dtor_mangled.len() > 0 { return true }
+        for i in 0..ci.field_types.len() {
+            if this.has_nontrivial_destructor(ci.field_types.get(i), depth + 1) { return true }
+        }
+        return false
+    }
+
+    fun aggregate_fits_in_arg_regs(AggregateAbi* cls, u64 gp, u64 xmm) -> bool {
+        u64 need_gp = 0
+        u64 need_xmm = 0
+        for i in 0..cls.eightbytes.len() {
+            if cls.eightbytes.get(i).is_sse {
+                need_xmm++
+            } else {
+                need_gp++
+            }
+        }
+        u64 n_int = cast<u64>(this.abi.int_arg_regs.len())
+        u64 n_xmm = cast<u64>(this.abi.xmm_arg_regs.len())
+        if this.abi.shared_arg_reg_index {
+            // Win64: one positional cursor.
+            return gp + need_gp + need_xmm <= n_int
+        }
+        return (need_gp == 0 || gp + need_gp <= n_int) && (need_xmm == 0 || xmm + need_xmm <= n_xmm)
+    }
+
+    fun classify_aggregate(Type* t) -> AggregateAbi* {
+        AggregateAbi* r = new AggregateAbi()
+        r.size = this.size_of(t)
+        if !is_null(t) && t.kind == KAny {
+            r.in_memory = true
+            return r
+        }
+        if !this.is_aggregate_type(t) {
+            // A scalar: one eightbyte.
+            r.in_memory = false
+            u64 bytes = r.size
+            if bytes == 0 { bytes = 8 }
+            r.eightbytes.push(AbiEightbyte{ is_sse: this.is_float_type(t), bytes: bytes })
+            return r
+        }
+        // An owning class goes by hidden pointer (a register copy would be a
+        // second object to destroy); so does every class (a borrowed view).
+        if this.has_nontrivial_destructor(t, 0) {
+            r.in_memory = true
+            return r
+        }
+        if t.kind == KClass {
+            r.in_memory = true
+            return r
+        }
+        if this.abi.abi == ABI_WIN64 {
+            // One GP register only for a size of exactly 1/2/4/8.
+            if r.size == 1 || r.size == 2 || r.size == 4 || r.size == 8 {
+                r.in_memory = false
+                r.eightbytes.push(AbiEightbyte{ is_sse: false, bytes: r.size })
+            } else {
+                r.in_memory = true
+            }
+            return r
+        }
+        // System V: over 16 bytes in memory.
+        if r.size == 0 || r.size > 16 {
+            r.in_memory = true
+            return r
+        }
+        bool eb0_sse = false
+        bool eb0_int = false
+        bool eb1_sse = false
+        bool eb1_int = false
+        this.classify_fields(t, 0, &eb0_sse, &eb0_int, &eb1_sse, &eb1_int)
+        r.in_memory = false
+        u64 first = r.size
+        if r.size >= 8 { first = 8 }
+        // INTEGER wins over SSE within an eightbyte.
+        r.eightbytes.push(AbiEightbyte{ is_sse: eb0_sse && !eb0_int, bytes: first })
+        if r.size > 8 {
+            r.eightbytes.push(AbiEightbyte{ is_sse: eb1_sse && !eb1_int, bytes: r.size - 8 })
+        }
+        return r
+    }
+}
+
+fun mark(u64 base, u64 size, bool is_float, bool* eb0_sse, bool* eb0_int, bool* eb1_sse, bool* eb1_int) -> void {
+    u64 zero = 0
+    for b in zero..size {
+        unsafe {
+            if base + b < 8 {
+                if is_float {
+                    ~eb0_sse = true
+                } else {
+                    ~eb0_int = true
+                }
+            } else {
+                if is_float {
+                    ~eb1_sse = true
+                } else {
+                    ~eb1_int = true
+                }
+            }
+        }
+    }
+}
+
+// std::stoul as fieldOffsetOf uses it (false where it throws).
+export fun parse_index(String* s, u64* out) -> bool {
+    i64 i = 0
+    while i < s.len() && (s.byte_at(i) == ' ' || s.byte_at(i) == '\t' || s.byte_at(i) == '\n' ||
+                          s.byte_at(i) == '\r' || s.byte_at(i) == 11 || s.byte_at(i) == 12) {
+        i++
+    }
+    bool neg = false
+    if i < s.len() && (s.byte_at(i) == '+' || s.byte_at(i) == '-') {
+        neg = s.byte_at(i) == '-'
+        i++
+    }
+    u64 v = 0
+    i64 digits = 0
+    while i < s.len() && s.byte_at(i) >= '0' && s.byte_at(i) <= '9' {
+        u64 d = cast<u64>(s.byte_at(i) - '0')
+        if v > (cast<u64>(18446744073709551615) - d) / 10 { return false }
+        v = v * 10 + d
+        digits++
+        i++
+    }
+    if digits == 0 { return false }
+    unsafe {
+        if neg {
+            ~out = cast<u64>(0) - v
+        } else {
+            ~out = v
+        }
+    }
+    return true
+}

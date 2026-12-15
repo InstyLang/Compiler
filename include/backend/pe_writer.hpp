@@ -24,11 +24,14 @@ public:
     // image entry point (must be a defined function symbol, e.g. "main" or the
     // synthesized "_start"/"efi_main"). `subsystem` selects the PE subsystem
     // (default: a console application; pass kSubsystemEfiApplication for UEFI).
+    // `stackReserve` is SizeOfStackReserve in bytes (0: kDefaultStackReserve).
     // Returns false and sets `errorOut` on failure (missing entry, I/O error,
     // or an unrepresentable relocation).
+    static constexpr std::uint64_t kDefaultStackReserve = 0x100000;  // 1 MiB
     static bool write(const MachineCode& code, const std::string& path,
                       const std::string& entrySymbol, std::string& errorOut,
-                      std::uint16_t subsystem = kSubsystemConsole);
+                      std::uint16_t subsystem = kSubsystemConsole,
+                      std::uint64_t stackReserve = 0);
 };
 
 }  // namespace Backend

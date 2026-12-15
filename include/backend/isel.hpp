@@ -109,10 +109,18 @@ public:
     // registers; larger ones, and classes with a non-trivial destructor, go
     // through memory. Win64: registers only at size 1/2/4/8.
     AggregateAbi classifyAggregate(Types::TypeRef t) const;
+    // Whether every eightbyte of a register-classified aggregate fits in the
+    // argument registers left after `gp` GP and `xmm` XMM ones are taken. When
+    // it does not, the whole aggregate goes on the stack (System V) and the
+    // remaining registers stay available to later arguments.
+    bool aggregateFitsInArgRegs(const AggregateAbi& cls, unsigned gp, unsigned xmm) const;
 
     // Byte size / alignment of any type, following the selector's own rules
     // (pointers and text 8, slices 16).
     unsigned sizeOf(Types::TypeRef t) const;
+    // Natural alignment / byte size (mirrors LLVM's StructType layout rule,
+    // honoring the `packed` attribute). Scalars use widthOf.
+    unsigned alignOf(Types::TypeRef t) const;
 
 private:
     const Sema::SemaResult& sema_;
@@ -132,6 +140,11 @@ private:
     // Targeting WebAssembly: no syscalls, no DLL imports (see the constructor).
     bool wasmTarget_ = false;
     std::set<std::string> requestedRuntime_;
+    // Flattened call arguments that must be placed together: the first value of
+    // a multi-eightbyte register aggregate (or a System V i128 pair) maps to the
+    // number of values in the group. Either all go in registers or all on the
+    // stack. Keyed by vreg, which is unique within the function.
+    std::unordered_map<std::uint32_t, unsigned> argGroupLen_;
     // Mutable: recorded from importDllFor(), which is const but is the single
     // choke point every call site uses to inspect an extern's link directives.
     mutable std::set<std::string> requiredLibs_;
@@ -313,6 +326,7 @@ private:
     // `switch subject { Variant(binds) => body, ... }`: tag dispatch + payload
     // binding for tagged-union (sum-type) values.
     void selSwitch(const AST::SwitchStatement& s);
+    void selEnumSwitch(const AST::SwitchStatement& s, Types::TypeRef subjTy);
     // `break` / `skip`: branch to the innermost loop's exit / continue block.
     void selBreak();
     void selSkip();
@@ -596,6 +610,18 @@ private:
     // carry/borrow flag (0/1) of a 64-bit add: returns (sum <u operandBefore).
     VReg i128AddCarry(VReg sum, VReg operandBefore);
     // Evaluates a 128-bit comparison (l <op> r) into a fresh 0/1 vreg.
+    // Address of a 16-byte copy of `e` for an i128 operation. An i128 operand
+    // already evaluates to its address; a narrower one (a literal, an i64
+    // variable) is widened into a temporary, sign- or zero-extended by its type.
+    VReg selI128OperandAddr(const AST::NodePtr& e);
+    // Appends a 128-bit argument to a call's flat argument list (Win64: the
+    // address of a 16-byte value; System V: its low and high words). The
+    // argument may be narrower than the i128 parameter (a literal, an i64):
+    // it is widened first.
+    void appendInt128ArgValue(const AST::NodePtr& arg, std::vector<VReg>& argVRegs,
+                              std::vector<bool>& argIsFloat,
+                              std::vector<std::uint8_t>& argFloatW,
+                              std::vector<bool>& argIsAggMem);
     VReg selI128Compare(const AST::NodePtr& l, const AST::NodePtr& r,
                         const std::string& op, bool unsignedCmp);
     // Emits a call to a by-pointer 128-bit div/mod runtime helper (result,a,b).
@@ -711,9 +737,8 @@ private:
     // --- aggregate (struct/class) layout ------------------------------------
     // Resolves a struct/class type to its sema-recorded field list (by name).
     const Sema::StructInfo* structInfoFor(Types::TypeRef t) const;
-    // Natural alignment / byte size (mirrors LLVM's StructType layout rule,
-    // honoring the `packed` attribute). Scalars use widthOf.
-    unsigned alignOf(Types::TypeRef t) const;
+    void emitReturnedEightbyte(VReg dst, std::int64_t off, VReg v, bool isSSE,
+                               std::uint8_t fw, unsigned bytes);
 
     // Byte offset + type of a named field within a struct/class. Returns false if
     // the type isn't an aggregate or the field is absent.

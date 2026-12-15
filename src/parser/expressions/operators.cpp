@@ -24,6 +24,7 @@ AST::NodePtr Parser::parseComparison() {
            check(TokenType::Le) || check(TokenType::Ge)) {
         std::string op = current().value;
         advance();
+        skipNewlines();   // an operator at the end of a line continues the expression
         AST::NodePtr right = parseShift();
 
         auto node = std::make_shared<AST::BinaryOperationExpr>();

@@ -1,0 +1,220 @@
+module main
+
+// Generated: i128/u128 arithmetic, bitwise, shift, division and
+// comparison trees, plus their decimal interpolation.
+
+fun mk128(u64 hi, u64 lo) -> i128 {
+    i128 h = cast<i128>(hi)
+    i128 l = cast<i128>(lo)
+    return (h << 64) | l
+}
+
+fun mku128(u64 hi, u64 lo) -> u128 {
+    u128 h = cast<u128>(hi)
+    u128 l = cast<u128>(lo)
+    return (h << 64) | l
+}
+
+fun w0(u128 a, u128 b, u128 c) -> u128 {
+    u128 r = (((a + b) ^ (c - a)) * a)
+    if (b | c) < c { r = r + cast<u128>(1) }
+    return r
+}
+fun w1(i128 a, i128 b, i128 c) -> i128 {
+    i128 r = ((((a >> cast<i64>(a & cast<i128>(127))) + (a & a)) & ((b * c) * a)) << cast<i64>((a | ((c >> cast<i64>(a & cast<i128>(127))) * (a >> cast<i64>(b & cast<i128>(127))))) & cast<i128>(127)))
+    if (b ^ a) != (b * b) { r = r + cast<i128>(1) }
+    return r
+}
+fun w2(i128 a, i128 b, i128 c) -> i128 {
+    i128 r = b
+    if (c % ((b & cast<i128>(255)) + cast<i128>(1))) == c { r = r + cast<i128>(1) }
+    return r
+}
+fun w3(i128 a, i128 b, i128 c) -> i128 {
+    i128 r = (a % ((c & cast<i128>(255)) + cast<i128>(1)))
+    if (c << cast<i64>(b & cast<i128>(127))) < c { r = r + cast<i128>(1) }
+    return r
+}
+fun w4(u128 a, u128 b, u128 c) -> u128 {
+    u128 r = a
+    if (a * b) <= b { r = r + cast<u128>(1) }
+    return r
+}
+fun w5(i128 a, i128 b, i128 c) -> i128 {
+    i128 r = (b * (c * c))
+    if a != (a - a) { r = r + cast<i128>(1) }
+    return r
+}
+fun w6(i128 a, i128 b, i128 c) -> i128 {
+    i128 r = (a ^ a)
+    if (c + b) > (c * b) { r = r + cast<i128>(1) }
+    return r
+}
+fun w7(i128 a, i128 b, i128 c) -> i128 {
+    i128 r = ((((b + a) & (b & b)) & b) + c)
+    if (c + c) >= b { r = r + cast<i128>(1) }
+    return r
+}
+fun w8(u128 a, u128 b, u128 c) -> u128 {
+    u128 r = (((b / ((c & cast<u128>(255)) + cast<u128>(1))) + (c + c)) & a)
+    if (a - b) > c { r = r + cast<u128>(1) }
+    return r
+}
+fun w9(i128 a, i128 b, i128 c) -> i128 {
+    i128 r = (c - a)
+    if c >= (a + a) { r = r + cast<i128>(1) }
+    return r
+}
+fun w10(i128 a, i128 b, i128 c) -> i128 {
+    i128 r = (a * a)
+    if b <= a { r = r + cast<i128>(1) }
+    return r
+}
+fun w11(u128 a, u128 b, u128 c) -> u128 {
+    u128 r = ((b * b) / (((((b % ((b & cast<u128>(255)) + cast<u128>(1))) ^ (a << cast<i64>(c & cast<u128>(127)))) * ((b + c) % (((c | a) & cast<u128>(255)) + cast<u128>(1)))) & cast<u128>(255)) + cast<u128>(1)))
+    if (b << cast<i64>(c & cast<u128>(127))) >= (a | b) { r = r + cast<u128>(1) }
+    return r
+}
+fun w12(i128 a, i128 b, i128 c) -> i128 {
+    i128 r = b
+    if (a >> cast<i64>(c & cast<i128>(127))) <= (b ^ c) { r = r + cast<i128>(1) }
+    return r
+}
+fun w13(i128 a, i128 b, i128 c) -> i128 {
+    i128 r = ((c | b) << cast<i64>((b * b) & cast<i128>(127)))
+    if (c + a) <= (b * c) { r = r + cast<i128>(1) }
+    return r
+}
+fun w14(u128 a, u128 b, u128 c) -> u128 {
+    u128 r = (((a / ((c & cast<u128>(255)) + cast<u128>(1))) & (c ^ a)) & (a >> cast<i64>((c & b) & cast<u128>(127))))
+    if (b * b) != b { r = r + cast<u128>(1) }
+    return r
+}
+fun w15(i128 a, i128 b, i128 c) -> i128 {
+    i128 r = ((b - b) >> cast<i64>(c & cast<i128>(127)))
+    if (c / ((b & cast<i128>(255)) + cast<i128>(1))) >= (a - b) { r = r + cast<i128>(1) }
+    return r
+}
+fun w16(i128 a, i128 b, i128 c) -> i128 {
+    i128 r = (b - (((a * a) % ((b & cast<i128>(255)) + cast<i128>(1))) / ((a & cast<i128>(255)) + cast<i128>(1))))
+    if (a >> cast<i64>(a & cast<i128>(127))) == (a << cast<i64>(a & cast<i128>(127))) { r = r + cast<i128>(1) }
+    return r
+}
+fun w17(u128 a, u128 b, u128 c) -> u128 {
+    u128 r = ((c - a) * (b + b))
+    if a <= (a - c) { r = r + cast<u128>(1) }
+    return r
+}
+fun w18(i128 a, i128 b, i128 c) -> i128 {
+    i128 r = a
+    if (a / ((b & cast<i128>(255)) + cast<i128>(1))) > (c << cast<i64>(b & cast<i128>(127))) { r = r + cast<i128>(1) }
+    return r
+}
+fun w19(i128 a, i128 b, i128 c) -> i128 {
+    i128 r = c
+    if (a << cast<i64>(a & cast<i128>(127))) <= (b / ((b & cast<i128>(255)) + cast<i128>(1))) { r = r + cast<i128>(1) }
+    return r
+}
+fun main() -> i32 {
+    u128 x0_0 = mku128(0x2acecc2c501efa6a, 0x0dd47d898c525d04)
+    if w0(mku128(0x00000000d3a694fa, 0xa4b125822f4d5a6b), mku128(0x0000000000000000, 0x0000000000003039), mku128(0x0000000000000000, 0x20c6632c40e14513)) != x0_0 { return 1 }
+    if "$x0_0" != "56901330098219187830102711175803460868" { return 2 }
+    u128 x0_1 = mku128(0xeb92bfa6ce40979c, 0xb2bb6c153afff784)
+    if w0(mku128(0x0000000000000000, 0x4d1770c5e6aeb6e3), mku128(0xffffffffffffffff, 0xffffffffffffffff), mku128(0x0000000000000000, 0x3e53d7a5f63c4231)) != x0_1 { return 3 }
+    i128 x1_0 = mk128(0x0000000000000000, 0x0000000000000001)
+    if w1(mk128(0xffffffffffffffff, 0xffffffffffffffff), mk128(0x0252a7eb3b7608ee, 0x43d498240cb32cfa), mk128(0x4149fc2537a37786, 0x20e25eaed2b425cd)) != x1_0 { return 4 }
+    if "$x1_0" != "1" { return 5 }
+    i128 x1_1 = mk128(0x88462d8b2ea04200, 0x7040848000000001)
+    if w1(mk128(0x0000000e23619bfe, 0x366d6b489d1b50a6), mk128(0x7fffffffffffffff, 0xffffffffffffffff), mk128(0xa8096489fc2661f7, 0x846892c3e214953b)) != x1_1 { return 6 }
+    i128 x2_0 = mk128(0x8000000000000000, 0x0000000000000000)
+    if w2(mk128(0x0000000000000001, 0x0000000000000000), mk128(0x7fffffffffffffff, 0xffffffffffffffff), mk128(0x0000000000000000, 0x0000000000000001)) != x2_0 { return 7 }
+    if "$x2_0" != "-170141183460469231731687303715884105728" { return 8 }
+    i128 x2_1 = mk128(0x0000000000000000, 0x12f35debb8d5adf6)
+    if w2(mk128(0x0000000267ae296c, 0xb7ae889190ab1aff), mk128(0x0000000000000000, 0x12f35debb8d5adf6), mk128(0x0000000ff7339ebc, 0x2fa4af63f7d791ee)) != x2_1 { return 9 }
+    i128 x3_0 = mk128(0x0000000000000000, 0x000000000000001d)
+    if w3(mk128(0x186d187c0340224d, 0xf4278caf66e24517), mk128(0x88a2856e7c2e2891, 0x7f8ca5b7533d7ecc), mk128(0x2be7014ee0885902, 0x3898f50c81c6c8ec)) != x3_0 { return 10 }
+    if "$x3_0" != "29" { return 11 }
+    i128 x3_1 = mk128(0x0000000000000000, 0x0000000000000001)
+    if w3(mk128(0x74718b9d2dea05d1, 0x35ad54f307a7c027), mk128(0x000000088e7e6c50, 0xeed9d8b1a77da6f5), mk128(0x0000000000000000, 0x0000000000000001)) != x3_1 { return 12 }
+    u128 x4_0 = mku128(0x0000000000000000, 0x0000000000000075)
+    if w4(mku128(0x0000000000000000, 0x0000000000000075), mku128(0x0000000000000000, 0x0000000000003039), mku128(0x7fffffffffffffff, 0xffffffffffffffff)) != x4_0 { return 13 }
+    if "$x4_0" != "117" { return 14 }
+    u128 x4_1 = mku128(0x0000000000000000, 0xa2c64eaba6b6a2cc)
+    if w4(mku128(0x0000000000000000, 0xa2c64eaba6b6a2cb), mku128(0x7fffffffffffffff, 0xffffffffffffffff), mku128(0x0000000000000000, 0x0000000000000096)) != x4_1 { return 15 }
+    i128 x5_0 = mk128(0x57aa99a36c89d384, 0xa1599ff07130ec25)
+    if w5(mk128(0x0000000000000000, 0x0000000000000070), mk128(0x0000000767cfff0f, 0x64e5594c24c77121), mk128(0x0000000000000000, 0xa16b592d33f76ea6)) != x5_0 { return 16 }
+    if "$x5_0" != "116528642255689452934060364909553708069" { return 17 }
+    i128 x5_1 = mk128(0x10f632a0feb913b4, 0x106f35165623cecb)
+    if w5(mk128(0x3db3cc2b9f5caeb0, 0xc764f575ac106415), mk128(0x0000000000000000, 0x000000000000007a), mk128(0x0000000f117ae5f6, 0x25c10e65abccc39d)) != x5_1 { return 18 }
+    i128 x6_0 = mk128(0x0000000000000000, 0x0000000000000001)
+    if w6(mk128(0x0000000ddd370aa1, 0x4f65c5b88d48b3c4), mk128(0x0000000000000000, 0x0000000000003039), mk128(0xbecb014e7b7d91b8, 0xd2e8373b2fdfa239)) != x6_0 { return 19 }
+    if "$x6_0" != "1" { return 20 }
+    i128 x6_1 = mk128(0x0000000000000000, 0x0000000000000000)
+    if w6(mk128(0x8000000000000000, 0x0000000000000000), mk128(0x0000000000000000, 0x5dd4f09e6d09c686), mk128(0x8000000000000000, 0x0000000000000000)) != x6_1 { return 21 }
+    i128 x7_0 = mk128(0x469bb3c610c5376c, 0xb86b48dc4b72c65f)
+    if w7(mk128(0x0000000e82587171, 0x68a421e441104156), mk128(0x7fffffffffffffff, 0xffffffffffffffff), mk128(0x469bb3b78e6cc5fb, 0x4fc726f80a62850a)) != x7_0 { return 22 }
+    if "$x7_0" != "93854411961702421138332767304950138463" { return 23 }
+    i128 x7_1 = mk128(0x0000000000000000, 0x000000000000001d)
+    if w7(mk128(0x0000000000000000, 0x000000000000001d), mk128(0xffffffffffffffff, 0xffffffffffffffff), mk128(0x0000000000000000, 0x0000000000000000)) != x7_1 { return 24 }
+    u128 x8_0 = mku128(0x0000000050340000, 0x81b9310823905d21)
+    if w8(mku128(0xde25772253b56d08, 0xbbb9f10823907fa4), mku128(0x0000000000000000, 0x000000000000006c), mku128(0x0000000c7e1a0959, 0xe0df9c96f1f82e9d)) != x8_0 { return 25 }
+    if "$x8_0" != "24821664937675122627677543713" { return 26 }
+    u128 x8_1 = mku128(0x0000000000000000, 0x0000000000000085)
+    if w8(mku128(0x0000000000000000, 0x0000000000000084), mku128(0x8000000000000000, 0x0000000000000000), mku128(0x0000000000000000, 0x017bbf046ddb9448)) != x8_1 { return 27 }
+    i128 x9_0 = mk128(0x0000000000000000, 0x65eb0e1e5defa33b)
+    if w9(mk128(0x0000000000000000, 0x1a39c1be9ce04e2b), mk128(0x0000000000000000, 0x02ffda049f27be2a), mk128(0x0000000000000000, 0x8024cfdcfacff165)) != x9_0 { return 28 }
+    if "$x9_0" != "7343979140945519419" { return 29 }
+    i128 x9_1 = mk128(0x7fffffffffffffff, 0x13e405714d89e53f)
+    if w9(mk128(0x0000000000000000, 0xec1bfa8eb2761ac1), mk128(0x0000000000000000, 0x5412c475cfa58176), mk128(0x7fffffffffffffff, 0xffffffffffffffff)) != x9_1 { return 30 }
+    i128 x10_0 = mk128(0x3497d7215d953346, 0x38963b980d0d38e9)
+    if w10(mk128(0x0000000000000000, 0x7408a67125d82aad), mk128(0x4984d1569d5f0db9, 0xafd64dbfb635e3e6), mk128(0x0000000000000000, 0x0000000000003039)) != x10_0 { return 31 }
+    if "$x10_0" != "69908255968011010439318256013147977961" { return 32 }
+    i128 x10_1 = mk128(0x0000000000000000, 0x0000000000000001)
+    if w10(mk128(0x0000000000000000, 0x0000000000000001), mk128(0x60aff862342ac62b, 0xea1ced49f8034d74), mk128(0x0000000c2f0f5e08, 0x07dd2719a895dbd5)) != x10_1 { return 33 }
+    u128 x11_0 = mku128(0x029aae663e2d1b32, 0x89f715ef2d830113)
+    if w11(mku128(0x8000000000000000, 0x0000000000000000), mku128(0x0000000000000000, 0xd02b3b7b89ed2a71), mku128(0x0000000000000000, 0x00000000000000af)) != x11_0 { return 34 }
+    if "$x11_0" != "3461606947570407753197244477612425491" { return 35 }
+    u128 x11_1 = mku128(0x0000000000000000, 0x0000000000000001)
+    if w11(mku128(0x7fffffffffffffff, 0xffffffffffffffff), mku128(0x7fffffffffffffff, 0xffffffffffffffff), mku128(0x000000074b8df9c5, 0xb0c8a5a9a9633091)) != x11_1 { return 36 }
+    i128 x12_0 = mk128(0x0000000000000000, 0x0000000000000001)
+    if w12(mk128(0x0000000000000000, 0x35516d2a8f15565a), mk128(0x0000000000000000, 0x0000000000000001), mk128(0x9e1de77ec34689d7, 0xf18e8f461b6038a2)) != x12_0 { return 37 }
+    if "$x12_0" != "1" { return 38 }
+    i128 x12_1 = mk128(0x0000000000000000, 0x5ebff8029779014d)
+    if w12(mk128(0x0000000000000000, 0x45a3ef5b976b9b8a), mk128(0x0000000000000000, 0x5ebff8029779014c), mk128(0x000000082c265cfb, 0xd5e93c866e9262e5)) != x12_1 { return 39 }
+    i128 x13_0 = mk128(0x0000000000000000, 0x5c6bc9b0942103ea)
+    if w13(mk128(0x0000000b5313efac, 0x74bff854ba8df4c8), mk128(0x0000000000000000, 0x0000000000000001), mk128(0x0000000000000000, 0x2e35e4d84a1081f4)) != x13_0 { return 40 }
+    if "$x13_0" != "6659638234234029034" { return 1 }
+    i128 x13_1 = mk128(0x2710f8e8bf44e6e7, 0x1d2fa5972983da20)
+    if w13(mk128(0x0000000000000000, 0x0000000000000032), mk128(0xe2710f8e8bf44e6e, 0x71d2fa5972983da2), mk128(0x0000000000000000, 0x0000000000000000)) != x13_1 { return 2 }
+    u128 x14_0 = mku128(0x0000000000000000, 0x0800038208000001)
+    if w14(mku128(0x0000000000000000, 0xfbe18bc35ab80345), mku128(0x0000000000000000, 0x0000000000000030), mku128(0x00000006d5ec6895, 0xd367b43de0f17e09)) != x14_0 { return 3 }
+    if "$x14_0" != "576464609318273025" { return 4 }
+    u128 x14_1 = mku128(0x0000000000000000, 0x0000000000000001)
+    if w14(mku128(0x0000000000000000, 0x0000000000000035), mku128(0x0000000000000000, 0x1274088ae526e357), mku128(0x7fffffffffffffff, 0xffffffffffffffff)) != x14_1 { return 5 }
+    i128 x15_0 = mk128(0x0000000000000000, 0x0000000000000000)
+    if w15(mk128(0xb48a7f838ced8ea6, 0x30e0537da990bfca), mk128(0x7c0187b78a816baa, 0x17612a017f9f9043), mk128(0x0000000000000000, 0x0000000000003039)) != x15_0 { return 6 }
+    if "$x15_0" != "0" { return 7 }
+    i128 x15_1 = mk128(0x0000000000000000, 0x0000000000000001)
+    if w15(mk128(0x0000000000000000, 0x67e83e6e8c262f6a), mk128(0x0000000000000000, 0xe23866f2f3b756f8), mk128(0x0000000000000000, 0x948884151d3af270)) != x15_1 { return 8 }
+    i128 x16_0 = mk128(0xed947cff1bacb483, 0xadb7f6f79fec0e66)
+    if w16(mk128(0x0000000000000000, 0x1acf379b93a82df6), mk128(0xed947cff1bacb483, 0xadb7f6f79fec0e66), mk128(0x0000000729d0f755, 0x21052d66b57e9861)) != x16_0 { return 9 }
+    if "$x16_0" != "-24484336754313070190452996377326907802" { return 10 }
+    i128 x16_1 = mk128(0x1a9a4a34c9436a04, 0xabebf13ad2ada6f2)
+    if w16(mk128(0x0000000000000000, 0x00000000000000ff), mk128(0x1a9a4a34c9436a04, 0xabebf13ad2ada6f2), mk128(0x7fffffffffffffff, 0xffffffffffffffff)) != x16_1 { return 11 }
+    u128 x17_0 = mku128(0xffffffffffffffbe, 0x7eb9af470e26e610)
+    if w17(mku128(0x0000000000000000, 0x83b64899cc292c2f), mku128(0x0000000000000000, 0x000000000000007a), mku128(0x0000000000000000, 0x3efc4a5e49124003)) != x17_0 { return 12 }
+    if "$x17_0" != "340282366920938462255021021006123165200" { return 13 }
+    u128 x17_1 = mku128(0x0000000000000000, 0x0000000000000001)
+    if w17(mku128(0x0000000000000000, 0x0000000000000000), mku128(0x0000000000000000, 0x0000000000000001), mku128(0x8000000000000000, 0x0000000000000000)) != x17_1 { return 14 }
+    i128 x18_0 = mk128(0x0000000000000000, 0x0000000000003039)
+    if w18(mk128(0x0000000000000000, 0x0000000000003039), mk128(0x0000000000000000, 0x00000000000000b9), mk128(0x0000000000000000, 0x0000000000000067)) != x18_0 { return 15 }
+    if "$x18_0" != "12345" { return 16 }
+    i128 x18_1 = mk128(0xffffffffffffffff, 0xffffffffffffffff)
+    if w18(mk128(0xffffffffffffffff, 0xffffffffffffffff), mk128(0x7c87b7992e5714a7, 0x962cc3041cda9c86), mk128(0x0000000000000000, 0x000000000000004a)) != x18_1 { return 17 }
+    i128 x19_0 = mk128(0x0000000000000000, 0x2b8a4c747e6d253b)
+    if w19(mk128(0x0000000000000000, 0x000000000000000e), mk128(0x00000009a4ef59d0, 0xcd0a9816964db45a), mk128(0x0000000000000000, 0x2b8a4c747e6d253a)) != x19_0 { return 18 }
+    if "$x19_0" != "3137404153637971259" { return 19 }
+    i128 x19_1 = mk128(0xe8a480ffac6e5ada, 0x8a171976653369d0)
+    if w19(mk128(0x0000000000000000, 0x2b57a2343570156e), mk128(0x0000000000000000, 0x00000000000000e2), mk128(0xe8a480ffac6e5ada, 0x8a171976653369d0)) != x19_1 { return 20 }
+    return 42
+}

@@ -1,0 +1,10 @@
+module main
+
+// expect-error: E2026
+// A fixed array is not passed by value; a slice is (arrays convert to one).
+
+fun total(i32[4] xs) -> i64 {
+    return xs.len
+}
+
+fun main() -> i32 { return 0 }

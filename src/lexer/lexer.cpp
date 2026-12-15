@@ -379,6 +379,35 @@ void Lexer::lexString(std::vector<Token>& out) {
             break;
         }
 
+        // `${ expr }`: the expression is source code, re-lexed when the
+        // literal is split (parser/expressions/literals.cpp). Copy it verbatim
+        // up to the matching `}`, stepping over nested "..." and '...' literals
+        // so that `"${f("x")}"` does not end at the inner quote.
+        if (c == '$' && peek(1) == '{') {
+            decoded.push_back(advance());
+            decoded.push_back(advance());
+            int depth = 1;
+            while (!atEnd() && depth > 0 && peek() != '\n') {
+                char d = peek();
+                if (d == '"' || d == '\'') {
+                    decoded.push_back(advance());
+                    while (!atEnd() && peek() != d && peek() != '\n') {
+                        if (peek() == '\\') {
+                            decoded.push_back(advance());
+                            if (atEnd() || peek() == '\n') break;
+                        }
+                        decoded.push_back(advance());
+                    }
+                    if (!atEnd() && peek() == d) decoded.push_back(advance());
+                    continue;
+                }
+                if (d == '{') ++depth;
+                else if (d == '}') --depth;
+                decoded.push_back(advance());
+            }
+            continue;
+        }
+
         if (c == '\\') {
             advance();
             if (atEnd()) break;
@@ -530,9 +559,27 @@ void Lexer::lexOperator(std::vector<Token>& out) {
     char c = peek();
     char n = peek(1);
 
+    // `<<=` / `>>=`: the only three-character operators.
+    if ((c == '<' || c == '>') && n == c && peek(2) == '=') {
+        std::string text;
+        text.push_back(advance());
+        text.push_back(advance());
+        text.push_back(advance());
+        out.push_back(makeToken(TokenType::CompoundAssign, std::move(text), startOffset,
+                                startLine, startColumn));
+        return;
+    }
+
     TokenType twoType = TokenType::Invalid;
     bool two = true;
     if (c == '-' && n == '>') twoType = TokenType::Arrow;
+    else if (c == '+' && n == '+') twoType = TokenType::PlusPlus;
+    else if (c == '-' && n == '-') twoType = TokenType::MinusMinus;
+    // `x op= y`. `|=` followed by `>` stays `|` `=>`, the end of a lambda's
+    // parameter list written without a space (`|x|=> x`).
+    else if (n == '=' && (c == '+' || c == '-' || c == '*' || c == '/' || c == '%' ||
+                          c == '&' || c == '^' || (c == '|' && peek(2) != '>')))
+        twoType = TokenType::CompoundAssign;
     else if (c == '=' && n == '>') twoType = TokenType::FatArrow;
     else if (c == '=' && n == '=') twoType = TokenType::EqEq;
     else if (c == '!' && n == '=') twoType = TokenType::NotEq;

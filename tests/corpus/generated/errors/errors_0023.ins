@@ -1,0 +1,12 @@
+module main
+
+// expect-error: E2008
+
+class C {
+    i64 v
+    constructor(i64 x) { this.v = x }
+}
+fun main() -> i32 {
+    C c = C(1, 2)
+    return 0
+}

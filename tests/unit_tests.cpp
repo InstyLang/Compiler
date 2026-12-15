@@ -410,10 +410,19 @@ void testSema() {
     // switch on a non-sum type is rejected.
     CHECK(!semaClean(
         "fun f(i32 x) -> i32 { switch x { _ => return 0 }\n  return 0 }\n"));
-    // A by-value sum-type payload (unsupported in the MVP) is rejected.
-    CHECK(!semaClean(
+    // A struct that owns nothing is a by-value payload; one that owns resources,
+    // or the enum itself by value, is rejected (E2017).
+    CHECK(semaClean(
         "struct P { i32 x }\n"
-        "enum Bad { Has(P) }\n"
+        "enum Good { Has(P) }\n"
+        "fun main() -> i32 { return 0 }\n"));
+    CHECK(!semaClean(
+        "class Buf { i64 n\n constructor() { this.n = 0 }\n destructor() -> void { } }\n"
+        "struct Holder { Buf b }\n"
+        "enum Bad { Has(Holder) }\n"
+        "fun main() -> i32 { return 0 }\n"));
+    CHECK(!semaClean(
+        "enum Bad { Cons(i64, Bad), Nil }\n"
         "fun main() -> i32 { return 0 }\n"));
 }
 

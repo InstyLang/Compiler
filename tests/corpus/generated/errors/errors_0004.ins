@@ -1,0 +1,9 @@
+module main
+
+// expect-error: E2009
+
+fun f(text t) -> i64 { return 0 }
+fun main() -> i32 {
+    i64 r = f(1.5)
+    return 0
+}

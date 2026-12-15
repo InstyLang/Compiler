@@ -155,6 +155,7 @@ target_link_libraries(InstySema PRIVATE InstyUtilities)
 # Compiler driver layer (CLI-independent pipeline orchestration).
 add_library(InstyDriver STATIC
     src/compiler/driver.cpp
+    src/compiler/ast_dump.cpp
     src/compiler/comptime.cpp
     src/compiler/module_resolver.cpp
     src/compiler/runtime_core.cpp
@@ -204,6 +205,7 @@ if(INSTY_BUILD_BACKEND)
         src/backend/isel.cpp
         src/backend/module_emit.cpp
         src/backend/mir_opt.cpp
+        src/backend/mir_dump.cpp
 
         include/backend/machine_code.hpp
         include/backend/encoder.hpp
@@ -2067,6 +2069,16 @@ if(INSTY_BUILD_TESTS)
     # Static, dynamic (glibc), InstantOS and Multiboot2-kernel images, built with
     # PATH emptied so no external linker can be involved, then checked byte by
     # byte. Runs on every host; executing them is covered below and by WSL.
+    # The same program must compile to the same bytes every time (bootstrap
+    # fixed points compare stage outputs byte for byte).
+    add_test(
+        NAME insty_determinism_multimodule
+        COMMAND ${CMAKE_COMMAND}
+            -DINSTY=$<TARGET_FILE:insty>
+            -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/determinism/main.ins
+            -DOUTDIR=${CMAKE_CURRENT_BINARY_DIR}/determinism
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/determinism.cmake
+    )
     add_test(
         NAME insty_elf_builtin_linker
         COMMAND ${CMAKE_COMMAND}
@@ -2182,6 +2194,116 @@ if(INSTY_BUILD_TESTS)
                     ${CMAKE_CURRENT_SOURCE_DIR}/../compiler-v2/src/main.ins 42 USE_STD)
             endif()
         endif()
+    endif()
+
+    # Generated corpus (tests/corpus): self-checking programs whose expected
+    # values come from oracles in tests/corpus/gen*.py, not from the compiler.
+    # One test per category and target, each building at -O0 and -O2; a target
+    # that cannot run here (no wasmtime, no WSL on Windows, no Windows host) is
+    # skipped by the runner. Regenerate with `python tests/corpus/gen.py`.
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        file(GLOB INSTY_CORPUS_CATEGORIES LIST_DIRECTORIES true
+             ${CMAKE_CURRENT_SOURCE_DIR}/tests/corpus/generated/*)
+        foreach(dir ${INSTY_CORPUS_CATEGORIES})
+            if(NOT IS_DIRECTORY ${dir})
+                continue()
+            endif()
+            get_filename_component(cat ${dir} NAME)
+            foreach(target windows linux wasm)
+                add_test(
+                    NAME insty_corpus_${cat}_${target}
+                    COMMAND ${Python3_EXECUTABLE}
+                        ${CMAKE_CURRENT_SOURCE_DIR}/tests/corpus/run.py
+                        --insty $<TARGET_FILE:insty>
+                        --targets ${target} --opts O0,O2 --jobs 2
+                        --work ${CMAKE_CURRENT_BINARY_DIR}/corpus/${cat}_${target}
+                        ${dir}
+                )
+            endforeach()
+        endforeach()
+        # Hand-written regression cases (one per fixed bug, plus multi-module).
+        foreach(target windows linux wasm)
+            add_test(
+                NAME insty_corpus_cases_${target}
+                COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/corpus/run.py
+                    --insty $<TARGET_FILE:insty>
+                    --targets ${target} --opts O0,O2 --jobs 2
+                    --work ${CMAKE_CURRENT_BINARY_DIR}/corpus/cases_${target}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/corpus/cases
+            )
+        endforeach()
+
+        # Self-hosting (selfhost/, see selfhost/README.md): stage1, written in
+        # Insty and built by this compiler, checked against this compiler. It is
+        # built as a test fixture so an ordinary build stays as fast as before.
+        set(INSTY_STAGE1 ${CMAKE_CURRENT_BINARY_DIR}/insty1${CMAKE_EXECUTABLE_SUFFIX})
+        if(WIN32)
+            set(INSTY_STAGE1_TARGET --target x86_64_windows --stack-size 64M)
+        else()
+            set(INSTY_STAGE1_TARGET --target x86_64_linux)
+        endif()
+        add_test(
+            NAME insty_selfhost_build
+            COMMAND $<TARGET_FILE:insty> ${INSTY_STAGE1_TARGET}
+                -L ${CMAKE_CURRENT_SOURCE_DIR}/selfhost/src
+                ${CMAKE_CURRENT_SOURCE_DIR}/selfhost/src/main.ins -o ${INSTY_STAGE1}
+        )
+        set_tests_properties(insty_selfhost_build PROPERTIES FIXTURES_SETUP insty_stage1)
+        # Every .ins file in the repository lexes to the same tokens.
+        add_test(
+            NAME insty_selfhost_lex_diff
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/selfhost/tests/lex_diff.py
+                --stage0 $<TARGET_FILE:insty> --stage1 ${INSTY_STAGE1}
+        )
+        # Random, mostly malformed input lexes the same too (fixed seed).
+        add_test(
+            NAME insty_selfhost_lex_fuzz
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/selfhost/tests/lex_fuzz.py
+                --stage0 $<TARGET_FILE:insty> --stage1 ${INSTY_STAGE1}
+                --count 300 --seed 7
+                --out ${CMAKE_CURRENT_BINARY_DIR}/selfhost/lex_fuzz
+        )
+        # Every .ins file parses to the same tree (--dump-ast), and so do random,
+        # often damaged programs (error recovery included).
+        add_test(
+            NAME insty_selfhost_ast_diff
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/selfhost/tests/lex_diff.py --mode dump-ast
+                --stage0 $<TARGET_FILE:insty> --stage1 ${INSTY_STAGE1}
+        )
+        add_test(
+            NAME insty_selfhost_parse_fuzz
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/selfhost/tests/parse_fuzz.py
+                --stage0 $<TARGET_FILE:insty> --stage1 ${INSTY_STAGE1}
+                --count 300 --seed 7
+                --out ${CMAKE_CURRENT_BINARY_DIR}/selfhost/parse_fuzz
+        )
+        # Sema: every .ins file checks to the same --dump-sema output (typed
+        # trees, declaration tables, generic instances, diagnostics), and so do
+        # the generated programs, nearly all of them wrong (error paths).
+        add_test(
+            NAME insty_selfhost_sema_diff
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/selfhost/tests/sema_diff.py
+                --stage0 $<TARGET_FILE:insty> --stage1 ${INSTY_STAGE1}
+        )
+        add_test(
+            NAME insty_selfhost_sema_fuzz
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/selfhost/tests/parse_fuzz.py --mode dump-sema
+                --stage0 $<TARGET_FILE:insty> --stage1 ${INSTY_STAGE1}
+                --count 300 --seed 7
+                --out ${CMAKE_CURRENT_BINARY_DIR}/selfhost/sema_fuzz
+        )
+        set_tests_properties(insty_selfhost_lex_diff insty_selfhost_lex_fuzz
+                             insty_selfhost_ast_diff insty_selfhost_parse_fuzz
+                             insty_selfhost_sema_diff insty_selfhost_sema_fuzz
+                             PROPERTIES FIXTURES_REQUIRED insty_stage1)
     endif()
 endif()
 

@@ -1,0 +1,13 @@
+module main
+
+// expect-error: E2006
+// Sum-type `==` used to pass --check and then fail in the backend.
+
+enum Tok { Ident(text), Num(i64), Plus, Eof }
+
+fun main() -> i32 {
+    Tok a = Tok.Plus
+    Tok b = Tok.Plus
+    if a == b { return 1 }
+    return 0
+}

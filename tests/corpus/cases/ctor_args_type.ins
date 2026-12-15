@@ -1,0 +1,13 @@
+module main
+
+// expect-error: E2009
+
+class Box {
+    i64 v
+    constructor(i64 x) { this.v = x }
+}
+
+fun main() -> i32 {
+    Box b = Box("seven")
+    return cast<i32>(b.v)
+}

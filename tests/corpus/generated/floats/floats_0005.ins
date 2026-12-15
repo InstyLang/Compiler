@@ -1,0 +1,476 @@
+module main
+
+// Generated: f64/f32 arithmetic and comparisons (bit-exact against
+// IEEE-754) and float<->integer conversions.
+
+fun e0(f32 a, f32 b, f32 c, f32 d) -> f32 {
+    f32 r = a
+    f32 one = 1.0
+    if ((a - b) - (c - a)) >= a { r = r + one }
+    return r
+}
+fun e1(f32 a, f32 b, f32 c, f32 d) -> f32 {
+    f32 r = ((b * (b + a)) * ((b * b) / (b * d)))
+    f32 one = 1.0
+    if ((b / c) / (c * a)) != ((a + c) * (d / b)) { r = r + one }
+    return r
+}
+fun e2(f64 a, f64 b, f64 c, f64 d) -> f64 {
+    f64 r = a
+    f64 one = 1.0
+    if ((a - d) - (d - b)) != (c / (d - b)) { r = r + one }
+    return r
+}
+fun e3(f64 a, f64 b, f64 c, f64 d) -> f64 {
+    f64 r = ((a / ((d / a) + (b - b))) / (((a * a) + (c * b)) + ((b / c) - (a / b))))
+    f64 one = 1.0
+    if a != ((c + d) * (c * c)) { r = r + one }
+    return r
+}
+fun e4(f32 a, f32 b, f32 c, f32 d) -> f32 {
+    f32 r = (((a * a) - (a + c)) * ((d / c) + (a / b)))
+    f32 one = 1.0
+    if c > ((a / b) * (c - d)) { r = r + one }
+    return r
+}
+fun e5(f64 a, f64 b, f64 c, f64 d) -> f64 {
+    f64 r = ((c / (d - a)) * (((b / b) * (a + c)) / ((c / d) - c)))
+    f64 one = 1.0
+    if (b - (b / b)) >= ((a + a) / (b / b)) { r = r + one }
+    return r
+}
+fun e6(f64 a, f64 b, f64 c, f64 d) -> f64 {
+    f64 r = (a / (c + b))
+    f64 one = 1.0
+    if c <= (d * d) { r = r + one }
+    return r
+}
+fun e7(f32 a, f32 b, f32 c, f32 d) -> f32 {
+    f32 r = d
+    f32 one = 1.0
+    if b <= ((a + a) - (d * a)) { r = r + one }
+    return r
+}
+fun e8(f32 a, f32 b, f32 c, f32 d) -> f32 {
+    f32 r = ((c + d) * (b / b))
+    f32 one = 1.0
+    if ((c + c) * c) != a { r = r + one }
+    return r
+}
+fun e9(f32 a, f32 b, f32 c, f32 d) -> f32 {
+    f32 r = (d * a)
+    f32 one = 1.0
+    if a != ((a + a) - a) { r = r + one }
+    return r
+}
+fun e10(f32 a, f32 b, f32 c, f32 d) -> f32 {
+    f32 r = ((b - c) * (d / d))
+    f32 one = 1.0
+    if a >= ((b / d) - (d - d)) { r = r + one }
+    return r
+}
+fun e11(f64 a, f64 b, f64 c, f64 d) -> f64 {
+    f64 r = b
+    f64 one = 1.0
+    if ((b * d) * (c * c)) <= ((a / c) / (d / a)) { r = r + one }
+    return r
+}
+fun e12(f64 a, f64 b, f64 c, f64 d) -> f64 {
+    f64 r = ((c - ((d * c) * (a - a))) - (((b * a) + d) + ((a + d) + (d - b))))
+    f64 one = 1.0
+    if ((a + d) * b) != ((a - d) - a) { r = r + one }
+    return r
+}
+fun e13(f32 a, f32 b, f32 c, f32 d) -> f32 {
+    f32 r = ((b + a) / c)
+    f32 one = 1.0
+    if ((a + b) + (c + a)) != ((b * b) + (d * b)) { r = r + one }
+    return r
+}
+fun e14(f64 a, f64 b, f64 c, f64 d) -> f64 {
+    f64 r = (((a + b) + (b - d)) / (a - (c - c)))
+    f64 one = 1.0
+    if c == a { r = r + one }
+    return r
+}
+fun e15(f32 a, f32 b, f32 c, f32 d) -> f32 {
+    f32 r = (b - b)
+    f32 one = 1.0
+    if ((a - a) - d) <= (a - (a * b)) { r = r + one }
+    return r
+}
+fun e16(f32 a, f32 b, f32 c, f32 d) -> f32 {
+    f32 r = ((((b + a) / (a / b)) * a) + (d / (c / (c / a))))
+    f32 one = 1.0
+    if d > ((c * a) / (d * c)) { r = r + one }
+    return r
+}
+fun e17(f32 a, f32 b, f32 c, f32 d) -> f32 {
+    f32 r = (d + b)
+    f32 one = 1.0
+    if b != ((a + c) * (c + a)) { r = r + one }
+    return r
+}
+fun e18(f64 a, f64 b, f64 c, f64 d) -> f64 {
+    f64 r = a
+    f64 one = 1.0
+    if c < b { r = r + one }
+    return r
+}
+fun e19(f64 a, f64 b, f64 c, f64 d) -> f64 {
+    f64 r = (c + d)
+    f64 one = 1.0
+    if (d - d) >= ((c * c) / (d * a)) { r = r + one }
+    return r
+}
+fun e20(f64 a, f64 b, f64 c, f64 d) -> f64 {
+    f64 r = ((c + b) + (((c / c) / (b + c)) - ((d + d) + (c + c))))
+    f64 one = 1.0
+    if d >= b { r = r + one }
+    return r
+}
+fun e21(f64 a, f64 b, f64 c, f64 d) -> f64 {
+    f64 r = c
+    f64 one = 1.0
+    if b > c { r = r + one }
+    return r
+}
+fun e22(f64 a, f64 b, f64 c, f64 d) -> f64 {
+    f64 r = ((b / (d + c)) / ((c / a) + (d + b)))
+    f64 one = 1.0
+    if ((c + b) * (c / c)) < ((c / d) + (a - a)) { r = r + one }
+    return r
+}
+fun e23(f64 a, f64 b, f64 c, f64 d) -> f64 {
+    f64 r = (a * c)
+    f64 one = 1.0
+    if c < ((d / d) - (d - a)) { r = r + one }
+    return r
+}
+fun c0(i64 v) -> f32 {
+    return cast<f32>(v)
+}
+fun c1(f32 v) -> f64 {
+    return cast<f64>(v)
+}
+fun c2(f64 v) -> u64 {
+    return cast<u64>(v)
+}
+fun c3(i64 v) -> f32 {
+    return cast<f32>(v)
+}
+fun c4(i64 v) -> f32 {
+    return cast<f32>(v)
+}
+fun c5(f64 v) -> u64 {
+    return cast<u64>(v)
+}
+fun c6(u64 v) -> f64 {
+    return cast<f64>(v)
+}
+fun c7(i64 v) -> f64 {
+    return cast<f64>(v)
+}
+fun c8(f64 v) -> i32 {
+    return cast<i32>(v)
+}
+fun c9(f64 v) -> f32 {
+    return cast<f32>(v)
+}
+fun c10(f64 v) -> i32 {
+    return cast<i32>(v)
+}
+fun c11(f32 v) -> f64 {
+    return cast<f64>(v)
+}
+fun c12(i64 v) -> f64 {
+    return cast<f64>(v)
+}
+fun c13(f64 v) -> i32 {
+    return cast<i32>(v)
+}
+fun c14(f64 v) -> u64 {
+    return cast<u64>(v)
+}
+fun c15(f64 v) -> i32 {
+    return cast<i32>(v)
+}
+fun c16(f64 v) -> i64 {
+    return cast<i64>(v)
+}
+fun c17(f64 v) -> f32 {
+    return cast<f32>(v)
+}
+fun c18(f64 v) -> f32 {
+    return cast<f32>(v)
+}
+fun c19(f64 v) -> u64 {
+    return cast<u64>(v)
+}
+fun c20(u64 v) -> f64 {
+    return cast<f64>(v)
+}
+fun c21(i64 v) -> f32 {
+    return cast<f32>(v)
+}
+fun c22(f64 v) -> i32 {
+    return cast<i32>(v)
+}
+fun c23(f64 v) -> f32 {
+    return cast<f32>(v)
+}
+fun c24(i64 v) -> f32 {
+    return cast<f32>(v)
+}
+fun c25(f32 v) -> f64 {
+    return cast<f64>(v)
+}
+fun c26(f64 v) -> f32 {
+    return cast<f32>(v)
+}
+fun c27(f64 v) -> u64 {
+    return cast<u64>(v)
+}
+fun c28(i64 v) -> f32 {
+    return cast<f32>(v)
+}
+fun c29(i64 v) -> f32 {
+    return cast<f32>(v)
+}
+fun main() -> i32 {
+    f32 a0a = 87997680.0
+    f32 a0b = -17199001600.0
+    f32 a0c = 24368.333984375
+    f32 a0d = -1.0
+    f32 x0 = 87997680.0
+    if e0(a0a, a0b, a0c, a0d) != x0 { return 1 }
+    f32 a1a = -8339.5
+    f32 a1b = 2524.5
+    f32 a1c = 3.0
+    f32 a1d = 33.21900177001953
+    f32 x1 = -1115613824.0
+    if e1(a1a, a1b, a1c, a1d) != x1 { return 2 }
+    f64 a2a = -4.16723903274655e-08
+    f64 a2b = 12059376042.609848
+    f64 a2c = -1.0e-05
+    f64 a2d = 0.0
+    f64 x2 = 0.9999999583276097
+    if e2(a2a, a2b, a2c, a2d) != x2 { return 3 }
+    f64 a3a = -5.971224768823456
+    f64 a3b = -6885914.984137389
+    f64 a3c = -1.0
+    f64 a3d = 2.0
+    f64 x3 = 1.0000012945059955
+    if e3(a3a, a3b, a3c, a3d) != x3 { return 4 }
+    f32 a4a = 133711.109375
+    f32 a4b = -54491.36328125
+    f32 a4c = -6.81134557723999
+    f32 a4d = 330018095104.0
+    f32 x4 = -8.662367075522534e+20
+    if e4(a4a, a4b, a4c, a4d) != x4 { return 5 }
+    f64 a5a = 9.142293911489159e-06
+    f64 a5b = -1.0e-05
+    f64 a5c = 1234.5678
+    f64 a5d = 1.6131271661277435
+    f64 x5 = -2013.570551460381
+    if e5(a5a, a5b, a5c, a5d) != x5 { return 6 }
+    f64 a6a = -5.133989920630293e+17
+    f64 a6b = 3.0
+    f64 a6c = 1234.5678
+    f64 a6d = -4.36674319988879e-10
+    f64 x6 = -414845143888706.0
+    if e6(a6a, a6b, a6c, a6d) != x6 { return 7 }
+    f32 a7a = -42997743616.0
+    f32 a7b = -3100.5
+    f32 a7c = -541244032.0
+    f32 a7d = -4560.5
+    f32 x7 = -4560.5
+    if e7(a7a, a7b, a7c, a7d) != x7 { return 8 }
+    f32 a8a = 8.006109896664562e-20
+    f32 a8b = 10000000000.0
+    f32 a8c = 0.10000000149011612
+    f32 a8d = 5.550405502319336
+    f32 x8 = 6.650405406951904
+    if e8(a8a, a8b, a8c, a8d) != x8 { return 9 }
+    f32 a9a = 2.1443844477886387e-09
+    f32 a9b = 64.88319396972656
+    f32 a9c = -10215.0
+    f32 a9d = -79.46600341796875
+    f32 x9 = -1.7040565580828115e-07
+    if e9(a9a, a9b, a9c, a9d) != x9 { return 10 }
+    f32 a10a = 0.0
+    f32 a10b = -1.0
+    f32 a10c = -4.606557199080447e-20
+    f32 a10d = 9931212.0
+    f32 x10 = 0.0
+    if e10(a10a, a10b, a10c, a10d) != x10 { return 11 }
+    f64 a11a = 686465729.9501354
+    f64 a11b = 10000000000.0
+    f64 a11c = -5.787035294432964e-06
+    f64 a11d = -9.574241787183204e-08
+    f64 x11 = 10000000001.0
+    if e11(a11a, a11b, a11c, a11d) != x11 { return 12 }
+    f64 a12a = -32419415689.048668
+    f64 a12b = 0.0005692601564194643
+    f64 a12c = -2.523347581357871e-13
+    f64 a12d = 9874.5
+    f64 x12 = 32437841148.19541
+    if e12(a12a, a12b, a12c, a12d) != x12 { return 13 }
+    f32 a13a = 0.10000000149011612
+    f32 a13b = 6587.0
+    f32 a13c = -1.0
+    f32 a13d = 50.5099983215332
+    f32 x13 = -6586.10009765625
+    if e13(a13a, a13b, a13c, a13d) != x13 { return 14 }
+    f64 a14a = -5396458255.356862
+    f64 a14b = 3.9840940919238153e-13
+    f64 a14c = -14612.0
+    f64 a14d = -5.859676651157398e-19
+    f64 x14 = 1.0
+    if e14(a14a, a14b, a14c, a14d) != x14 { return 15 }
+    f32 a15a = 356.144287109375
+    f32 a15b = -8423.25
+    f32 a15c = 1234.5677490234375
+    f32 a15d = 1234.5677490234375
+    f32 x15 = 1.0
+    if e15(a15a, a15b, a15c, a15d) != x15 { return 16 }
+    f32 a16a = 3768.0
+    f32 a16b = 135574016.0
+    f32 a16c = 71455.0
+    f32 a16d = 43180.0
+    f32 x16 = 1.838082579182387e+16
+    if e16(a16a, a16b, a16c, a16d) != x16 { return 17 }
+    f32 a17a = 0.008418568409979343
+    f32 a17b = 1234.5677490234375
+    f32 a17c = 0.0009056153940036893
+    f32 a17d = -5.912881946221193e-13
+    f32 x17 = 1235.5677490234375
+    if e17(a17a, a17b, a17c, a17d) != x17 { return 18 }
+    f64 a18a = -1.234667974148984e-12
+    f64 a18b = 4.602591911307632e+19
+    f64 a18c = 1.0
+    f64 a18d = 3.294127792750041e-05
+    f64 x18 = 0.9999999999987653
+    if e18(a18a, a18b, a18c, a18d) != x18 { return 19 }
+    f64 a19a = -0.5210329788660322
+    f64 a19b = 3.0
+    f64 a19c = 3.0
+    f64 a19d = 2.0
+    f64 x19 = 6.0
+    if e19(a19a, a19b, a19c, a19d) != x19 { return 20 }
+    f64 a20a = 7.220532921618517e-16
+    f64 a20b = -6.080462045895032e+16
+    f64 a20c = -9.630715743257743e-21
+    f64 a20d = 8.454007899166865e-11
+    f64 x20 = -6.080462045895032e+16
+    if e20(a20a, a20b, a20c, a20d) != x20 { return 21 }
+    f64 a21a = -1.0e-05
+    f64 a21b = 12404.75
+    f64 a21c = 11510409818656.475
+    f64 a21d = 1500.4
+    f64 x21 = 11510409818656.475
+    if e21(a21a, a21b, a21c, a21d) != x21 { return 22 }
+    f64 a22a = 9689.0
+    f64 a22b = 0.5
+    f64 a22c = -7507.9
+    f64 a22d = 4.368462898162011e+16
+    f64 x22 = 1.0
+    if e22(a22a, a22b, a22c, a22d) != x22 { return 23 }
+    f64 a23a = -9.779646741188767e-20
+    f64 a23b = 0.0
+    f64 a23c = 64166.0
+    f64 a23d = -2768.2
+    f64 x23 = -6.275208127951185e-15
+    if e23(a23a, a23b, a23c, a23d) != x23 { return 24 }
+    f32 y0 = 525503004672.0
+    i64 s0 = 525503012849
+    if c0(s0) != y0 { return 25 }
+    f64 y1 = 0.10000000149011612
+    f32 s1 = 0.10000000149011612
+    if c1(s1) != y1 { return 26 }
+    u64 y2 = 0xc383e91c625aa000
+    f64 s2 = 1.4088360367463506e+19
+    if c2(s2) != y2 { return 27 }
+    f32 y3 = -257043365888.0
+    i64 s3 = (0 - 257043369917)
+    if c3(s3) != y3 { return 28 }
+    f32 y4 = -381176348672.0
+    i64 s4 = (0 - 381176354073)
+    if c4(s4) != y4 { return 29 }
+    u64 y5 = 0xc8f72b795c7fa800
+    f64 s5 = 1.4481090927076026e+19
+    if c5(s5) != y5 { return 30 }
+    f64 y6 = 1.8446744073709552e+19
+    u64 s6 = 0xfffffffffffffffe
+    if c6(s6) != y6 { return 31 }
+    f64 y7 = -4.5720469392839235e+18
+    i64 s7 = (0 - 4572046939283923452)
+    if c7(s7) != y7 { return 32 }
+    u64 y8 = 0x0000000018a79ba3
+    f64 s8 = 413637539.3541999
+    if c8(s8) != cast<i32>(y8) { return 33 }
+    f32 y9 = -8.518108188582119e-06
+    f64 s9 = -8.518108342286283e-06
+    if c9(s9) != y9 { return 34 }
+    u64 y10 = 0x0000000010199173
+    f64 s10 = 270111091.33337927
+    if c10(s10) != cast<i32>(y10) { return 35 }
+    f64 y11 = -9.425584785783089e-20
+    f32 s11 = -9.425584785783089e-20
+    if c11(s11) != y11 { return 36 }
+    f64 y12 = -123.0
+    i64 s12 = (0 - 123)
+    if c12(s12) != y12 { return 37 }
+    u64 y13 = 0x0000000031b2f9ef
+    f64 s13 = 833812975.5869088
+    if c13(s13) != cast<i32>(y13) { return 38 }
+    u64 y14 = 0x52ea7a87886af400
+    f64 s14 = 5.974722578188269e+18
+    if c14(s14) != y14 { return 39 }
+    u64 y15 = 0x000000004b1e5a34
+    f64 s15 = 1260280372.8743892
+    if c15(s15) != cast<i32>(y15) { return 40 }
+    u64 y16 = 0x0000000000000000
+    f64 s16 = 3.642496183846769e-05
+    if c16(s16) != cast<i64>(y16) { return 1 }
+    f32 y17 = -35183.0
+    f64 s17 = -35183.0
+    if c17(s17) != y17 { return 2 }
+    f32 y18 = -12747.3330078125
+    f64 s18 = -12747.333333333334
+    if c18(s18) != y18 { return 3 }
+    u64 y19 = 0x77a900cae084c400
+    f64 s19 = 8.622423832927716e+18
+    if c19(s19) != y19 { return 4 }
+    f64 y20 = 120.0
+    u64 s20 = 0x0000000000000078
+    if c20(s20) != y20 { return 5 }
+    f32 y21 = -745148710912.0
+    i64 s21 = (0 - 745148701433)
+    if c21(s21) != y21 { return 6 }
+    u64 y22 = 0xffffffffa1fbe488
+    f64 s22 = -1577327480.0049198
+    if c22(s22) != cast<i32>(y22) { return 7 }
+    f32 y23 = 0.0
+    f64 s23 = 0.0
+    if c23(s23) != y23 { return 8 }
+    f32 y24 = 293951242240.0
+    i64 s24 = 293951232661
+    if c24(s24) != y24 { return 9 }
+    f64 y25 = 2.3402899387292564e-06
+    f32 s25 = 2.3402899387292564e-06
+    if c25(s25) != y25 { return 10 }
+    f32 y26 = 64.9581069946289
+    f64 s26 = 64.95810612866993
+    if c26(s26) != y26 { return 11 }
+    u64 y27 = 0x7f4e3da3168f8800
+    f64 s27 = 9.173337261667748e+18
+    if c27(s27) != y27 { return 12 }
+    f32 y28 = -737579433984.0
+    i64 s28 = (0 - 737579409546)
+    if c28(s28) != y28 { return 13 }
+    f32 y29 = -263241007104.0
+    i64 s29 = (0 - 263241004670)
+    if c29(s29) != y29 { return 14 }
+    return 42
+}

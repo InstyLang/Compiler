@@ -7,7 +7,10 @@
 
 #if defined(_WIN32)
 #include <windows.h>
-#elif defined(__linux__)
+#elif defined(__APPLE__)
+#include <limits.h>
+#include <mach-o/dyld.h>
+#else
 #include <limits.h>
 #include <unistd.h>
 #endif
@@ -77,12 +80,25 @@ std::string executableDirectory() {
     if (count > 0 && count < MAX_PATH) {
         return fs::path(buffer).parent_path().string();
     }
-#elif defined(__linux__)
+#elif defined(__APPLE__)
+    char buffer[PATH_MAX];
+    uint32_t size = sizeof(buffer);
+    if (_NSGetExecutablePath(buffer, &size) == 0) {
+        std::error_code ec;
+        fs::path exe = fs::canonical(buffer, ec);
+        return (ec ? fs::path(buffer) : exe).parent_path().string();
+    }
+#else
+    // Linux, the BSDs' linprocfs, Zandex: every POSIX host the compiler runs on
+    // answers /proc/self/exe. Zandex answers it from the path the program was
+    // started by, which may be relative to the directory it started in.
     char buffer[PATH_MAX];
     ssize_t count = readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
     if (count > 0) {
         buffer[count] = '\0';
-        return fs::path(buffer).parent_path().string();
+        std::error_code ec;
+        fs::path exe = fs::absolute(fs::path(buffer), ec);
+        return (ec ? fs::path(buffer) : exe).parent_path().string();
     }
 #endif
     return fs::current_path().string();

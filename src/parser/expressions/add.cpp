@@ -14,6 +14,7 @@ AST::NodePtr Parser::parseAdditive() {
            check(TokenType::Amp)) {
         std::string op = current().value;
         advance();
+        skipNewlines();   // an operator at the end of a line continues the expression
         AST::NodePtr right = parseMultiplicative();
 
         auto node = std::make_shared<AST::BinaryOperationExpr>();

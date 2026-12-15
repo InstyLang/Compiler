@@ -1,0 +1,11 @@
+module main
+
+// expect-error: E1434
+
+struct S {
+    i64 a
+    fun get() -> i64 { return 1 }
+}
+fun main() -> i32 {
+    return 0
+}

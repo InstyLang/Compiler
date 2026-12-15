@@ -1,0 +1,28 @@
+module main
+
+// A tuple literal is typed from its elements, so `(40, 2)` is (i32, i32).
+// Returned from a `-> (i64, i64)` function (or initializing a wider tuple) it
+// used to keep that layout: both values were packed into the first i64 and the
+// second read garbage. It now takes the destination's type, and narrower
+// elements are widened (sign- or zero-extended) into it.
+
+fun lits() -> (i64, i64) {
+    return (40, 2)
+}
+
+fun vars(i32 k, u8 small) -> (i64, u64, i64) {
+    return (k, small, k)
+}
+
+fun main() -> i32 {
+    (i64 a, i64 b) = lits()
+    if a != 40 || b != 2 { return 1 }
+    (i64 c, u64 d, i64 e) = vars(0 - 7, 200)
+    if c != 0 - 7 || d != 200 || e != 0 - 7 { return 2 }
+    (i64, i64) t = (5, 0 - 1)
+    if t.0 != 5 || t.1 != 0 - 1 { return 3 }
+    i32 w = 0 - 3
+    (i64, text) u = (w, "s")
+    if u.0 != 0 - 3 { return 4 }
+    return 42
+}

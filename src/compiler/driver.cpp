@@ -1,4 +1,5 @@
 #include <compiler/driver.hpp>
+#include <compiler/ast_dump.hpp>
 
 #include <compiler/comptime.hpp>
 #include <compiler/module_resolver.hpp>
@@ -15,6 +16,7 @@
 #include <backend/module_emit.hpp>
 #include <backend/comptime_vm.hpp>
 #include <backend/isel.hpp>
+#include <backend/mir_dump.hpp>
 #include <compiler/runtime_core.hpp>
 #include <lexer/lexer.hpp>
 #include <parser/parser.hpp>
@@ -269,6 +271,18 @@ bool CompilerDriver::compileFile(const std::string& path,
     out.ast = ast;
     out.sema = sema;
 
+    // `--dump-sema`: the oracle for the self-hosted checker. Printed before the
+    // diagnostics are drained so a module that fails still shows what sema saw.
+    if (config_.mode == Config::OutputMode::DumpSema) {
+        static const std::vector<ErrorReporting::Diagnostic> none;
+        const auto& diags = ErrorReporting::globalErrorReporter
+                                ? ErrorReporting::globalErrorReporter->getDiagnostics()
+                                : none;
+        std::cout << "# sema for " << path << "\n"
+                  << dumpSemaModule(*ast, sema, types_, diags);
+        std::cout.flush();
+    }
+
     bool hadError = drainDiagnostics(true);
     if (hadError || !sema.ok) {
         ErrorReporting::cleanupErrorReporter();
@@ -376,6 +390,18 @@ int CompilerDriver::runEmitTokens() {
         for (const auto& token : tokens) {
             std::cout << stringifyToken(token) << "\n";
         }
+    }
+    return 0;
+}
+
+// The parser's output for each input, before `#if` resolution or any other pass
+// (the oracle for selfhost/src/parser.ins).
+int CompilerDriver::runDumpAst() {
+    for (const auto& input : config_.inputs) {
+        std::string source = Utilities::readFile(input);
+        Parser parser;
+        auto root = parser.produceAST(source);
+        std::cout << "# ast for " << input << "\n" << dumpAst(root);
     }
     return 0;
 }
@@ -518,7 +544,9 @@ int CompilerDriver::runSingleFilePipeline(bool checkOnly, bool printModuleSummar
         for (const auto& fn : mod.exportedFunctions) {
             // Private-by-default: only `export`ed symbols are visible to modules
             // that import this one. Exported externs propagate as external decls.
-            if (fn.isExported) {
+            // Methods of generic class instances go along with those instances
+            // (below), so an importer can call them through a field it reaches.
+            if (fn.isExported || fn.isGenericInstance) {
                 imported.push_back(fn);
             }
         }
@@ -535,7 +563,15 @@ int CompilerDriver::runSingleFilePipeline(bool checkOnly, bool printModuleSummar
             }
         }
         for (const auto& c : mod.exportedClasses) {
-            if (!c.isExported) {
+            // A generic class instance this module created (`Vector<Item>` for a
+            // field `Vector<Item> items` of an exported class) is never marked
+            // exported, but an importer reaching that field needs its layout and
+            // methods. It is still emitted once, by this module.
+            bool genericInstance = false;
+            for (const auto& gi : mod.sema.genericClassInstantiations) {
+                if (gi.mangledName == c.name) { genericInstance = true; break; }
+            }
+            if (!c.isExported && !genericInstance) {
                 continue;
             }
             bool present = false;
@@ -879,6 +915,9 @@ bool CompilerDriver::elfLinkSettings(Backend::ElfLinkSettings& out,
 }
 
 int CompilerDriver::run() {
+    // Every function the backend lowers is printed as it goes (the oracle for
+    // the self-hosted backend).
+    if (config_.dumpMir) Backend::setMirDump(&std::cout);
     if (!validateTargetOptions()) {
         return 1;
     }
@@ -887,6 +926,12 @@ int CompilerDriver::run() {
             return runCheckOnly();
         case Config::OutputMode::EmitTokens:
             return runEmitTokens();
+        case Config::OutputMode::DumpAst:
+            return runDumpAst();
+        case Config::OutputMode::DumpSema:
+            // The check pipeline; compileFile prints each module once its sema
+            // has run (before comptime folding rewrites the tree).
+            return runSingleFilePipeline(/*checkOnly=*/true);
         case Config::OutputMode::EmitAst:
             return runEmitAst();
         case Config::OutputMode::Object:

@@ -53,7 +53,7 @@ AST::NodePtr ecxParseStructInstantiation(Parser& parser, const Token& nameTok) {
         node->fieldValues.push_back(std::move(fv));
     });
 
-    const Token& last = parser.previous();
+    const Token last = parser.previous();
     node->range.startOffset = nameTok.start;
     node->range.startLine = nameTok.line;
     node->range.startColumn = nameTok.column;
@@ -64,7 +64,7 @@ AST::NodePtr ecxParseStructInstantiation(Parser& parser, const Token& nameTok) {
 }
 
 AST::NodePtr ecxParseObjectLiteral(Parser& parser) {
-    const Token& start = parser.current();
+    const Token start = parser.current();
     auto node = std::make_shared<AST::ObjectLiteral>();
 
     parseBraceFields(parser, [&](const std::string& key, AST::NodePtr value) {
@@ -77,7 +77,7 @@ AST::NodePtr ecxParseObjectLiteral(Parser& parser) {
         node->properties.push_back(prop);
     });
 
-    const Token& last = parser.previous();
+    const Token last = parser.previous();
     node->range.startOffset = start.start;
     node->range.startLine = start.line;
     node->range.startColumn = start.column;

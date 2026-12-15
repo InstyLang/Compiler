@@ -123,6 +123,14 @@ struct SemaResult {
     std::vector<SumTypeInfo> sumTypes;
     std::vector<GlobalInfo> globals;
     std::unordered_map<const AST::ExprAST*, Types::TypeRef> exprTypes;
+    // Nodes sema detached from the tree after recording their types (a
+    // builtin's previous `lowered` form when it is checked again, a callee
+    // replaced by a UFCS rewrite). exprTypes and callTargets are keyed by
+    // address, so a freed node's entry would describe whatever the allocator
+    // puts there next -- typically a node of a module parsed later, whose real
+    // entry then loses the first-wins merge across modules. Keeping them alive
+    // for the whole compilation keeps every key unique.
+    std::vector<std::shared_ptr<AST::ExprAST>> retainedNodes;
     std::vector<GenericInstantiation> genericInstantiations;
     std::vector<GenericClassInstantiation> genericClassInstantiations;
     std::unordered_map<const AST::ExprAST*, std::string> callTargets;

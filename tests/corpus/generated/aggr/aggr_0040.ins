@@ -1,0 +1,118 @@
+module main
+
+// Generated: struct/array value semantics (copies, by-value calls),
+// pointers and slices that alias, nested and array fields.
+
+struct P {
+    i64 x,
+    i64 y
+}
+
+struct Q {
+    P a
+    i32 n
+    P b
+}
+
+struct R {
+    i64[4] v
+    u8 tag
+}
+
+// By value: the callee changes its own copy.
+fun shift(P p, i64 k) -> P {
+    p.x = p.x + k
+    p.y = p.y * 2
+    return p
+}
+
+// Through a pointer: the caller's value changes.
+fun scale(P* p, i64 k) -> void {
+    p.x = p.x * k
+    p.y = p.y - k
+}
+
+fun total(i64[] s) -> i64 {
+    i64 t = 0
+    for v in s {
+        t = t * 3 + v
+    }
+    return t
+}
+
+fun qsum(Q q) -> i64 {
+    return q.a.x + q.a.y * 3 + cast<i64>(q.n) * 5 + q.b.x * 7 + q.b.y * 11
+}
+
+fun main() -> i32 {
+    P p0 = P{ x: (0 - 835), y: (0 - 317) }
+    P[3] pa1 = [P{ x: 218, y: (0 - 380) }, P{ x: (0 - 804), y: (0 - 578) }, P{ x: (0 - 739), y: (0 - 906) }]
+    pa1[2].x = (0 - 818)
+    Q q2 = Q{ a: P{ x: p0.x, y: 1 }, n: (0 - 99), b: P{ x: 2, y: pa1[2].y } }
+    P p3 = P{ x: (0 - 185), y: 555 }
+    if true {
+        P* ptr = &p0
+        ptr.y = p0.y
+    }
+    Q q4 = q2
+    q4.b.y = cast<i64>(q4.n)
+    u64 c11 = 0xffffffffffffd3f1
+    if cast<u64>(qsum(q2)) != c11 { return 1 }
+    pa1[2].x = q4.a.y
+    p3.y = q4.a.y
+    P p5 = P{ x: p0.x, y: 985 }
+    P p6 = P{ x: p5.x, y: p3.x }
+    if true {
+        P* ptr = &p5
+        ptr.y = p0.x
+    }
+    u64 c21 = 0xfffffffffffffcbd
+    if cast<u64>(p0.x) != c21 { return 2 }
+    u64 c23 = 0xfffffffffffffec3
+    if cast<u64>(p0.y) != c23 { return 3 }
+    u64 c25 = 0x00000000000000da
+    if cast<u64>(pa1[0].x) != c25 { return 4 }
+    u64 c27 = 0xfffffffffffffe84
+    if cast<u64>(pa1[0].y) != c27 { return 5 }
+    u64 c29 = 0xfffffffffffffcdc
+    if cast<u64>(pa1[1].x) != c29 { return 6 }
+    u64 c31 = 0xfffffffffffffdbe
+    if cast<u64>(pa1[1].y) != c31 { return 7 }
+    u64 c33 = 0x0000000000000001
+    if cast<u64>(pa1[2].x) != c33 { return 8 }
+    u64 c35 = 0xfffffffffffffc76
+    if cast<u64>(pa1[2].y) != c35 { return 9 }
+    u64 c37 = 0xfffffffffffffcbd
+    if cast<u64>(q2.a.x) != c37 { return 10 }
+    u64 c39 = 0x0000000000000001
+    if cast<u64>(q2.a.y) != c39 { return 11 }
+    u64 c41 = 0xffffffffffffff9d
+    if cast<u64>(cast<i64>(q2.n)) != c41 { return 12 }
+    u64 c43 = 0x0000000000000002
+    if cast<u64>(q2.b.x) != c43 { return 13 }
+    u64 c45 = 0xfffffffffffffc76
+    if cast<u64>(q2.b.y) != c45 { return 14 }
+    u64 c47 = 0xffffffffffffff47
+    if cast<u64>(p3.x) != c47 { return 15 }
+    u64 c49 = 0x0000000000000001
+    if cast<u64>(p3.y) != c49 { return 16 }
+    u64 c51 = 0xfffffffffffffcbd
+    if cast<u64>(q4.a.x) != c51 { return 17 }
+    u64 c53 = 0x0000000000000001
+    if cast<u64>(q4.a.y) != c53 { return 18 }
+    u64 c55 = 0xffffffffffffff9d
+    if cast<u64>(cast<i64>(q4.n)) != c55 { return 19 }
+    u64 c57 = 0x0000000000000002
+    if cast<u64>(q4.b.x) != c57 { return 20 }
+    u64 c59 = 0xffffffffffffff9d
+    if cast<u64>(q4.b.y) != c59 { return 21 }
+    u64 c61 = 0xfffffffffffffcbd
+    if cast<u64>(p5.x) != c61 { return 22 }
+    u64 c63 = 0xfffffffffffffcbd
+    if cast<u64>(p5.y) != c63 { return 23 }
+    u64 c65 = 0xfffffffffffffcbd
+    if cast<u64>(p6.x) != c65 { return 24 }
+    u64 c67 = 0xffffffffffffff47
+    if cast<u64>(p6.y) != c67 { return 25 }
+    return 42
+}

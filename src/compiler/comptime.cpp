@@ -200,6 +200,9 @@ private:
         if (!node || node->nodeType() != AST::NodeType::ImportStatement) return;
         const auto* imp = static_cast<const AST::ImportStatement*>(node.get());
         if (imp->moduleName.empty()) return;
+        if (!imp->alias.empty()) {
+            program_.importAliases[imp->alias] = imp->moduleName;
+        }
         for (const auto& existing : program_.imports) {
             if (existing == imp->moduleName) return;
         }

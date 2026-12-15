@@ -1,0 +1,24 @@
+module main
+
+// Import aliases and module qualification across modules that export the
+// same function name: `g.twice` / `g::twice` must bind to geo's and
+// `alt.twice` to alt's, whatever order the imports come in. Exported structs,
+// sum types, constants and mutable globals are reachable across modules.
+
+import geo as g
+import alt
+
+fun main() -> i32 {
+    Pt p = g.make(3, 4)
+    if p.x != 30 { return 1 }
+    Pt q = make(1, 2)
+    if q.x != 10 { return 2 }
+    if g.twice(5) != 10 { return 3 }
+    if alt.twice(5) != 15 { return 4 }
+    if g::twice(7) != 14 { return 5 }
+    Shape s = Shape.Box(3, 5)
+    if area(s) != 15 { return 6 }
+    if g.SCALE != 10 { return 7 }
+    if g.counter != 2 { return 8 }
+    return 42
+}

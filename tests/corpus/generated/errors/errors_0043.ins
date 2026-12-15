@@ -1,0 +1,12 @@
+module main
+
+// expect-error: E2007
+
+class C {
+    i64 v
+}
+fun main() -> i32 {
+    C c = C()
+    c.w = 3
+    return 0
+}

@@ -1,0 +1,728 @@
+// The module pipeline: a port of CompilerDriver::runSingleFilePipeline and
+// compileFile (src/compiler/driver.cpp) with ModuleResolver
+// (src/compiler/module_resolver.cpp), for `--dump-sema`.
+//
+// The import closure of each input is walked depth first, so every module is
+// compiled after the modules it imports; each one is then parsed, its `#if`s
+// resolved and its sema run, and the result printed.
+
+module driver
+
+import std::fs
+import std::io
+import std::os
+import std::string
+import std::vec
+import ast
+import ast_dump
+import comptime_if
+import isel
+import machine_ir
+import mir_dump
+import lexer
+import parser
+import sema
+import sema_info
+import target
+import types
+
+export class Options {
+    Target target
+    Vector<String> inputs
+    Vector<String> search_paths          // -L / --module-path
+    String std_dir                       // <exe dir>/libs
+    bool no_std
+
+    constructor() {
+        this.target = Target()
+        this.inputs = Vector<String>()
+        this.search_paths = Vector<String>()
+        this.std_dir = String()
+        this.no_std = false
+    }
+}
+
+// --- paths -----------------------------------------------------------------------
+
+fun is_sep(u8 b) -> bool {
+    return b == '/' || b == '\\'
+}
+
+fun sep() -> u8 {
+    #if @targetIs("windows") {
+        return '\\'
+    } #else {
+        return '/'
+    }
+    return '/'
+}
+
+fun is_absolute(String* p) -> bool {
+    if p.len() == 0 { return false }
+    if is_sep(p.byte_at(0)) { return true }
+    #if @targetIs("windows") {
+        return p.len() >= 2 && p.byte_at(1) == ':'
+    }
+    return false
+}
+
+// fs::weakly_canonical, for the paths this driver builds: absolute, with `.`
+// and `..` resolved and the platform's separator.
+fun canonical(text path) -> String {
+    String full = String()
+    String given = String()
+    given.append(path)
+    if !is_absolute(&given) {
+        String dir = os.cwd()
+        full.append(dir.cstr())
+        full.push(sep())
+    }
+    full.append(path)
+
+    // The root ("C:" or empty for a leading separator), then the components.
+    String root = String()
+    i64 i = 0
+    #if @targetIs("windows") {
+        if full.len() >= 2 && full.byte_at(1) == ':' {
+            root.push(full.byte_at(0))
+            root.push(':')
+            i = 2
+        }
+    }
+    Vector<String> parts = Vector<String>()
+    String cur = String()
+    while i <= full.len() {
+        if i == full.len() || is_sep(full.byte_at(i)) {
+            if cur.len() == 0 || cur.equals(".") {
+                // nothing
+            } else if cur.equals("..") {
+                if parts.len() > 0 { parts.pop() }
+            } else {
+                parts.push(cur)
+            }
+            cur.clear()
+        } else {
+            cur.push(full.byte_at(i))
+        }
+        i++
+    }
+    String out = String()
+    out.append(root.cstr())
+    for k in 0..parts.len() {
+        out.push(sep())
+        String* part = parts.get_ptr(k)
+        out.append(part.cstr())
+    }
+    if parts.len() == 0 { out.push(sep()) }
+    return out
+}
+
+// fs::path::parent_path: everything before the last separator.
+fun parent(String* p) -> String {
+    i64 cut = 0 - 1
+    for i in 0..p.len() {
+        if is_sep(p.byte_at(i)) { cut = i }
+    }
+    if cut < 0 { return String() }
+    if cut == 0 { return p.substring(0, 1) }
+    return p.substring(0, cut)
+}
+
+fun join(text dir, text name) -> String {
+    String out = String()
+    out.append(dir)
+    out.push(sep())
+    out.append(name)
+    return out
+}
+
+// ModuleResolver::resolve: `a::b` is a/b.ins under the importing file's
+// directory (and its src/ and lib/), then each -L path, then the standard
+// library. Empty when nothing matches.
+fun resolve_module(Options* opts, text module_name, String* importing) -> String {
+    String file = String()
+    unsafe {
+        i64 i = 0
+        while module_name[i] != 0 {
+            if module_name[i] == ':' && module_name[i + 1] == ':' {
+                file.push('/')
+                i += 2
+            } else {
+                file.push(module_name[i])
+                i++
+            }
+        }
+    }
+    file.append(".ins")
+
+    Vector<String> dirs = Vector<String>()
+    if importing.len() > 0 {
+        String dir = parent(importing)
+        if dir.len() > 0 {
+            dirs.push(dir)
+            dirs.push(join(dir.cstr(), "src"))
+            dirs.push(join(dir.cstr(), "lib"))
+        }
+    }
+    for i in 0..opts.search_paths.len() {
+        String* d = opts.search_paths.get_ptr(i)
+        dirs.push(d.clone())
+    }
+    if !opts.no_std && opts.std_dir.len() > 0 {
+        dirs.push(opts.std_dir.clone())
+    }
+    for i in 0..dirs.len() {
+        String* d = dirs.get_ptr(i)
+        String candidate = join(d.cstr(), file.cstr())
+        if fs.file_exists(candidate.cstr()) {
+            return canonical(candidate.cstr())
+        }
+    }
+    return String()
+}
+
+// --- the pipeline -----------------------------------------------------------------
+
+class Build {
+    Options* opts
+    Arena arena                          // every module's text
+    Vector<String> visited
+    Vector<String> to_compile
+    // Import paths of every module compiled so far (knownImportPaths_).
+    Vector<String> known_imports
+    Types types                          // shared by every module
+    Imports imports                      // what the modules so far export
+    bool print_sema                      // --dump-sema prints each module
+    Vector<ProgramN*> programs           // every compiled module, in order
+    Vector<SemaResult*> results
+
+    constructor(Options* opts) {
+        this.opts = opts
+        this.arena = Arena()
+        this.visited = Vector<String>()
+        this.to_compile = Vector<String>()
+        this.known_imports = Vector<String>()
+        this.types = Types()
+        this.imports = Imports()
+        this.print_sema = true
+        this.programs = Vector<ProgramN*>()
+        this.results = Vector<SemaResult*>()
+    }
+
+    fun contains(Vector<String>* v, text s) -> bool {
+        for i in 0..v.len() {
+            String* e = v.get_ptr(i)
+            if e.equals(s) { return true }
+        }
+        return false
+    }
+
+    // The import closure of `path`, dependencies first.
+    fun visit(text path) -> bool {
+        String canon = canonical(path)
+        if this.contains(&this.visited, canon.cstr()) { return true }
+        this.visited.push(canon.clone())
+        if !fs.file_exists(canon.cstr()) {
+            io.eprint("error: cannot read '")
+            io.eprint(canon.cstr())
+            io.eprintln("'")
+            return false
+        }
+        String source = fs.read_file(canon.cstr())
+        Arena scratch = Arena()
+        Lexed lexed = Lexed(&scratch)
+        lexer.lex(source.as_bytes(), &lexed)
+        Vector<Diag> diags = Vector<Diag>()
+        Node root = parser.parse_program(&lexed, &diags)
+        // `#if` first, so a dependency in a branch this target does not take is
+        // never fetched. Errors are left to the real compile, which reports them.
+        String ignored = String()
+        comptime_if.resolve(&scratch, &this.opts.target, root, &ignored)
+
+        Vector<String> imports = Vector<String>()
+        switch root {
+            Program(p) => {
+                for i in 0..p.imports.len() {
+                    imports.push(scratch.copy(p.imports.get(i)))
+                }
+            }
+            _ => {}
+        }
+        if !this.opts.no_std {
+            for i in 0..imports.len() {
+                String* imp = imports.get_ptr(i)
+                String resolved = resolve_module(this.opts, imp.cstr(), &canon)
+                if resolved.len() == 0 { skip }
+                if !this.visit(resolved.cstr()) { return false }
+            }
+        }
+        this.to_compile.push(canon)
+        return true
+    }
+
+    // compileFile: false stops the build.
+    fun compile(String* path) -> bool {
+        if !fs.file_exists(path.cstr()) {
+            io.eprint("error: cannot read '")
+            io.eprint(path.cstr())
+            io.eprintln("'")
+            return false
+        }
+        String source = fs.read_file(path.cstr())
+        Lexed lexed = Lexed(&this.arena)
+        lexer.lex(source.as_bytes(), &lexed)
+        Vector<Diag> parse_diags = Vector<Diag>()
+        Node root = parser.parse_program(&lexed, &parse_diags)
+        // One reporter per module: the lexer's diagnostics, then the parser's.
+        Vector<Diag> diags = Vector<Diag>()
+        for i in 0..lexed.diags.len() { diags.push(lexed.diags.get(i)) }
+        for i in 0..parse_diags.len() { diags.push(parse_diags.get(i)) }
+
+        String error = String()
+        if !comptime_if.resolve(&this.arena, &this.opts.target, root, &error) {
+            io.eprint("error: ")
+            io.eprint(path.cstr())
+            io.eprint(": ")
+            io.eprintln(error.cstr())
+            print_diags(path, &diags)
+            return false
+        }
+
+        ProgramN* program = cast_program(root)
+        // Templates imported from earlier modules are instantiated here, so the
+        // import paths of everything compiled so far count as qualifiers too.
+        for i in 0..this.known_imports.len() {
+            String* dep = this.known_imports.get_ptr(i)
+            bool present = false
+            for j in 0..program.imports.len() {
+                if this.arena.eq(program.imports.get(j), dep.cstr()) {
+                    present = true
+                    break
+                }
+            }
+            if !present {
+                program.imports.push(this.arena.add_text(dep.cstr()))
+            }
+        }
+
+        SemaResult* result = new SemaResult()
+        sema.analyze(&this.types, &this.arena, program, &this.imports, result, &diags)
+
+        for i in 0..program.imports.len() {
+            String imp = this.arena.copy(program.imports.get(i))
+            if !this.contains(&this.known_imports, imp.cstr()) {
+                this.known_imports.push(imp)
+            }
+        }
+
+        if this.print_sema {
+            String out = String()
+            out.append("# sema for ")
+            out.append(path.cstr())
+            out.push('\n')
+            ast_dump.dump_sema_module(&this.arena, root, result, &this.types, &diags, &out)
+            io.print(out.cstr())
+        }
+
+        bool had_error = false
+        for i in 0..diags.len() {
+            Diag* d = diags.get_ptr(i)
+            if d.level == DIAG_ERROR { had_error = true }
+        }
+        print_diags(path, &diags)
+        if had_error { return false }
+        this.export_from(result)
+        this.programs.push(program)
+        this.results.push(result)
+        return true
+    }
+
+    // combineModulesForBackend: one program of every module, for a
+    // whole-program build. Functions merge by symbol (a definition replaces a
+    // declaration), records by name, the per-node tables first-wins.
+    fun combine() -> SemaResult* {
+        SemaResult* c = new SemaResult()
+        if this.results.len() > 0 {
+            SemaResult* last = this.results.get(this.results.len() - 1)
+            c.module_name = last.module_name.clone()
+        }
+        StrIndex fn_by_symbol = StrIndex()
+        NameSet structs = NameSet()
+        NameSet classes = NameSet()
+        NameSet enums = NameSet()
+        NameSet sums = NameSet()
+        NameSet globals = NameSet()
+        NameSet generic_fns = NameSet()
+        NameSet generic_classes = NameSet()
+        for m in 0..this.results.len() {
+            SemaResult* r = this.results.get(m)
+            for i in 0..r.functions.len() {
+                FunctionInfo* f = r.functions.get(i)
+                String symbol = f.mangled.clone()
+                if symbol.len() == 0 { symbol = f.name.clone() }
+                i64 at = fn_by_symbol.get(symbol.cstr(), 0 - 1)
+                if at < 0 {
+                    fn_by_symbol.set(symbol.cstr(), c.functions.len())
+                    c.functions.push(f)
+                    skip
+                }
+                FunctionInfo* existing = c.functions.get(at)
+                bool existing_body = emittable(existing)
+                bool incoming_body = emittable(f)
+                if (!existing_body && incoming_body) || (existing.is_external && !f.is_external) {
+                    c.functions.set(at, f)
+                }
+            }
+            for i in 0..r.structs.len() {
+                StructInfo* x = r.structs.get(i)
+                if structs.insert(x.name.cstr()) { c.structs.push(x) }
+            }
+            for i in 0..r.classes.len() {
+                ClassInfo* x = r.classes.get(i)
+                if classes.insert(x.name.cstr()) { c.classes.push(x) }
+            }
+            for i in 0..r.enums.len() {
+                EnumInfo* x = r.enums.get(i)
+                if enums.insert(x.name.cstr()) { c.enums.push(x) }
+            }
+            for i in 0..r.sum_types.len() {
+                SumTypeInfo* x = r.sum_types.get(i)
+                if sums.insert(x.name.cstr()) { c.sum_types.push(x) }
+            }
+            for i in 0..r.globals.len() {
+                GlobalInfo* g = r.globals.get(i)
+                if g.is_imported { skip }
+                // A second definition is an error in the C++ (reported there).
+                if globals.insert(g.name.cstr()) { c.globals.push(g) }
+            }
+            merge_types(c, &c.expr_types, r, &r.expr_types)
+            merge_types(c, &c.insize_types, r, &r.insize_types)
+            merge_types(c, &c.inalign_types, r, &r.inalign_types)
+            for k in 0..r.call_targets.keys.len() {
+                u64 key = r.call_targets.keys.get(k)
+                if key == 0 || c.call_targets.has(key) { skip }
+                String* t = r.strings.get_ptr(r.call_targets.values.get(k))
+                c.set_call_target(key, t.cstr())
+            }
+            for k in 0..r.comptime_calls.keys.len() {
+                u64 key = r.comptime_calls.keys.get(k)
+                if key != 0 { c.comptime_calls.set(key, 1) }
+            }
+            for i in 0..r.instantiations.len() {
+                GenericInstantiation* gi = r.instantiations.get(i)
+                if generic_fns.insert(gi.mangled.cstr()) { c.instantiations.push(gi) }
+            }
+            for i in 0..r.class_instantiations.len() {
+                GenericClassInstantiation* gc = r.class_instantiations.get(i)
+                if generic_classes.insert(gc.mangled.cstr()) { c.class_instantiations.push(gc) }
+            }
+        }
+        return c
+    }
+
+    // What a compiled module hands to the modules after it: exported
+    // declarations, plus generic instances (an importer may reach them through
+    // an exported class's fields), each name once.
+    fun export_from(SemaResult* r) -> void {
+        Imports* imp = &this.imports
+        for i in 0..r.functions.len() {
+            FunctionInfo* f = r.functions.get(i)
+            if f.is_exported || f.is_generic_instance { imp.functions.push(f) }
+        }
+        for i in 0..r.structs.len() {
+            StructInfo* s = r.structs.get(i)
+            if !s.is_exported { skip }
+            bool present = false
+            for j in 0..imp.structs.len() {
+                StructInfo* e = imp.structs.get(j)
+                if e.name.equals(s.name.cstr()) { present = true }
+            }
+            if !present { imp.structs.push(s) }
+        }
+        for i in 0..r.classes.len() {
+            ClassInfo* c = r.classes.get(i)
+            bool instance = false
+            for j in 0..r.class_instantiations.len() {
+                GenericClassInstantiation* gi = r.class_instantiations.get(j)
+                if gi.mangled.equals(c.name.cstr()) { instance = true }
+            }
+            if !c.is_exported && !instance { skip }
+            bool present = false
+            for j in 0..imp.classes.len() {
+                ClassInfo* e = imp.classes.get(j)
+                if e.name.equals(c.name.cstr()) { present = true }
+            }
+            if !present { imp.classes.push(c) }
+        }
+        for i in 0..r.enums.len() {
+            EnumInfo* e = r.enums.get(i)
+            if !e.is_exported { skip }
+            bool present = false
+            for j in 0..imp.enums.len() {
+                EnumInfo* x = imp.enums.get(j)
+                if x.name.equals(e.name.cstr()) { present = true }
+            }
+            if !present { imp.enums.push(e) }
+        }
+        for i in 0..r.class_templates.len() {
+            ClassN* t = r.class_templates.get(i)
+            if !t.is_exported { skip }
+            bool present = false
+            for j in 0..imp.class_templates.len() {
+                ClassN* x = imp.class_templates.get(j)
+                if this.arena_same(x.name, t.name) { present = true }
+            }
+            if !present { imp.class_templates.push(t) }
+        }
+        for i in 0..r.function_templates.len() {
+            FunctionN* t = r.function_templates.get(i)
+            if !t.is_exported { skip }
+            bool present = false
+            for j in 0..imp.function_templates.len() {
+                FunctionN* x = imp.function_templates.get(j)
+                if this.arena_same(x.name, t.name) { present = true }
+            }
+            if !present { imp.function_templates.push(t) }
+        }
+        for i in 0..r.sum_types.len() {
+            SumTypeInfo* st = r.sum_types.get(i)
+            if !st.is_exported { skip }
+            bool present = false
+            for j in 0..imp.sum_types.len() {
+                SumTypeInfo* x = imp.sum_types.get(j)
+                if x.name.equals(st.name.cstr()) { present = true }
+            }
+            if !present { imp.sum_types.push(st) }
+        }
+        for i in 0..r.globals.len() {
+            GlobalInfo* g = r.globals.get(i)
+            if !g.is_exported { skip }
+            bool present = false
+            for j in 0..imp.globals.len() {
+                GlobalInfo* x = imp.globals.get(j)
+                if x.name.equals(g.name.cstr()) { present = true }
+            }
+            if !present { imp.globals.push(g) }
+        }
+        for i in 0..r.exported_alias_names.len() {
+            imp.alias_names.push(r.exported_alias_names.get(i))
+            imp.alias_targets.push(r.exported_alias_targets.get(i))
+        }
+    }
+
+    fun arena_same(Str x, Str y) -> bool {
+        if x.len != y.len { return false }
+        for i in 0..x.len {
+            if this.arena.at(x.off + i) != this.arena.at(y.off + i) { return false }
+        }
+        return true
+    }
+}
+
+fun cast_program(Node root) -> ProgramN* {
+    switch root {
+        Program(p) => return p
+        _ => {}
+    }
+    @panic("parse_program always returns a Program")
+    return new ProgramN()
+}
+
+fun print_diags(String* path, Vector<Diag>* diags) -> void {
+    for i in 0..diags.len() {
+        Diag* d = diags.get_ptr(i)
+        String line = String()
+        line.append(path.cstr())
+        line.push(':')
+        line.append_int(d.line)
+        line.push(':')
+        line.append_int(d.column)
+        if d.level == DIAG_WARNING {
+            line.append(": warning[")
+        } else {
+            line.append(": error[")
+        }
+        line.append(d.code)
+        line.append("]: ")
+        line.append(d.message)
+        io.eprintln(line.cstr())
+    }
+}
+
+fun emittable(FunctionInfo* f) -> bool {
+    return !is_no_function(f.decl) && f.decl.has_body && !f.is_external
+}
+
+// One per-node type table into another, first entry kept.
+fun merge_types(SemaResult* c, AddrMap* into, SemaResult* r, AddrMap* from) -> void {
+    for k in 0..from.keys.len() {
+        u64 key = from.keys.get(k)
+        if key == 0 || into.has(key) { skip }
+        c.type_pool.push(r.type_pool.get(from.values.get(k)))
+        into.set(key, c.type_pool.len() - 1)
+    }
+}
+
+fun is_no_mfunction(MFunction* f) -> bool {
+    unsafe { return cast<u64>(f) == 0 }
+}
+
+// `--dump-mir`: the program checked as for a build, then each function as
+// instruction selection makes it, in the C++ emitter's order (free functions,
+// then generic instances; methods and the runtime are not ported yet). A
+// function the selector cannot handle yet is left out.
+export fun dump_mir(Options* opts) -> i32 {
+    Build b = Build(opts)
+    b.print_sema = false
+    for i in 0..opts.inputs.len() {
+        String* input = opts.inputs.get_ptr(i)
+        if !b.visit(input.cstr()) { return 1 }
+    }
+    for i in 0..b.to_compile.len() {
+        String* path = b.to_compile.get_ptr(i)
+        if !b.compile(path) { return 1 }
+    }
+    SemaResult* combined = b.combine()
+    Selector sel = Selector(combined, &b.arena, ABI_WIN64, false, false, true)
+    NameSet emitted = NameSet()
+    String out = String()
+    for i in 0..combined.functions.len() {
+        FunctionInfo* f = combined.functions.get(i)
+        if !emittable(f) { skip }
+        String symbol = f.mangled.clone()
+        if symbol.len() == 0 { symbol = f.name.clone() }
+        if !emitted.insert(symbol.cstr()) { skip }
+        MFunction* fn = sel.select(f)
+        if is_no_mfunction(fn) {
+            io.eprint("skipped: ")
+            io.eprintln(sel.error.cstr())
+            skip
+        }
+        if f.is_generic_instance { fn.linkage = LINK_LINKONCE }
+        mir_dump.dump_function(&out, fn, "isel")
+    }
+    for i in 0..combined.instantiations.len() {
+        GenericInstantiation* gi = combined.instantiations.get(i)
+        if is_no_function(gi.template_decl) || !gi.template_decl.has_body { skip }
+        FunctionInfo* info = new FunctionInfo()
+        info.name = gi.mangled.clone()
+        info.mangled = gi.mangled.clone()
+        for k in 0..gi.param_types.len() { info.param_types.push(gi.param_types.get(k)) }
+        for k in 0..gi.param_names.len() { info.param_names.push(gi.param_names.get(k)) }
+        info.return_type = gi.return_type
+        info.decl = gi.decl
+        if is_no_function(info.decl) { info.decl = gi.template_decl }
+        info.is_generic_instance = true
+        for k in 0..gi.template_decl.attrs.len() {
+            Attr at = gi.template_decl.attrs.get(k)
+            if b.arena.eq(at.name, "unsafe") && (at.value.len == 0 || b.arena.eq(at.value, "on")) {
+                info.is_unsafe = true
+                break
+            }
+        }
+        if !emitted.insert(info.mangled.cstr()) { skip }
+        MFunction* fn = sel.select(info)
+        if is_no_mfunction(fn) {
+            io.eprint("skipped: ")
+            io.eprintln(sel.error.cstr())
+            skip
+        }
+        fn.linkage = LINK_LINKONCE
+        mir_dump.dump_function(&out, fn, "isel")
+    }
+
+    // Class methods: each paired with its FunctionInfo by mangled name (the
+    // last function of a name wins, as the C++ map assignment does).
+    StrIndex by_mangled = StrIndex()
+    for i in 0..combined.functions.len() {
+        FunctionInfo* f = combined.functions.get(i)
+        String key = f.mangled.clone()
+        if key.len() == 0 { key = f.name.clone() }
+        if key.len() > 0 { by_mangled.set(key.cstr(), i) }
+    }
+    for pi in 0..b.programs.len() {
+        ProgramN* prog = b.programs.get(pi)
+        for ni in 0..prog.body.len() {
+            switch prog.body.get(ni) {
+                Class(cls) => {
+                    if cls.generic_params.len() > 0 { skip }
+                    String cname = b.arena.copy(cls.name)
+                    for mi in 0..cls.methods.len() {
+                        Method* m = cls.methods.get(mi)
+                        Vector<String> spellings = Vector<String>()
+                        for k in 0..m.params.len() { spellings.push(b.arena.copy(m.params.get(k).ty)) }
+                        String mname = b.arena.copy(m.name)
+                        String opsym = b.arena.copy(m.operator_symbol)
+                        String mangled = mangle_class_member(cname.cstr(), mname.cstr(), m.is_constructor,
+                                                             m.is_operator, opsym.cstr(), &spellings)
+                        i64 at = by_mangled.get(mangled.cstr(), 0 - 1)
+                        if at < 0 { skip }
+                        // Selected before the duplicate check, as lowerFn does it.
+                        MFunction* fn = sel.select_method(m, combined.functions.get(at))
+                        if is_no_mfunction(fn) {
+                            io.eprint("skipped: ")
+                            io.eprintln(sel.error.cstr())
+                            skip
+                        }
+                        if !emitted.insert(mangled.cstr()) { skip }
+                        mir_dump.dump_function(&out, fn, "isel")
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // Generic class instances: their own copies of the template's methods.
+    for ci in 0..combined.class_instantiations.len() {
+        GenericClassInstantiation* inst = combined.class_instantiations.get(ci)
+        ClassN* cls = inst.template_decl
+        for mi in 0..inst.methods.len() {
+            Method* m = inst.methods.get(mi)
+            Vector<String> spellings = Vector<String>()
+            for k in 0..m.params.len() {
+                String sp = b.arena.copy(m.params.get(k).ty)
+                for g in 0..cls.generic_params.len() {
+                    if g >= inst.type_args.len() { break }
+                    String gname = b.arena.copy(cls.generic_params.get(g))
+                    String* arg = inst.type_args.get_ptr(g)
+                    sp = substitute_spelling(&sp, gname.cstr(), arg.cstr())
+                }
+                spellings.push(sp)
+            }
+            String mname = b.arena.copy(m.name)
+            String opsym = b.arena.copy(m.operator_symbol)
+            String mangled = mangle_class_member(inst.mangled.cstr(), mname.cstr(), m.is_constructor,
+                                                 m.is_operator, opsym.cstr(), &spellings)
+            if emitted.has(mangled.cstr()) { skip }
+            i64 at = by_mangled.get(mangled.cstr(), 0 - 1)
+            if at < 0 { skip }
+            MFunction* fn = sel.select_method(m, combined.functions.get(at))
+            if is_no_mfunction(fn) {
+                io.eprint("skipped: ")
+                io.eprintln(sel.error.cstr())
+                skip
+            }
+            fn.linkage = LINK_LINKONCE
+            if !emitted.insert(mangled.cstr()) { skip }
+            mir_dump.dump_function(&out, fn, "isel")
+        }
+    }
+    io.print(out.cstr())
+    return 0
+}
+
+// The check pipeline with every module printed: 0 when all of them check, 1
+// at the first module with an error.
+export fun dump_sema(Options* opts) -> i32 {
+    Build b = Build(opts)
+    for i in 0..opts.inputs.len() {
+        String* input = opts.inputs.get_ptr(i)
+        if !b.visit(input.cstr()) { return 1 }
+    }
+    for i in 0..b.to_compile.len() {
+        String* path = b.to_compile.get_ptr(i)
+        if !b.compile(path) { return 1 }
+    }
+    return 0
+}

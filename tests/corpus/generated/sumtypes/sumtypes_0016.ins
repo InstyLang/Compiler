@@ -1,0 +1,167 @@
+module main
+
+// Generated: tagged unions with 0-3 payload fields of mixed widths,
+// constructed and dispatched through switch (block and expression
+// arms, default arms).
+
+fun b2i(bool b) -> i64 {
+    if b { return 1 }
+    return 0
+}
+
+enum E0 {
+    V0_0,
+    V0_1(u64),
+    V0_2(i32, i32, i16),
+    V0_3
+}
+
+fun eval0(E0 x, i64 k) -> i64 {
+    switch x {
+        V0_0 => {
+            i64 r = 704 * k
+            return r + 1
+        }
+        V0_1(a0) => return (744 * k) * 7 + cast<i64>(a0)
+        V0_2(a0, a1, a2) => {
+            i64 r = (((62 * k) * 7 + cast<i64>(a0)) * 7 + cast<i64>(a1)) * 7 + cast<i64>(a2)
+            return r + 1
+        }
+        V0_3 => return 725 * k
+    }
+    return 12345
+}
+
+enum E1 {
+    V1_0(i32, i16),
+    V1_1(bool, i16),
+    V1_2,
+    V1_3(u8, i32, u8),
+    V1_4(u64)
+}
+
+fun eval1(E1 x, i64 k) -> i64 {
+    switch x {
+        V1_2 => {
+            i64 r = 358 * k
+            return r + 1
+        }
+        _ => return 0 - k
+    }
+    return 12345
+}
+
+enum E2 {
+    V2_0,
+    V2_1(i32, bool)
+}
+
+fun eval2(E2 x, i64 k) -> i64 {
+    switch x {
+        V2_0 => {
+            i64 r = 483 * k
+            return r + 1
+        }
+        V2_1(a0, a1) => return ((449 * k) * 7 + cast<i64>(a0)) * 7 + b2i(a1)
+    }
+    return 12345
+}
+
+enum E3 {
+    V3_0(i32),
+    V3_1(u64),
+    V3_2(u8, u64, u64),
+    V3_3(i32)
+}
+
+fun eval3(E3 x, i64 k) -> i64 {
+    switch x {
+        V3_0(a0) => {
+            i64 r = (104 * k) * 7 + cast<i64>(a0)
+            return r + 1
+        }
+        V3_1(a0) => return (601 * k) * 7 + cast<i64>(a0)
+        V3_3(a0) => {
+            i64 r = (679 * k) * 7 + cast<i64>(a0)
+            return r + 1
+        }
+        _ => return 0 - k
+    }
+    return 12345
+}
+
+fun main() -> i32 {
+    E0 s0_0 = E0.V0_1(cast<u64>(0x000000000000001c))
+    u64 x0_0 = 0x000000000000517c
+    if cast<u64>(eval0(s0_0, 4)) != x0_0 { return 1 }
+    E0 s0_1 = E0.V0_3
+    u64 x0_1 = 0x0000000000005221
+    if cast<u64>(eval0(s0_1, 29)) != x0_1 { return 2 }
+    E0 s0_2 = E0.V0_1(cast<u64>(0x0000000000000002))
+    u64 x0_2 = 0x000000000003f932
+    if cast<u64>(eval0(s0_2, 50)) != x0_2 { return 3 }
+    E0 s0_3 = E0.V0_3
+    u64 x0_3 = 0x0000000000008246
+    if cast<u64>(eval0(s0_3, 46)) != x0_3 { return 4 }
+    E0 s0_4 = E0.V0_2((0 - 1602164279), 0, 263)
+    u64 x0_4 = 0xffffffedb89ecc7b
+    if cast<u64>(eval0(s0_4, (0 - 43))) != x0_4 { return 5 }
+    E0 s0_5 = E0.V0_2((0 - 187), (0 - 1), 22285)
+    u64 x0_5 = 0x0000000000031ede
+    if cast<u64>(eval0(s0_5, 9)) != x0_5 { return 6 }
+    E1 s1_0 = E1.V1_1(false, 24025)
+    u64 x1_0 = 0x0000000000000003
+    if cast<u64>(eval1(s1_0, (0 - 3))) != x1_0 { return 7 }
+    E1 s1_1 = E1.V1_2
+    u64 x1_1 = 0xffffffffffffc279
+    if cast<u64>(eval1(s1_1, (0 - 44))) != x1_1 { return 8 }
+    E1 s1_2 = E1.V1_3(168, 582128102, 135)
+    u64 x1_2 = 0xffffffffffffffe6
+    if cast<u64>(eval1(s1_2, 26)) != x1_2 { return 9 }
+    E1 s1_3 = E1.V1_3(1, (0 - 180), 172)
+    u64 x1_3 = 0xfffffffffffffff0
+    if cast<u64>(eval1(s1_3, 16)) != x1_3 { return 10 }
+    E1 s1_4 = E1.V1_2
+    u64 x1_4 = 0x00000000000045ed
+    if cast<u64>(eval1(s1_4, 50)) != x1_4 { return 11 }
+    E1 s1_5 = E1.V1_1(false, (0 - 266))
+    u64 x1_5 = 0xffffffffffffffe6
+    if cast<u64>(eval1(s1_5, 26)) != x1_5 { return 12 }
+    E2 s2_0 = E2.V2_1((0 - 184), false)
+    u64 x2_0 = 0x0000000000096154
+    if cast<u64>(eval2(s2_0, 28)) != x2_0 { return 13 }
+    E2 s2_1 = E2.V2_0
+    u64 x2_1 = 0xffffffffffffb489
+    if cast<u64>(eval2(s2_1, (0 - 40))) != x2_1 { return 14 }
+    E2 s2_2 = E2.V2_0
+    u64 x2_2 = 0x00000000000010fc
+    if cast<u64>(eval2(s2_2, 9)) != x2_2 { return 15 }
+    E2 s2_3 = E2.V2_1((0 - 1113455185), false)
+    u64 x2_3 = 0xfffffffe2f7a3dad
+    if cast<u64>(eval2(s2_3, 36)) != x2_3 { return 16 }
+    E2 s2_4 = E2.V2_0
+    u64 x2_4 = 0xffffffffffffb66c
+    if cast<u64>(eval2(s2_4, (0 - 39))) != x2_4 { return 17 }
+    E2 s2_5 = E2.V2_0
+    u64 x2_5 = 0x0000000000002014
+    if cast<u64>(eval2(s2_5, 17)) != x2_5 { return 18 }
+    E3 s3_0 = E3.V3_0(2147483646)
+    u64 x3_0 = 0x00000000800016bf
+    if cast<u64>(eval3(s3_0, 8)) != x3_0 { return 19 }
+    E3 s3_1 = E3.V3_0((0 - 695857573))
+    u64 x3_1 = 0xffffffffd685e68c
+    if cast<u64>(eval3(s3_1, (0 - 14))) != x3_1 { return 20 }
+    E3 s3_2 = E3.V3_0((0 - 1))
+    u64 x3_2 = 0xffffffffffffccd0
+    if cast<u64>(eval3(s3_2, (0 - 18))) != x3_2 { return 21 }
+    E3 s3_3 = E3.V3_2(148, cast<u64>(0x0000000000000000), cast<u64>(0xc899959c70562789))
+    u64 x3_3 = 0xfffffffffffffff7
+    if cast<u64>(eval3(s3_3, 9)) != x3_3 { return 22 }
+    E3 s3_4 = E3.V3_0(266)
+    u64 x3_4 = 0x0000000000002e8b
+    if cast<u64>(eval3(s3_4, 16)) != x3_4 { return 23 }
+    E3 s3_5 = E3.V3_1(cast<u64>(0xffffffffffffffe3))
+    u64 x3_5 = 0x0000000000021e32
+    if cast<u64>(eval3(s3_5, 33)) != x3_5 { return 24 }
+    return 42
+}

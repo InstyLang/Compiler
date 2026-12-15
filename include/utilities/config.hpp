@@ -13,6 +13,8 @@ enum class OutputMode {
     Check,
     EmitTokens,
     EmitAst,
+    DumpAst,
+    DumpSema,
     Object,
     Executable
 };
@@ -34,6 +36,8 @@ struct CompilerConfig {
     bool rawBinary = false;
     bool verbose = false;
     bool boundsCheck = false;
+    // `--dump-mir`: print each function's Machine IR as the backend runs.
+    bool dumpMir = false;
     int optLevel = 0;
 
     Runtime::AllocatorMode allocatorMode = Runtime::AllocatorMode::None;

@@ -318,6 +318,13 @@ std::optional<TargetSpec> loadTargetSpec(std::string_view cliNameOrPath, std::st
     spec.dynamicLinker = getValue(values, "dynamic_linker");
     spec.baseAddress = getValue(values, "base_address");
     spec.loadAddress = getValue(values, "load_address");
+    if (const std::string stack = getValue(values, "stack_size"); !stack.empty()) {
+        if (!parseByteSize(stack, spec.stackSize) || spec.stackSize < 0x10000) {
+            errorMessage = "invalid stack_size '" + stack +
+                           "' in " + path.string() + " (at least 64K, e.g. 8M)";
+            return std::nullopt;
+        }
+    }
     spec.multiboot2 = parseBool(values, "multiboot2", false, errorMessage);
     if (!errorMessage.empty()) {
         return std::nullopt;
@@ -348,6 +355,33 @@ std::optional<TargetSpec> loadTargetSpec(std::string_view cliNameOrPath, std::st
     spec.isCustom = true;
 
     return spec;
+}
+
+bool parseByteSize(std::string_view text, std::uint64_t& out) {
+    if (text.empty()) return false;
+    std::uint64_t scale = 1;
+    switch (text.back()) {
+        case 'k': case 'K': scale = 1ull << 10; break;
+        case 'm': case 'M': scale = 1ull << 20; break;
+        case 'g': case 'G': scale = 1ull << 30; break;
+        default: break;
+    }
+    if (scale != 1) text.remove_suffix(1);
+    if (text.empty() || !std::isdigit(static_cast<unsigned char>(text.front()))) return false;
+    std::uint64_t value = 0;
+    try {
+        const bool hex = text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X');
+        const std::string digits(hex ? text.substr(2) : text);
+        if (digits.empty() || !std::isxdigit(static_cast<unsigned char>(digits.front()))) return false;
+        std::size_t used = 0;
+        value = std::stoull(digits, &used, hex ? 16 : 10);   // no octal surprise for "010"
+        if (used != digits.size()) return false;
+    } catch (...) {
+        return false;
+    }
+    if (value > UINT64_MAX / scale) return false;
+    out = value * scale;
+    return true;
 }
 
 }

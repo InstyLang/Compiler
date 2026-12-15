@@ -1,0 +1,89 @@
+module main
+
+// Compound assignment and ++/-- desugar to `x = x op (v)`: same typing and
+// wrapping as the spelled-out form, on locals, fields, pointers, indexing,
+// globals and owning classes with operators.
+
+import std::string
+
+i64 counter = 0
+
+struct P { i64 x, u8 small }
+
+class V {
+    i64 n
+    constructor(i64 v) { this.n = v }
+    fun bump() -> void { this.n += 10 }
+    operator +(V other) -> V { return V(this.n + other.n) }
+}
+
+fun main() -> i32 {
+    i64 a = 5
+    a += 3          // 8
+    a -= 1          // 7
+    a *= 6          // 42
+    a /= 2          // 21
+    a %= 8          // 5
+    if a != 5 { return 1 }
+
+    i64 b = 12
+    b &= 10         // 8
+    b |= 3          // 11
+    b ^= 1          // 10
+    b <<= 2         // 40
+    b >>= 3         // 5
+    if b != 5 { return 2 }
+
+    i64 i = 0
+    i++
+    i++
+    i--
+    if i != 1 { return 3 }
+
+    u8 w = 250
+    w += 10         // wraps in u8 like `w = w + 10`
+    if w != 4 { return 4 }
+
+    i64 c = 2
+    c *= 3 + 4      // the whole right side: 2 * (3 + 4)
+    if c != 14 { return 5 }
+
+    P p = P{ x: 1, small: 0 }
+    P* pp = &p
+    pp.x += 4
+    p.small++
+    if p.x != 5 || p.small != 1 { return 6 }
+
+    i64[4] arr = [1, 2, 3, 4]
+    i64 k = 2
+    arr[k] += 10
+    arr[k - 1]--
+    if arr[2] != 13 || arr[1] != 1 { return 7 }
+
+    i64* raw = &arr[0]
+    unsafe { ~raw += 100 }
+    if arr[0] != 101 { return 8 }
+
+    counter += 2
+    counter++
+    if counter != 3 { return 9 }
+
+    V v = V(1)
+    v.bump()
+    v += V(4)       // owning-free class with operator +
+    if v.n != 15 { return 10 }
+
+    f64 f = 1.5
+    f *= 2.0
+    if f != 3.0 { return 11 }
+
+    // The lambda parameter list followed directly by `=>` still lexes.
+    auto add1 = |i64 x|=> x + 1
+    i64 total = 0
+    for j in 0..4 {
+        total += add1(j)
+    }
+    if total != 10 { return 12 }
+
+    return cast<i32>(a + b + i + c + total + 7)   // 5 + 5 + 1 + 14 + 10 + 7
+}

@@ -1,0 +1,59 @@
+module main
+
+// Generated: closures capturing copies of locals (expression and block
+// bodies), and non-capturing lambdas passed as func<> values.
+
+type Op = func<(i64, i64) -> i64>
+
+fun apply(Op f, i64 a, i64 b) -> i64 {
+    return f(a, b)
+}
+
+fun main() -> i32 {
+    i64 x0 = (0 - 344428)
+    i64 x1 = (0 - 217147)
+    i64 x2 = (0 - 345944)
+    auto c0 = |i64 y| => {
+        i64 t = y * 3
+        if t > 0 {
+            t = t + 1
+        }
+        return t + x1 * 6 + x2 * 9
+    }
+    x1 = 867
+    u64 r0 = 0xffffffffffbc9cc3
+    if cast<u64>(c0(20)) != r0 { return 1 }
+    auto c1 = |i64 y| => y * 3 + x0 * 9 + x1 * 6 + x2 * 1
+    x2 = (0 - 175)
+    u64 r1 = 0xffffffffffcb7f05
+    if cast<u64>(c1((0 - 99))) != r1 { return 2 }
+    auto c2 = |i64 y| => {
+        i64 t = y * 3
+        if t > 0 {
+            t = t + 1
+        }
+        return t + x1 * 1
+    }
+    u64 r2 = 0x000000000000028b
+    if cast<u64>(c2((0 - 72))) != r2 { return 3 }
+    Op f3 = |i64 a, i64 b| => (a - b) * 17
+    if apply(f3, (0 - 28), 34) != (0 - 1054) { return 4 }
+    Op f4 = |i64 a, i64 b| => (a * b) * 23
+    if apply(f4, (0 - 78), 80) != (0 - 143520) { return 5 }
+    x2 = (0 - 559)
+    auto c6 = |i64 y| => {
+        i64 t = y * 3
+        if t > 0 {
+            t = t + 1
+        }
+        return t + x0 * 6 + x1 * 4 + x2 * 3
+    }
+    x0 = 961
+    x2 = (0 - 566)
+    u64 r6 = 0xffffffffffe07ed8
+    if cast<u64>(c6(32)) != r6 { return 6 }
+    x2 = (0 - 234)
+    x2 = (0 - 24)
+    x0 = (0 - 791)
+    return 42
+}

@@ -188,3 +188,407 @@ export fun bool(text s) -> bool {
     BoolResult r = bool_at(s, 0)
     return r.value
 }
+
+// --- floating point --------------------------------------------------------
+//
+// Decimal text to the nearest f64, correctly rounded (round half to even): the
+// result a correct strtod gives. Grammar: `[+-] digits [. digits]
+// [(e|E) [+-] digits]`, where the digits may also start after the point
+// (`.5`). No inf/nan, hex floats or `_` separators.
+//
+// Inputs of at most 15 significant digits with a small exponent take an exact
+// fast path (one IEEE multiply or divide of exact values). Everything else
+// goes through a decimal big number scaled by powers of two, as Go's strconv
+// "decimal" fallback does: slower, but exact for every input.
+
+export struct F64Result {
+    bool ok
+    f64 value
+    i64 end
+}
+
+// Up to 800 significant digits are kept; any further nonzero digit only sets
+// `trunc`, which is all that is needed to break a rounding tie correctly.
+struct Decimal {
+    u8[800] d          // digit values 0..9, most significant first
+    i64 nd             // digits in use
+    i64 dp             // decimal point: value = 0.d[0..nd) * 10^dp
+    bool neg
+    bool trunc
+}
+
+fun f64_result(bool ok, f64 value, i64 end) -> F64Result {
+    F64Result r
+    r.ok = ok
+    r.value = value
+    r.end = end
+    return r
+}
+
+fun dec_trim(Decimal* a) -> void {
+    while a.nd > 0 && a.d[a.nd - 1] == 0 {
+        a.nd--
+    }
+    if a.nd == 0 {
+        a.dp = 0
+    }
+}
+
+// a *= 2^k for 0 < k <= 60 (9 * 2^60 plus a carry still fits in a u64).
+fun dec_left_shift(Decimal* a, u64 k) -> void {
+    // Multiply from the least significant digit into a scratch buffer with
+    // room for the (at most 19) new leading digits.
+    u8[820] tmp
+    i64 w = a.nd + 20
+    u64 n = 0
+    i64 r = a.nd - 1
+    while r >= 0 {
+        n += cast<u64>(a.d[r]) << k
+        u64 quo = n / 10
+        w--
+        tmp[w] = cast<u8>(n - quo * 10)
+        n = quo
+        r--
+    }
+    while n > 0 {
+        u64 quo = n / 10
+        w--
+        tmp[w] = cast<u8>(n - quo * 10)
+        n = quo
+    }
+    i64 produced = a.nd + 20 - w
+    a.dp += produced - a.nd
+    i64 keep = produced
+    if keep > 800 {
+        keep = 800
+    }
+    for i in 0..produced {
+        if i < keep {
+            a.d[i] = tmp[w + i]
+        } else if tmp[w + i] != 0 {
+            a.trunc = true
+        }
+    }
+    a.nd = keep
+    dec_trim(a)
+}
+
+// a /= 2^k for 0 < k <= 60, truncating; lost digits set `trunc`.
+fun dec_right_shift(Decimal* a, u64 k) -> void {
+    i64 r = 0
+    i64 w = 0
+    u64 n = 0
+    // Read leading digits until there is something to shift out.
+    loop {
+        if (n >> k) != 0 {
+            break
+        }
+        if r >= a.nd {
+            if n == 0 {
+                a.nd = 0
+                return
+            }
+            while (n >> k) == 0 {
+                n *= 10
+                r++
+            }
+            break
+        }
+        n = n * 10 + cast<u64>(a.d[r])
+        r++
+    }
+    a.dp -= r - 1
+    u64 mask = (cast<u64>(1) << k) - 1
+    while r < a.nd {
+        u64 dig = n >> k
+        n = n & mask
+        a.d[w] = cast<u8>(dig)
+        w++
+        n = n * 10 + cast<u64>(a.d[r])
+        r++
+    }
+    while n > 0 {
+        u64 dig = n >> k
+        n = n & mask
+        if w < 800 {
+            a.d[w] = cast<u8>(dig)
+            w++
+        } else if dig > 0 {
+            a.trunc = true
+        }
+        n *= 10
+    }
+    a.nd = w
+    dec_trim(a)
+}
+
+fun dec_shift(Decimal* a, i64 k) -> void {
+    if a.nd == 0 {
+        return
+    }
+    i64 left = k
+    while left > 60 {
+        dec_left_shift(a, 60)
+        left -= 60
+    }
+    while left < 0 - 60 {
+        dec_right_shift(a, 60)
+        left += 60
+    }
+    if left > 0 {
+        dec_left_shift(a, cast<u64>(left))
+    } else if left < 0 {
+        dec_right_shift(a, cast<u64>(0 - left))
+    }
+}
+
+// Whether rounding the integer part at digit `nd` goes up (half to even).
+fun dec_round_up(Decimal* a, i64 nd) -> bool {
+    if nd < 0 || nd >= a.nd {
+        return false
+    }
+    if a.d[nd] == 5 && nd + 1 == a.nd {
+        if a.trunc {
+            return true
+        }
+        return nd > 0 && (a.d[nd - 1] % 2) == 1
+    }
+    return a.d[nd] >= 5
+}
+
+fun dec_rounded_integer(Decimal* a) -> u64 {
+    if a.dp > 20 {
+        return cast<u64>(0 - 1)
+    }
+    u64 n = 0
+    i64 i = 0
+    while i < a.dp && i < a.nd {
+        n = n * 10 + cast<u64>(a.d[i])
+        i++
+    }
+    while i < a.dp {
+        n *= 10
+        i++
+    }
+    if dec_round_up(a, a.dp) {
+        n++
+    }
+    return n
+}
+
+// Binary shift that moves the decimal point by about `dp` digits without
+// overshooting (Go's powtab).
+fun dec_pow2_step(i64 dp) -> i64 {
+    if dp >= 9 { return 27 }
+    if dp == 8 { return 26 }
+    if dp == 7 { return 23 }
+    if dp == 6 { return 19 }
+    if dp == 5 { return 16 }
+    if dp == 4 { return 13 }
+    if dp == 3 { return 9 }
+    if dp == 2 { return 6 }
+    if dp == 1 { return 3 }
+    return 1
+}
+
+fun bits_to_f64(u64 bits) -> f64 {
+    f64 out = 0.0
+    unsafe {
+        ~cast<u64*>(&out) = bits
+    }
+    return out
+}
+
+// The decimal as IEEE-754 double bits (52 mantissa bits, 11 exponent bits,
+// bias 1023). Overflow gives infinity, as strtod does.
+fun dec_to_bits(Decimal* a) -> u64 {
+    i64 bias = 0 - 1023
+    i64 exp = 0
+    u64 mant = 0
+    bool overflow = false
+    if a.nd == 0 {
+        exp = bias
+    } else if a.dp > 310 {
+        overflow = true
+    } else if a.dp < 0 - 330 {
+        exp = bias
+    } else {
+        // Scale into [1/2, 1), counting the power of two taken out.
+        while a.dp > 0 {
+            i64 n = dec_pow2_step(a.dp)
+            dec_shift(a, 0 - n)
+            exp += n
+        }
+        while a.dp < 0 || (a.dp == 0 && a.d[0] < 5) {
+            i64 n = dec_pow2_step(0 - a.dp)
+            dec_shift(a, n)
+            exp -= n
+        }
+        exp--
+        // Below the smallest normal exponent: shift into a denormal.
+        if exp < bias + 1 {
+            i64 n = bias + 1 - exp
+            dec_shift(a, 0 - n)
+            exp += n
+        }
+        if exp - bias >= 2047 {
+            overflow = true
+        } else {
+            dec_shift(a, 53)
+            mant = dec_rounded_integer(a)
+            if mant == (cast<u64>(1) << 53) {
+                // Rounding carried into a new leading bit.
+                mant = mant >> 1
+                exp++
+                if exp - bias >= 2047 {
+                    overflow = true
+                }
+            }
+            if !overflow && (mant & (cast<u64>(1) << 52)) == 0 {
+                exp = bias
+            }
+        }
+    }
+    if overflow {
+        mant = 0
+        exp = 2047 + bias
+    }
+    u64 bits = mant & ((cast<u64>(1) << 52) - 1)
+    bits = bits | (cast<u64>((exp - bias) & 2047) << 52)
+    if a.neg {
+        bits = bits | (cast<u64>(1) << 63)
+    }
+    return bits
+}
+
+// 10^k for 0 <= k <= 22; each step and result is exact in an f64.
+fun exact_pow10(i64 k) -> f64 {
+    f64 p = 1.0
+    f64 ten = 10.0
+    for i in 0..k {
+        p = p * ten
+    }
+    return p
+}
+
+// Parses a float at `start` (after optional whitespace). `end` is the index
+// just past it; `ok` is false when no digits were found.
+export fun f64_at(text s, i64 start) -> F64Result {
+    Decimal a
+    a.nd = 0
+    a.dp = 0
+    a.neg = false
+    a.trunc = false
+    unsafe {
+        u8* p = cast<u8*>(s)
+        i64 i = skip_spaces(s, start)
+        if p[i] == '+' {
+            i++
+        } else if p[i] == '-' {
+            a.neg = true
+            i++
+        }
+        bool sawDot = false
+        bool sawDigits = false
+        loop {
+            u8 c = p[i]
+            if c == '.' {
+                if sawDot {
+                    break
+                }
+                sawDot = true
+                a.dp = a.nd
+                i++
+                skip
+            }
+            if c < '0' || c > '9' {
+                break
+            }
+            sawDigits = true
+            i++
+            if c == '0' && a.nd == 0 {
+                a.dp--                       // a leading zero only moves the point
+                skip
+            }
+            if a.nd < 800 {
+                a.d[a.nd] = c - '0'
+                a.nd++
+            } else if c != '0' {
+                a.trunc = true
+            }
+        }
+        if !sawDigits {
+            return f64_result(false, 0.0, start)
+        }
+        if !sawDot {
+            a.dp = a.nd
+        }
+        if p[i] == 'e' || p[i] == 'E' {
+            i64 j = i + 1
+            i64 esign = 1
+            if p[j] == '+' {
+                j++
+            } else if p[j] == '-' {
+                esign = 0 - 1
+                j++
+            }
+            // An `e` not followed by digits is not part of the number.
+            if p[j] >= '0' && p[j] <= '9' {
+                i64 e = 0
+                while p[j] >= '0' && p[j] <= '9' {
+                    if e < 10000 {
+                        e = e * 10 + cast<i64>(p[j] - '0')
+                    }
+                    j++
+                }
+                a.dp += e * esign
+                i = j
+            }
+        }
+
+        // Stored trailing zeros do not change the value.
+        i64 sig = a.nd
+        while sig > 0 && a.d[sig - 1] == 0 {
+            sig--
+        }
+        if sig == 0 {
+            if a.neg {
+                return f64_result(true, bits_to_f64(cast<u64>(1) << 63), i)
+            }
+            return f64_result(true, 0.0, i)
+        }
+
+        // Fast path: the significand is exact (< 2^53) and so is the power of
+        // ten, so a single correctly rounded IEEE operation is the answer.
+        if !a.trunc && sig <= 15 {
+            u64 m = 0
+            for k in 0..sig {
+                m = m * 10 + cast<u64>(a.d[k])
+            }
+            i64 e10 = a.dp - sig
+            f64 f = cast<f64>(m)
+            bool exact = false
+            if e10 >= 0 && e10 <= 22 {
+                f = f * exact_pow10(e10)
+                exact = true
+            } else if e10 < 0 && e10 >= 0 - 22 {
+                f = f / exact_pow10(0 - e10)
+                exact = true
+            }
+            if exact {
+                if a.neg {
+                    f = 0.0 - f
+                }
+                return f64_result(true, f, i)
+            }
+        }
+
+        return f64_result(true, bits_to_f64(dec_to_bits(&a)), i)
+    }
+    return f64_result(false, 0.0, start)
+}
+
+export fun f64(text s) -> f64 {
+    F64Result r = f64_at(s, 0)
+    return r.value
+}

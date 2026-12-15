@@ -1,0 +1,42 @@
+module main
+
+// Regressions from the 2026-12 audit. main returns 42, or 100 + a bit per
+// failing check.
+//  1 a global struct was given 8 bytes, so g1's later fields were g3's;
+//  2,4,8 a cast between signed and unsigned of one width did nothing, so
+//    cast<i32>(u32 0xFFFFFFFF) was 4294967295 in comparisons and division;
+//  16,32 (System V) a struct of 3 or 6 bytes returned in a register was
+//    stored as 4 or 8 bytes into its temporary, over the variable beside it.
+
+struct RGB { u8 r, u8 g, u8 b }
+struct W3 { u16 a, u16 b, u16 c }
+struct Big { i64 a, i64 b, i64 c }
+
+fun mk() -> RGB { return RGB { r: 1, g: 2, b: 3 } }
+fun mkw() -> W3 { return W3 { a: 4, b: 5, c: 6 } }
+
+Big g1 = Big { a: 0, b: 0, c: 0 }
+Big g3 = Big { a: 0, b: 0, c: 0 }
+
+fun neg(u32 v) -> bool { return cast<i32>(v) < 0 }
+fun wide(u32 v) -> i64 { i32 n = cast<i32>(v); i64 w = n; return w }
+fun conv(u32 v) -> i32 { return cast<i32>(v) }
+fun ret3() -> i32 { u8 x = 7; return cast<i32>(mk().g) + cast<i32>(x) * 10 }
+fun ret6() -> i32 { u16 x = 7; return cast<i32>(mkw().b) + cast<i32>(x) * 10 }
+
+fun main() -> i32 {
+    i32 bad = 0
+    g3.a = 5
+    g3.b = 4
+    g3.c = 77
+    g1.c = 99
+    g1.a = 6
+    if (g3.a != 5 || g3.b != 4 || g3.c != 77 || g1.c != 99 || g1.a != 6) { bad = bad + 1 }
+    if (!neg(4294967295)) { bad = bad + 2 }
+    if (wide(4294967295) != -1) { bad = bad + 4 }
+    if (conv(4294967295) / 2 != 0) { bad = bad + 8 }
+    if (ret3() != 72) { bad = bad + 16 }
+    if (ret6() != 75) { bad = bad + 32 }
+    if (bad != 0) { return 100 + bad }
+    return 42
+}

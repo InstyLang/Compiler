@@ -1,0 +1,873 @@
+// Insty stage1: lexer.
+//
+// Source bytes to tokens, matching the C++ compiler's lexer (src/lexer/
+// lexer.cpp) token for token: same kinds, decoded values, line/column (bytes,
+// 1-based) and [start..end) byte offsets, so `--emit-tokens` output can be
+// diffed between the two (selfhost/tests/lex_diff.py).
+//
+// Tokens are plain values. A token's text (an identifier, a decoded string
+// literal, an operator's spelling) is a byte range in the stream's shared
+// pool, which also holds bytes a `text` could not (a decoded "\0").
+
+module lexer
+
+import std::string
+import std::vec
+import ast
+
+// Token kinds, in the C++ TokenType order. The `T` prefix keeps the bare
+// variant names apart from everything else in the compiler; tk_name drops it.
+export enum TK : u8 {
+    TIdentifier, TIntegerLiteral, TFloatLiteral, TStringLiteral,
+    TByteStringLiteral, TRawStringLiteral, TCharLiteral,
+
+    TKwModule, TKwImport, TKwAs, TKwFun, TKwExtern, TKwExport, TKwStruct,
+    TKwClass, TKwEnum, TKwConstructor, TKwDestructor, TKwOperator, TKwType,
+    TKwConst, TKwLet, TKwIf, TKwElse, TKwWhile, TKwFor, TKwLoop, TKwWhen,
+    TKwSwitch, TKwReturn, TKwBreak, TKwSkip, TKwNew, TKwDelete, TKwCast,
+    TKwUnsafe, TKwVolatile, TKwSection, TKwThis, TKwTrue, TKwFalse,
+
+    TLParen, TRParen, TLBrace, TRBrace, TLBracket, TRBracket, TComma, TDot,
+    TDotDot, TColon, TColonColon, TSemicolon, TArrow, TFatArrow, TAssign,
+    TCompoundAssign, TPlusPlus, TMinusMinus, TPlus, TMinus, TStar, TSlash,
+    TPercent, TAmp, TPipe, TCaret, TTilde, TBang, TLt, TGt, TLe, TGe, TEqEq,
+    TNotEq, TAmpAmp, TPipePipe, TShl, TShr, TAt, THash, TDollar,
+    // The verbatim body of an `asm( ... )` block.
+    TAsmBody,
+
+    TNewline, TEndOfFile, TInvalid
+}
+
+export struct Token {
+    TK kind
+    i64 start          // byte offsets [start, end) in the source
+    i64 end
+    i64 line           // 1-based; the column counts bytes
+    i64 column
+    i64 vstart         // the token's text: arena[vstart, vstart + vlen)
+    i64 vlen
+}
+
+// A lexical error (E0001..E0004), reported like the C++ lexer's.
+// `level`: DIAG_ERROR or DIAG_WARNING (ErrorReporting::ErrorLevel).
+export const u8 DIAG_ERROR = 0
+export const u8 DIAG_WARNING = 1
+
+export struct Diag {
+    u8 level
+    text code
+    text message
+    text hint
+    i64 line
+    i64 column
+    i64 length
+    i64 offset
+}
+
+// The result of lexing one source: tokens and diagnostics. Token text goes to
+// `arena`, which the parser keeps using for the tree's strings.
+export class Lexed {
+    Vector<Token> tokens
+    Vector<Diag> diags
+    Arena* arena
+
+    constructor(Arena* arena) {
+        this.tokens = Vector<Token>()
+        this.diags = Vector<Diag>()
+        this.arena = arena
+    }
+
+    fun value_byte(Token* t, i64 i) -> u8 {
+        return this.arena.at(t.vstart + i)
+    }
+}
+
+// A token's text as a Str.
+export fun tok_str(Token* t) -> Str {
+    return Str{ off: t.vstart, len: t.vlen }
+}
+
+// --- character classes -------------------------------------------------------
+
+fun is_ident_start(u8 c) -> bool {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'
+}
+
+fun is_ident_continue(u8 c) -> bool {
+    return is_ident_start(c) || (c >= '0' && c <= '9')
+}
+
+fun is_digit(u8 c) -> bool {
+    return c >= '0' && c <= '9'
+}
+
+fun is_hex(u8 c) -> bool {
+    return is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+fun hex_value(u8 c) -> u8 {
+    if c >= '0' && c <= '9' { return c - '0' }
+    if c >= 'a' && c <= 'f' { return c - 'a' + 10 }
+    if c >= 'A' && c <= 'F' { return c - 'A' + 10 }
+    return 0
+}
+
+// --- keywords ----------------------------------------------------------------
+
+fun same(u8[] w, text kw) -> bool {
+    for i in 0..w.len {
+        u8 k
+        unsafe { k = kw[i] }
+        if k == 0 || k != w[i] { return false }
+    }
+    u8 tail
+    unsafe { tail = kw[w.len] }
+    return tail == 0
+}
+
+// The keyword `w` spells, or TIdentifier.
+export fun keyword_kind(u8[] w) -> TK {
+    if w.len < 2 || w.len > 11 { return TIdentifier }
+    u8 c = w[0]
+    if c == 'a' {
+        if same(w, "as") { return TKwAs }
+    } else if c == 'b' {
+        if same(w, "break") { return TKwBreak }
+    } else if c == 'c' {
+        if same(w, "class") { return TKwClass }
+        if same(w, "constructor") { return TKwConstructor }
+        if same(w, "const") { return TKwConst }
+        if same(w, "cast") { return TKwCast }
+    } else if c == 'd' {
+        if same(w, "destructor") { return TKwDestructor }
+        if same(w, "delete") { return TKwDelete }
+    } else if c == 'e' {
+        if same(w, "extern") { return TKwExtern }
+        if same(w, "export") { return TKwExport }
+        if same(w, "enum") { return TKwEnum }
+        if same(w, "else") { return TKwElse }
+    } else if c == 'f' {
+        if same(w, "fun") { return TKwFun }
+        if same(w, "for") { return TKwFor }
+        if same(w, "false") { return TKwFalse }
+    } else if c == 'i' {
+        if same(w, "import") { return TKwImport }
+        if same(w, "if") { return TKwIf }
+    } else if c == 'l' {
+        if same(w, "let") { return TKwLet }
+        if same(w, "loop") { return TKwLoop }
+    } else if c == 'm' {
+        if same(w, "module") { return TKwModule }
+    } else if c == 'n' {
+        if same(w, "new") { return TKwNew }
+    } else if c == 'o' {
+        if same(w, "operator") { return TKwOperator }
+    } else if c == 'r' {
+        if same(w, "return") { return TKwReturn }
+    } else if c == 's' {
+        if same(w, "struct") { return TKwStruct }
+        if same(w, "switch") { return TKwSwitch }
+        if same(w, "skip") { return TKwSkip }
+        if same(w, "section") { return TKwSection }
+    } else if c == 't' {
+        if same(w, "type") { return TKwType }
+        if same(w, "this") { return TKwThis }
+        if same(w, "true") { return TKwTrue }
+    } else if c == 'u' {
+        if same(w, "unsafe") { return TKwUnsafe }
+    } else if c == 'v' {
+        if same(w, "volatile") { return TKwVolatile }
+    } else if c == 'w' {
+        if same(w, "while") { return TKwWhile }
+        if same(w, "when") { return TKwWhen }
+    }
+    return TIdentifier
+}
+
+// --- the lexer -----------------------------------------------------------------
+
+class Lexer {
+    u8[] src
+    i64 pos
+    i64 line
+    i64 column
+    // Offset of the '(' that opens a raw asm body, or -1.
+    i64 asm_paren
+    // A token other than Newline has been produced (no leading Newline tokens).
+    bool saw_real
+    Lexed* out
+
+    constructor(u8[] source, Lexed* out) {
+        this.src = source
+        this.pos = 0
+        this.line = 1
+        this.column = 1
+        this.asm_paren = 0 - 1
+        this.saw_real = false
+        this.out = out
+    }
+
+    fun at_end() -> bool {
+        return this.pos >= this.src.len
+    }
+
+    fun peek(i64 ahead) -> u8 {
+        i64 i = this.pos + ahead
+        if i >= this.src.len { return 0 }
+        return this.src[i]
+    }
+
+    fun advance() -> u8 {
+        u8 c = this.src[this.pos]
+        this.pos++
+        this.column++
+        return c
+    }
+
+    fun newline() -> void {
+        this.line++
+        this.column = 1
+    }
+
+    // The next arena offset: where the text of a token started now begins.
+    fun mark() -> i64 {
+        return this.out.arena.len()
+    }
+
+    fun put(u8 b) -> void {
+        this.out.arena.push(b)
+    }
+
+    fun take() -> void {
+        this.out.arena.push(this.advance())
+    }
+
+    fun emit(TK kind, i64 vstart, i64 start, i64 line, i64 column) -> void {
+        Token t = Token{ kind: kind, start: start, end: this.pos, line: line,
+                         column: column, vstart: vstart,
+                         vlen: this.out.arena.len() - vstart }
+        this.out.tokens.push(t)
+        if kind != TNewline {
+            this.saw_real = true
+        }
+    }
+
+    fun report(text code, text message, text hint, i64 line, i64 column, i64 start) -> void {
+        Diag d = Diag{ level: DIAG_ERROR, code: code, message: message, hint: hint, line: line,
+                       column: column, length: this.pos - start, offset: start }
+        this.out.diags.push(d)
+    }
+
+    fun run() -> void {
+        while !this.at_end() {
+            if this.pos == this.asm_paren {
+                this.lex_asm_body()
+                skip
+            }
+            u8 c = this.peek(0)
+            if c == ' ' || c == '\t' || c == '\r' {
+                this.advance()
+                skip
+            }
+            if c == '\n' {
+                i64 start = this.pos
+                i64 line = this.line
+                i64 column = this.column
+                this.advance()
+                this.newline()
+                // At most one Newline in a row, and none before the first token.
+                bool prev_newline = false
+                i64 n = this.out.tokens.len()
+                if n > 0 {
+                    Token* last = this.out.tokens.get_ptr(n - 1)
+                    prev_newline = last.kind == TNewline
+                }
+                if this.saw_real && !prev_newline {
+                    i64 v = this.mark()
+                    this.put('\n')
+                    this.emit(TNewline, v, start, line, column)
+                }
+                skip
+            }
+            if c == '/' && this.peek(1) == '/' {
+                while !this.at_end() && this.peek(0) != '\n' {
+                    this.advance()
+                }
+                skip
+            }
+            if c == 'b' && this.peek(1) == '"' {
+                this.advance()
+                this.lex_string()
+                Token* last = this.out.tokens.get_ptr(this.out.tokens.len() - 1)
+                if last.kind == TStringLiteral {
+                    last.kind = TByteStringLiteral
+                }
+                skip
+            }
+            if c == '`' {
+                this.lex_raw_string()
+                skip
+            }
+            if is_ident_start(c) {
+                this.lex_identifier()
+                skip
+            }
+            if is_digit(c) {
+                this.lex_number()
+                skip
+            }
+            if c == '"' {
+                this.lex_string()
+                skip
+            }
+            if c == '\'' {
+                this.lex_char()
+                skip
+            }
+            this.lex_operator()
+        }
+        i64 v = this.mark()
+        this.emit(TEndOfFile, v, this.pos, this.line, this.column)
+    }
+
+    // `(` body `)` of an asm block: the body is one AsmBody token, verbatim.
+    fun lex_asm_body() -> void {
+        this.asm_paren = 0 - 1
+        i64 v = this.mark()
+        i64 start = this.pos
+        i64 line = this.line
+        i64 column = this.column
+        this.take()
+        this.emit(TLParen, v, start, line, column)
+
+        v = this.mark()
+        start = this.pos
+        line = this.line
+        column = this.column
+        i64 depth = 1
+        while !this.at_end() {
+            u8 ch = this.peek(0)
+            if ch == ';' {
+                // A comment runs to the end of the line, parens and quotes included.
+                while !this.at_end() && this.peek(0) != '\n' {
+                    this.take()
+                }
+                skip
+            }
+            if ch == '"' || ch == '\'' {
+                // A quoted run is opaque: a ')' inside does not close the block.
+                this.take()
+                while !this.at_end() && this.peek(0) != ch {
+                    if this.peek(0) == '\\' {
+                        this.take()
+                        if !this.at_end() { this.take() }
+                        skip
+                    }
+                    bool was_newline = this.peek(0) == '\n'
+                    this.take()
+                    if was_newline { this.newline() }
+                }
+                if !this.at_end() { this.take() }
+                skip
+            }
+            if ch == '(' {
+                depth++
+                this.take()
+                skip
+            }
+            if ch == ')' {
+                depth--
+                if depth == 0 { break }
+                this.take()
+                skip
+            }
+            if ch == '\n' {
+                this.take()
+                this.newline()
+                skip
+            }
+            this.take()
+        }
+        this.emit(TAsmBody, v, start, line, column)
+        if !this.at_end() {
+            v = this.mark()
+            start = this.pos
+            line = this.line
+            column = this.column
+            this.take()
+            this.emit(TRParen, v, start, line, column)
+        }
+    }
+
+    fun lex_identifier() -> void {
+        i64 v = this.mark()
+        i64 start = this.pos
+        i64 line = this.line
+        i64 column = this.column
+        while !this.at_end() && is_ident_continue(this.peek(0)) {
+            this.take()
+        }
+        u8[] word = this.src[start..this.pos]
+        TK kind = keyword_kind(word)
+        this.emit(kind, v, start, line, column)
+        if kind == TIdentifier && word.len == 3 && word[0] == 'a' && word[1] == 's' &&
+                word[2] == 'm' {
+            this.note_asm_block()
+        }
+    }
+
+    // After `asm`: decide whether a raw block follows and, if so, record the
+    // offset of the '(' that opens its body. A `[keep(rax)]` list before it has
+    // parens of its own, which are ordinary tokens.
+    fun note_asm_block() -> void {
+        i64 p = this.pos
+        i64 n = this.src.len
+        while p < n && (this.src[p] == ' ' || this.src[p] == '\t' || this.src[p] == '\r') {
+            p++
+        }
+        if p < n && this.src[p] == '[' {
+            i64 brackets = 0
+            while p < n {
+                u8 ch = this.src[p]
+                if ch == '[' {
+                    brackets++
+                } else if ch == ']' {
+                    brackets--
+                    if brackets == 0 {
+                        p++
+                        break
+                    }
+                } else if ch == '\n' {
+                    return                 // a directive list does not span lines
+                }
+                p++
+            }
+            if brackets > 0 { return }
+            while p < n && (this.src[p] == ' ' || this.src[p] == '\t' || this.src[p] == '\r') {
+                p++
+            }
+            if p >= n || this.src[p] != '(' { return }
+            this.asm_paren = p
+            return
+        }
+        if p >= n || this.src[p] != '(' { return }
+        // A bare `asm(` is a block unless it opens the legacy form: a string
+        // template, or nothing.
+        i64 q = p + 1
+        while q < n && (this.src[q] == ' ' || this.src[q] == '\t' || this.src[q] == '\r' ||
+                        this.src[q] == '\n') {
+            q++
+        }
+        if q < n && (this.src[q] == '"' || this.src[q] == ')') { return }
+        this.asm_paren = p
+    }
+
+    fun lex_number() -> void {
+        i64 v = this.mark()
+        i64 start = this.pos
+        i64 line = this.line
+        i64 column = this.column
+
+        if this.peek(0) == '0' && (this.peek(1) == 'x' || this.peek(1) == 'X') {
+            this.take()
+            this.take()
+            i64 digits = 0
+            while !this.at_end() && (is_hex(this.peek(0)) || this.peek(0) == '_') {
+                if is_hex(this.peek(0)) { digits++ }
+                this.take()
+            }
+            if digits == 0 {
+                this.report("E0004", "malformed hex literal",
+                            "write at least one hex digit after 0x", line, column, start)
+            }
+            this.emit(TIntegerLiteral, v, start, line, column)
+            return
+        }
+
+        while !this.at_end() && (is_digit(this.peek(0)) || this.peek(0) == '_') {
+            this.take()
+        }
+        bool is_float = false
+        if this.peek(0) == '.' && is_digit(this.peek(1)) {
+            is_float = true
+            this.take()
+            while !this.at_end() && (is_digit(this.peek(0)) || this.peek(0) == '_') {
+                this.take()
+            }
+        }
+        if this.peek(0) == 'e' || this.peek(0) == 'E' {
+            u8 next = this.peek(1)
+            u8 after_sign = next
+            if next == '+' || next == '-' { after_sign = this.peek(2) }
+            if is_digit(after_sign) {
+                is_float = true
+                this.take()
+                if this.peek(0) == '+' || this.peek(0) == '-' { this.take() }
+                while !this.at_end() && (is_digit(this.peek(0)) || this.peek(0) == '_') {
+                    this.take()
+                }
+            }
+        }
+        if is_float {
+            this.emit(TFloatLiteral, v, start, line, column)
+            return
+        }
+        this.emit(TIntegerLiteral, v, start, line, column)
+    }
+
+    // A backslash escape inside a string (quote '"') or char literal (quote
+    // '\''), after the backslash has been consumed: appends the decoded byte(s).
+    fun escape(u8 quote) -> void {
+        u8 esc = this.peek(0)
+        if esc == 'n' {
+            this.put('\n')
+            this.advance()
+        } else if esc == 't' {
+            this.put('\t')
+            this.advance()
+        } else if esc == 'r' {
+            this.put('\r')
+            this.advance()
+        } else if esc == '\\' {
+            this.put('\\')
+            this.advance()
+        } else if esc == '"' {
+            this.put('"')
+            this.advance()
+        } else if esc == '\'' && quote == '\'' {
+            this.put('\'')
+            this.advance()
+        } else if esc == '0' {
+            this.put(0)
+            this.advance()
+        } else if esc == 'x' {
+            this.advance()
+            if is_hex(this.peek(0)) && is_hex(this.peek(1)) {
+                u8 hi = hex_value(this.advance())
+                u8 lo = hex_value(this.advance())
+                this.put((hi << 4) | lo)
+            } else {
+                this.put('\\')
+                this.put('x')
+            }
+        } else {
+            this.put('\\')
+            this.put(esc)
+            this.advance()
+        }
+    }
+
+    fun lex_string() -> void {
+        i64 v = this.mark()
+        i64 start = this.pos
+        i64 line = this.line
+        i64 column = this.column
+        this.advance()
+        bool terminated = false
+        while !this.at_end() {
+            u8 c = this.peek(0)
+            if c == '"' {
+                this.advance()
+                terminated = true
+                break
+            }
+            if c == '\n' { break }
+            // `${ expr }`: source code, copied verbatim to the matching `}`,
+            // stepping over nested "..." and '...' literals.
+            if c == '$' && this.peek(1) == '{' {
+                this.take()
+                this.take()
+                i64 depth = 1
+                while !this.at_end() && depth > 0 && this.peek(0) != '\n' {
+                    u8 d = this.peek(0)
+                    if d == '"' || d == '\'' {
+                        this.take()
+                        while !this.at_end() && this.peek(0) != d && this.peek(0) != '\n' {
+                            if this.peek(0) == '\\' {
+                                this.take()
+                                if this.at_end() || this.peek(0) == '\n' { break }
+                            }
+                            this.take()
+                        }
+                        if !this.at_end() && this.peek(0) == d { this.take() }
+                        skip
+                    }
+                    if d == '{' {
+                        depth++
+                    } else if d == '}' {
+                        depth--
+                    }
+                    this.take()
+                }
+                skip
+            }
+            if c == '\\' {
+                this.advance()
+                if this.at_end() { break }
+                this.escape('"')
+                skip
+            }
+            this.take()
+        }
+        if !terminated {
+            this.report("E0002", "unterminated string literal", "add a closing '\"'",
+                        line, column, start)
+        }
+        this.emit(TStringLiteral, v, start, line, column)
+    }
+
+    fun lex_raw_string() -> void {
+        i64 v = this.mark()
+        i64 start = this.pos
+        i64 line = this.line
+        i64 column = this.column
+        this.advance()
+        bool terminated = false
+        while !this.at_end() {
+            u8 c = this.peek(0)
+            if c == '`' {
+                this.advance()
+                terminated = true
+                break
+            }
+            if c == '\n' {
+                this.take()
+                this.newline()
+                skip
+            }
+            this.take()
+        }
+        if !terminated {
+            this.report("E0002", "unterminated raw string literal", "add a closing '`'",
+                        line, column, start)
+        }
+        this.emit(TRawStringLiteral, v, start, line, column)
+    }
+
+    fun lex_char() -> void {
+        i64 v = this.mark()
+        i64 start = this.pos
+        i64 line = this.line
+        i64 column = this.column
+        this.advance()
+        if !this.at_end() && this.peek(0) != '\'' && this.peek(0) != '\n' {
+            if this.peek(0) == '\\' {
+                this.advance()
+                if !this.at_end() {
+                    this.escape('\'')
+                }
+            } else {
+                this.take()
+            }
+        }
+        bool terminated = false
+        if !this.at_end() && this.peek(0) == '\'' {
+            this.advance()
+            terminated = true
+        }
+        if !terminated {
+            this.report("E0003", "unterminated character literal", "add a closing '\\''",
+                        line, column, start)
+        }
+        this.emit(TCharLiteral, v, start, line, column)
+    }
+
+    fun lex_operator() -> void {
+        i64 v = this.mark()
+        i64 start = this.pos
+        i64 line = this.line
+        i64 column = this.column
+        u8 c = this.peek(0)
+        u8 n = this.peek(1)
+
+        // `<<=` / `>>=`: the only three-character operators.
+        if (c == '<' || c == '>') && n == c && this.peek(2) == '=' {
+            this.take()
+            this.take()
+            this.take()
+            this.emit(TCompoundAssign, v, start, line, column)
+            return
+        }
+
+        TK two = TInvalid
+        if c == '-' && n == '>' {
+            two = TArrow
+        } else if c == '+' && n == '+' {
+            two = TPlusPlus
+        } else if c == '-' && n == '-' {
+            two = TMinusMinus
+        } else if n == '=' && (c == '+' || c == '-' || c == '*' || c == '/' || c == '%' ||
+                               c == '&' || c == '^' || (c == '|' && this.peek(2) != '>')) {
+            // `|=` before `>` stays `|` `=>`: a lambda's `|x|=> x`.
+            two = TCompoundAssign
+        } else if c == '=' && n == '>' {
+            two = TFatArrow
+        } else if c == '=' && n == '=' {
+            two = TEqEq
+        } else if c == '!' && n == '=' {
+            two = TNotEq
+        } else if c == '<' && n == '=' {
+            two = TLe
+        } else if c == '>' && n == '=' {
+            two = TGe
+        } else if c == '&' && n == '&' {
+            two = TAmpAmp
+        } else if c == '|' && n == '|' {
+            two = TPipePipe
+        } else if c == '<' && n == '<' {
+            two = TShl
+        } else if c == '>' && n == '>' {
+            two = TShr
+        } else if c == ':' && n == ':' {
+            two = TColonColon
+        } else if c == '.' && n == '.' {
+            two = TDotDot
+        }
+        if two != TInvalid {
+            this.take()
+            this.take()
+            this.emit(two, v, start, line, column)
+            return
+        }
+
+        TK one = single_kind(c)
+        this.take()
+        if one == TInvalid {
+            String* msg = new String()
+            msg.append("unexpected character '")
+            msg.push(c)
+            msg.append("'")
+            this.report("E0001", msg.cstr(), "", line, column, start)
+        }
+        this.emit(one, v, start, line, column)
+    }
+}
+
+fun single_kind(u8 c) -> TK {
+    if c == '(' { return TLParen }
+    if c == ')' { return TRParen }
+    if c == '{' { return TLBrace }
+    if c == '}' { return TRBrace }
+    if c == '[' { return TLBracket }
+    if c == ']' { return TRBracket }
+    if c == ',' { return TComma }
+    if c == '.' { return TDot }
+    if c == ':' { return TColon }
+    if c == ';' { return TSemicolon }
+    if c == '=' { return TAssign }
+    if c == '+' { return TPlus }
+    if c == '-' { return TMinus }
+    if c == '*' { return TStar }
+    if c == '/' { return TSlash }
+    if c == '%' { return TPercent }
+    if c == '&' { return TAmp }
+    if c == '|' { return TPipe }
+    if c == '^' { return TCaret }
+    if c == '~' { return TTilde }
+    if c == '!' { return TBang }
+    if c == '<' { return TLt }
+    if c == '>' { return TGt }
+    if c == '@' { return TAt }
+    if c == '#' { return THash }
+    if c == '$' { return TDollar }
+    return TInvalid
+}
+
+// Lexes `source` into `out`.
+export fun lex(u8[] source, Lexed* out) -> void {
+    Lexer lx = Lexer(source, out)
+    lx.run()
+}
+
+// The C++ TokenType name of `k` (for --emit-tokens).
+export fun tk_name(TK k) -> text {
+    switch k {
+        TIdentifier => return "Identifier"
+        TIntegerLiteral => return "IntegerLiteral"
+        TFloatLiteral => return "FloatLiteral"
+        TStringLiteral => return "StringLiteral"
+        TByteStringLiteral => return "ByteStringLiteral"
+        TRawStringLiteral => return "RawStringLiteral"
+        TCharLiteral => return "CharLiteral"
+        TKwModule => return "KwModule"
+        TKwImport => return "KwImport"
+        TKwAs => return "KwAs"
+        TKwFun => return "KwFun"
+        TKwExtern => return "KwExtern"
+        TKwExport => return "KwExport"
+        TKwStruct => return "KwStruct"
+        TKwClass => return "KwClass"
+        TKwEnum => return "KwEnum"
+        TKwConstructor => return "KwConstructor"
+        TKwDestructor => return "KwDestructor"
+        TKwOperator => return "KwOperator"
+        TKwType => return "KwType"
+        TKwConst => return "KwConst"
+        TKwLet => return "KwLet"
+        TKwIf => return "KwIf"
+        TKwElse => return "KwElse"
+        TKwWhile => return "KwWhile"
+        TKwFor => return "KwFor"
+        TKwLoop => return "KwLoop"
+        TKwWhen => return "KwWhen"
+        TKwSwitch => return "KwSwitch"
+        TKwReturn => return "KwReturn"
+        TKwBreak => return "KwBreak"
+        TKwSkip => return "KwSkip"
+        TKwNew => return "KwNew"
+        TKwDelete => return "KwDelete"
+        TKwCast => return "KwCast"
+        TKwUnsafe => return "KwUnsafe"
+        TKwVolatile => return "KwVolatile"
+        TKwSection => return "KwSection"
+        TKwThis => return "KwThis"
+        TKwTrue => return "KwTrue"
+        TKwFalse => return "KwFalse"
+        TLParen => return "LParen"
+        TRParen => return "RParen"
+        TLBrace => return "LBrace"
+        TRBrace => return "RBrace"
+        TLBracket => return "LBracket"
+        TRBracket => return "RBracket"
+        TComma => return "Comma"
+        TDot => return "Dot"
+        TDotDot => return "DotDot"
+        TColon => return "Colon"
+        TColonColon => return "ColonColon"
+        TSemicolon => return "Semicolon"
+        TArrow => return "Arrow"
+        TFatArrow => return "FatArrow"
+        TAssign => return "Assign"
+        TCompoundAssign => return "CompoundAssign"
+        TPlusPlus => return "PlusPlus"
+        TMinusMinus => return "MinusMinus"
+        TPlus => return "Plus"
+        TMinus => return "Minus"
+        TStar => return "Star"
+        TSlash => return "Slash"
+        TPercent => return "Percent"
+        TAmp => return "Amp"
+        TPipe => return "Pipe"
+        TCaret => return "Caret"
+        TTilde => return "Tilde"
+        TBang => return "Bang"
+        TLt => return "Lt"
+        TGt => return "Gt"
+        TLe => return "Le"
+        TGe => return "Ge"
+        TEqEq => return "EqEq"
+        TNotEq => return "NotEq"
+        TAmpAmp => return "AmpAmp"
+        TPipePipe => return "PipePipe"
+        TShl => return "Shl"
+        TShr => return "Shr"
+        TAt => return "At"
+        THash => return "Hash"
+        TDollar => return "Dollar"
+        TAsmBody => return "AsmBody"
+        TNewline => return "Newline"
+        TEndOfFile => return "EndOfFile"
+        TInvalid => return "Invalid"
+    }
+    return "Unknown"
+}

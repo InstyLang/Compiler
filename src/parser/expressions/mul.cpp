@@ -13,6 +13,7 @@ AST::NodePtr Parser::parseMultiplicative() {
            check(TokenType::Percent)) {
         std::string op = current().value;
         advance();
+        skipNewlines();   // an operator at the end of a line continues the expression
         AST::NodePtr right = parseUnary();
 
         auto node = std::make_shared<AST::BinaryOperationExpr>();

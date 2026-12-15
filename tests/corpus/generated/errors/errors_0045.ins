@@ -1,0 +1,14 @@
+module main
+
+// expect-error: E2019
+
+struct P {
+    P a
+    P b
+}
+fun shift(P p) -> P {
+    return p
+}
+fun main() -> i32 {
+    return 0
+}

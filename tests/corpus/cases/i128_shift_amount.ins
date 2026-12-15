@@ -1,0 +1,43 @@
+module main
+
+// A 128-bit shift whose amount is itself 128-bit (`x << n` with `i128 n`, or
+// `cast<i128>(k)`) used the amount's address-sized garbage instead of its
+// value: `1 << n` with n = 7 gave 2^64 on x86-64 and 2^80 on wasm. Only
+// literal amounts (which are i32) worked.
+
+fun hi(i128 v) -> i64 { return cast<i64>(v >> 64) }
+fun lo(i128 v) -> i64 { return cast<i64>(v) }
+
+fun main() -> i32 {
+    i128 one = 1
+    i128 seven = 7
+    i64 k = 7
+    if lo(one << seven) != 128 || hi(one << seven) != 0 { return 1 }
+    if lo(one << cast<i128>(k)) != 128 { return 2 }
+
+    // Across the halves, and >= 64.
+    i128 n70 = 70
+    i128 big = one << n70
+    if lo(big) != 0 || hi(big) != 64 { return 3 }
+    if lo(big >> n70) != 1 { return 4 }
+
+    // Signed right shift keeps the sign.
+    i128 neg = cast<i128>(0) - 256
+    i128 four = 4
+    if lo(neg >> four) != 0 - 16 || hi(neg >> four) != 0 - 1 { return 5 }
+
+    // Unsigned.
+    u128 uone = 1
+    u128 u100 = 100
+    u128 ub = uone << u100
+    if cast<i64>(ub >> 64) != 68719476736 || cast<i64>(ub >> u100) != 1 { return 6 }
+
+    // The range check a literal-fits test does: -(1 << (w - 1)) .. (1 << (w - 1)) - 1.
+    i64 w = 8
+    i128 min = cast<i128>(0) - (one << cast<i128>(w - 1))
+    i128 max = (one << cast<i128>(w - 1)) - 1
+    i128 v300 = 300
+    if v300 >= min && v300 <= max { return 7 }
+    if lo(min) != 0 - 128 || lo(max) != 127 { return 8 }
+    return 42
+}

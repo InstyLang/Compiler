@@ -1,0 +1,35 @@
+// helper-module (imported by modules_main.ins and modules_alias.ins)
+module geo
+
+export struct Pt {
+    i64 x,
+    i64 y
+}
+
+export enum Shape {
+    Dot(i64),
+    Box(i64, i64),
+    None
+}
+
+export const i64 SCALE = 10
+
+export i64 counter = 0
+
+export fun area(Shape s) -> i64 {
+    switch s {
+        Dot(r) => return r
+        Box(w, h) => return w * h
+        None => return 0
+    }
+    return 0
+}
+
+export fun make(i64 x, i64 y) -> Pt {
+    counter = counter + 1
+    return Pt{ x: x * SCALE, y: y }
+}
+
+export fun twice(i64 v) -> i64 {
+    return v * 2
+}

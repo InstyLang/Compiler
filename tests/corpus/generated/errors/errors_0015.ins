@@ -1,0 +1,9 @@
+module main
+
+// expect-error: E2003
+
+fun f() -> i64 { return 1 }
+fun f() -> i64 { return 2 }
+fun main() -> i32 {
+    return 0
+}

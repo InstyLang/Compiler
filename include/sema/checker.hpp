@@ -99,6 +99,20 @@ public:
     Types::TypeRef checkLogical(AST::LogicalOperationExpr* node);
     Types::TypeRef checkShift(AST::ShiftOperationExpr* node);
     Types::TypeRef checkCall(AST::FunctionCallExpr* node);
+    // E2008/E2009: the call's arguments against `params`, skipping the first
+    // `skip` entries (a method's `this`). `what` names the callee in messages,
+    // e.g. "'push'" or "constructor 'Buf'".
+    void checkCallArguments(AST::FunctionCallExpr* node, const std::string& what,
+                            const std::vector<Types::TypeRef>& params, size_t skip);
+    // Fills node->genericArgs for a call to generic `tmpl` written without
+    // them, from the argument types (E2025 when a parameter cannot be inferred).
+    bool inferGenericArgs(AST::FunctionCallExpr* node, AST::FunctionDeclaration* tmpl);
+    // Where a closure<...> is expected, turns a non-capturing lambda or a named
+    // function of the same signature into a closure value (rewriting `slot`).
+    // Returns slot's type afterwards (unchanged when nothing applies).
+    Types::TypeRef coerceToClosure(AST::NodePtr& slot, Types::TypeRef expected,
+                                   Types::TypeRef actual);
+    std::string funcValueHint(Types::TypeRef target, Types::TypeRef value);
     bool checkIntrinsicCall(AST::FunctionCallExpr* node, const std::string& name,
                             Types::TypeRef& out);
     Types::TypeRef checkBuiltin(AST::BuiltinCallExpr* node);
@@ -130,6 +144,9 @@ public:
     Types::TypeRef lookupLocal(const std::string& name);
     // Declares a parameter; a class-typed one is borrowed (see borrowedParams_).
     bool declareParam(const std::string& name, Types::TypeRef type, const AST::ExprAST* at);
+    // E2026: `what` (a parameter or return type) is a fixed array by value.
+    void rejectArrayByValue(Types::TypeRef type, const std::string& what,
+                            const AST::ExprAST* at);
     // The borrowed parameter an assignment target writes into, or null.
     const AST::IdentifierExpr* borrowedWriteRoot(const AST::NodePtr& target) const;
     // A class that owns resources: it has a destructor, or a class field that
@@ -143,6 +160,10 @@ public:
                              Types::TypeRef returnType, const AST::ExprAST* at);
 
     Types::TypeRef record(const AST::ExprAST* node, Types::TypeRef type);
+    // Replaces `slot` (a child sema rewrote) with `replacement`, keeping the old
+    // node alive in SemaResult::retainedNodes: its recorded types stay keyed by
+    // an address nothing else can reuse.
+    void replaceNode(AST::NodePtr& slot, AST::NodePtr replacement);
     bool isIntLiteral(const AST::NodePtr& node) const;
     bool isFloatLiteral(const AST::NodePtr& node) const;
     // Records a float literal expression (see isFloatLiteral) as `target`.
@@ -151,6 +172,8 @@ public:
                         bool& ok) const;
 
     static ErrorReporting::SourceLocation locOf(const AST::ExprAST* node);
+    void emitWarning(const std::string& code, const std::string& message,
+                     const AST::ExprAST* at, const std::string& hint = "");
     void emit(const std::string& code, const std::string& message,
               const AST::ExprAST* at, const std::string& hint = "");
     bool alreadyErrored(const AST::ExprAST* node);
@@ -166,6 +189,12 @@ private:
     std::multimap<std::string, FunctionInfo> functionTable_;
     std::vector<FunctionInfo> importedStore_;
     std::vector<std::string> moduleImports_;
+    std::map<std::string, std::string> importAliases_;  // alias -> module path
+
+    // The module a qualifier names: an import alias resolves to its path's last
+    // segment (the module's own name, which is what functions mangle with);
+    // anything else is returned unchanged.
+    std::string resolveModuleQualifier(const std::string& qualifier) const;
 
     std::map<std::string, AST::FunctionDeclaration*> genericTemplates_;
     std::map<std::string, AST::ClassDeclaration*> genericClassTemplates_;
@@ -181,6 +210,8 @@ private:
 
     std::map<std::string, Types::TypeRef> enumConstants_;
     std::map<std::string, std::string> typeAliases_;
+    std::vector<std::string> aliasStack_;           // aliases being expanded
+    std::set<std::string> reportedAliasCycles_;
 
     struct PendingMethod {
         std::string className;

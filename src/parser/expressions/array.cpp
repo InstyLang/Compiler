@@ -7,7 +7,7 @@ AST::NodePtr ecxBuildIndex(Parser& parser, AST::NodePtr object) {
     parser.advance();
 
     auto finishRange = [&](AST::ExprAST& node) {
-        const Token& last = parser.previous();
+        const Token last = parser.previous();
         if (object) {
             node.range.startOffset = object->range.startOffset;
             node.range.startLine = object->range.startLine;
@@ -62,7 +62,7 @@ AST::NodePtr ecxBuildIndex(Parser& parser, AST::NodePtr object) {
 }
 
 AST::NodePtr ecxParseArrayLiteral(Parser& parser) {
-    const Token& start = parser.current();
+    const Token start = parser.current();
     parser.advance();
 
     auto node = std::make_shared<AST::ArrayLiteral>();
@@ -78,7 +78,7 @@ AST::NodePtr ecxParseArrayLiteral(Parser& parser) {
     parser.expect(TokenType::RBracket, "E1331", "']' to close array literal");
     parser.match(TokenType::RBracket);
 
-    const Token& last = parser.previous();
+    const Token last = parser.previous();
     node->range.startOffset = start.start;
     node->range.startLine = start.line;
     node->range.startColumn = start.column;

@@ -12,6 +12,7 @@ AST::NodePtr Parser::parseShift() {
     while (check(TokenType::Shl) || check(TokenType::Shr)) {
         std::string op = current().value;
         advance();
+        skipNewlines();   // an operator at the end of a line continues the expression
         AST::NodePtr right = parseAdditive();
 
         auto node = std::make_shared<AST::ShiftOperationExpr>();

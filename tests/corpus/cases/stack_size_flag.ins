@@ -1,0 +1,16 @@
+module main
+
+// targets: windows
+// flags: --stack-size 64M
+// 100k-deep recursion overflows the default 1 MiB PE stack (it fails below
+// 10k frames); --stack-size raises SizeOfStackReserve.
+
+fun depth(i64 n) -> i64 {
+    if n == 0 { return 0 }
+    return 1 + depth(n - 1)
+}
+
+fun main() -> i32 {
+    if depth(100000) != 100000 { return 1 }
+    return 42
+}

@@ -1,0 +1,11 @@
+module main
+
+// expect-error: E1501
+
+class C {
+    i64 v
+    fun clone() -> i64 { return 1 }
+}
+fun main() -> i32 {
+    return 0
+}

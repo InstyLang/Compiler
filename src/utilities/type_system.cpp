@@ -209,6 +209,12 @@ TypeRef TypeContext::fromString(const std::string& spelling) {
         }
     }
 
+    // `closure<(A) -> R>`: the same signature as `func<...>`, as a closure value.
+    if (s.size() >= 10 && s.compare(0, 8, "closure<") == 0 && s.back() == '>') {
+        TypeRef fnType = fromString("func" + s.substr(7));
+        return fnType && fnType->kind == Kind::Function ? closureType(fnType) : errorType();
+    }
+
     if (s.size() >= 7 && s.compare(0, 5, "func<") == 0 && s.back() == '>') {
         std::string inner = s.substr(5, s.size() - 6);
         while (!inner.empty() && inner.front() == ' ') inner.erase(inner.begin());
@@ -371,7 +377,12 @@ std::string TypeContext::toString(TypeRef type) const {
         case Kind::Error: return "<error>";
         case Kind::Any: return "any";
         case Kind::Object: return "object";
-        case Kind::Closure: return "closure(" + toString(type->element) + ")";
+        case Kind::Closure: {
+            // Spelled like the type syntax, `closure<(A) -> R>`, so it round-trips.
+            const std::string fn = toString(type->element);
+            return fn.compare(0, 4, "func") == 0 ? "closure" + fn.substr(4)
+                                                 : "closure<" + fn + ">";
+        }
         case Kind::Tuple: {
             std::string s = "(";
             for (size_t i = 0; i < type->params.size(); ++i) {

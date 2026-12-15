@@ -67,6 +67,7 @@ void Checker::run(const std::shared_ptr<AST::ProgramRoot>& program,
     importedStore_ = importedFunctions;
     if (program) {
         moduleImports_ = program->imports;
+        importAliases_ = program->importAliases;
     }
 
     pushScope();

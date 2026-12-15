@@ -13,7 +13,7 @@ AST::NodePtr ecxParseCondition(Parser& parser) {
 }
 
 AST::NodePtr Parser::parseReturn() {
-    const Token& start = current();
+    const Token start = current();
     advance();
 
     auto node = std::make_shared<AST::ReturnStatement>();
@@ -28,7 +28,7 @@ AST::NodePtr Parser::parseReturn() {
 }
 
 AST::NodePtr Parser::parseUnsafeBlock() {
-    const Token& start = current();
+    const Token start = current();
     advance();
 
     auto node = std::make_shared<AST::UnsafeBlock>();

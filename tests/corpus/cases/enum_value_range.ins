@@ -1,0 +1,8 @@
+module main
+
+// expect-error: E2005
+// An unsigned enum cannot hold a negative value.
+
+enum Flags : u8 { None = -1, One }
+
+fun main() -> i32 { return 0 }

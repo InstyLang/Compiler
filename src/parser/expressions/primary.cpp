@@ -84,7 +84,7 @@ bool ecxAllowStructLiteral() { return g_allowStructLiteral; }
 // return type is inferred by sema (the synthesized function is declared with an
 // `auto` return that sema resolves from the body).
 AST::NodePtr Parser::parseLambda() {
-    const Token& start = current();
+    const Token start = current();
     expect(TokenType::Pipe, "E1440", "'|' to begin a lambda's parameters");
     match(TokenType::Pipe);
 
@@ -141,7 +141,7 @@ AST::NodePtr Parser::parseLambda() {
 }
 
 AST::NodePtr Parser::parsePrimary() {
-    const Token& start = current();
+    const Token start = current();
 
     // `asm [keep(rax), ...]( <NASM text> )`: a raw assembly block. Recognized
     // here, ahead of the Identifier case below, because that case would return a
@@ -258,6 +258,10 @@ AST::NodePtr Parser::parsePrimary() {
                 fillRange(*node, start, previous());
                 return node;
             }
+            // A struct literal is unambiguous inside parentheses, also in an
+            // `if`/`while`/`for` header.
+            const bool savedStructLiteral = g_allowStructLiteral;
+            g_allowStructLiteral = true;
             AST::NodePtr first = parseExpression();
             if (check(TokenType::Comma)) {
                 // Multi-element tuple literal: `(a, b, ...)`
@@ -266,11 +270,13 @@ AST::NodePtr Parser::parsePrimary() {
                 while (match(TokenType::Comma) && !check(TokenType::RParen)) {
                     node->elements.push_back(parseExpression());
                 }
+                g_allowStructLiteral = savedStructLiteral;
                 expect(TokenType::RParen, "E1300", "')' to close tuple");
                 match(TokenType::RParen);
                 fillRange(*node, start, previous());
                 return node;
             }
+            g_allowStructLiteral = savedStructLiteral;
             expect(TokenType::RParen, "E1300", "')' to close grouping");
             match(TokenType::RParen);
             return first;

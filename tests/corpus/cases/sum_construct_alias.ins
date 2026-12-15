@@ -1,0 +1,56 @@
+module main
+
+// Building a sum value into a variable an argument reads: `e = E.Wrap(f(e))`
+// used to store the new tag before evaluating `f(e)`, which then saw the new
+// tag on the old payload (stage1's parser hit this as `left = Node.X(f(left))`).
+
+struct Box { i64 v }
+
+struct Pair { i64 a, i64 b }
+
+enum E {
+    Leaf(i64),
+    Wrap(Box*),
+    Two(Pair),
+    Nil
+}
+
+fun tag_of(E e) -> i64 {
+    switch e {
+        Leaf(v) => return 1
+        Wrap(b) => return 2
+        Two(p) => return 4
+        Nil => return 3
+    }
+    return 0
+}
+
+fun box_tag(E inner) -> Box* {
+    Box* b = new Box
+    b.v = tag_of(inner)          // must see the value `e` had before the assignment
+    return b
+}
+
+fun main() -> i32 {
+    E e = E.Leaf(7)
+    e = E.Wrap(box_tag(e))
+    switch e {
+        Wrap(b) => {
+            if b.v != 1 { return cast<i32>(10 + b.v) }
+        }
+        _ => return 2
+    }
+    // A struct payload whose source is the destination's own payload.
+    E t = E.Two(Pair{ a: 1, b: 2 })
+    switch t {
+        Two(p) => t = E.Two(Pair{ a: p.b, b: p.a + 10 })
+        _ => return 3
+    }
+    switch t {
+        Two(p) => {
+            if p.a != 2 || p.b != 11 { return 4 }
+        }
+        _ => return 5
+    }
+    return 42
+}

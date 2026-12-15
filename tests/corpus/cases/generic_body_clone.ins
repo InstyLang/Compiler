@@ -1,0 +1,37 @@
+module main
+
+// Every generic instance is checked and compiled from its own copy of the
+// template's body. The copy used to drop three things: a byte or raw string's
+// kind (`b"ab"` became text), a destructuring statement's bindings, and a
+// local `type` alias's name and target. Each made valid code fail to compile
+// inside a generic function or a generic class's method.
+
+fun pair() -> (i64, i64) {
+    return (40, 2)
+}
+
+fun f<T>(T x) -> i64 {
+    u8[] bytes = b"ab"
+    text raw = `r`
+    (i64 a, i64 b) = pair()
+    type Num = i64
+    Num n = a + b
+    return n + bytes.len + cast<i64>(x)        // 42 + 2 + 0
+}
+
+class Box<T> {
+    T v
+    constructor(T x) { this.v = x }
+    fun get() -> i64 {
+        u8[] bytes = b"abc"
+        (i64 a, i64 b) = pair()
+        return a + b + bytes.len               // 45
+    }
+}
+
+fun main() -> i32 {
+    Box<i64> b = Box<i64>(1)
+    if f<i64>(0) != 44 { return 1 }
+    if b.get() != 45 { return 2 }
+    return 42
+}

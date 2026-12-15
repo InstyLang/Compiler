@@ -1,0 +1,9 @@
+module main
+
+// expect-error: E2012
+
+fun main() -> i32 {
+    text t = "x"
+    if t { return 1 }
+    return 0
+}

@@ -16,6 +16,10 @@ public:
 
     std::shared_ptr<AST::ProgramRoot> produceAST(std::string& sourceCode);
     std::shared_ptr<AST::ProgramRoot> produceASTFromTokens(std::vector<Token> tokens);
+    // Parses `tokens` as exactly one expression (an interpolation fragment
+    // such as `a * b`, which as a statement would read as a declaration of a
+    // pointer `a*`). Returns null when the tokens are not a whole expression.
+    AST::NodePtr parseExpressionFromTokens(std::vector<Token> tokens);
 
     ScopeManager getScopeManager() const { return scopes_; }
 

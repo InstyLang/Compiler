@@ -1,0 +1,13 @@
+module main
+
+// expect-error: E1360
+// `x op= v` evaluates x twice, so a target containing a call is rejected.
+
+i64[4] slots
+
+fun next() -> i64 { return 1 }
+
+fun main() -> i32 {
+    slots[next()] += 1
+    return 0
+}

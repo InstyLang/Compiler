@@ -1,0 +1,800 @@
+module main
+
+// Generated: integer expression trees over every width, at run
+// time (e*) and over constants (k*).
+
+fun e0(u16 a, u16 b, u16 c, u16 d) -> u16 {
+    u16 r = d
+    if (cast<u16>(30) + d) > (((b - a) * (d - b)) % (((a ^ 65535) & 15) + 1)) {
+        r = r ^ c
+    }
+    return cast<u16>(r)
+}
+fun k0() -> u16 {
+    u16 a = 65243
+    u16 b = 57691
+    u16 c = 11459
+    u16 d = 1
+    u16 r = d
+    if (cast<u16>(30) + d) > (((b - a) * (d - b)) % (((a ^ 65535) & 15) + 1)) {
+        r = r ^ c
+    }
+    return cast<u16>(r)
+}
+
+fun e1(i16 a, i16 b, i16 c, i16 d) -> i16 {
+    i16 r = cast<i16>(81)
+    if (((b & (cast<i16>(53) - cast<i16>(17))) * ((cast<i16>(58) + a) - c)) >> ((((cast<i16>(90) + c) | (c * cast<i16>(101))) ^ (cast<i16>(110) << ((a * c) & 15))) & 15)) >= (0 - (((c % ((c & 15) + 1)) & d) - ((cast<i16>(83) ^ (0 - 1)) >> ((b * d) & 15)))) {
+        r = r ^ a
+    }
+    return cast<i16>(r)
+}
+fun k1() -> i16 {
+    i16 a = 11091
+    i16 b = 7
+    i16 c = 55
+    i16 d = 7
+    i16 r = cast<i16>(81)
+    if (((b & (cast<i16>(53) - cast<i16>(17))) * ((cast<i16>(58) + a) - c)) >> ((((cast<i16>(90) + c) | (c * cast<i16>(101))) ^ (cast<i16>(110) << ((a * c) & 15))) & 15)) >= (0 - (((c % ((c & 15) + 1)) & d) - ((cast<i16>(83) ^ (0 - 1)) >> ((b * d) & 15)))) {
+        r = r ^ a
+    }
+    return cast<i16>(r)
+}
+
+fun e2(u32 a, u32 b, u32 c, u32 d) -> u32 {
+    u32 r = ((d - b) - cast<u32>(130))
+    if b != (a | cast<u32>(150)) {
+        r = r ^ ((0 - cast<u32>(3)) % (((c / ((c & 15) + 1)) & 15) + 1))
+    }
+    return cast<u32>(r)
+}
+fun k2() -> u32 {
+    u32 a = 2630535556
+    u32 b = 1367457381
+    u32 c = 4294967253
+    u32 d = 4294967030
+    u32 r = ((d - b) - cast<u32>(130))
+    if b != (a | cast<u32>(150)) {
+        r = r ^ ((0 - cast<u32>(3)) % (((c / ((c & 15) + 1)) & 15) + 1))
+    }
+    return cast<u32>(r)
+}
+
+fun e3(u16 a, u16 b, u16 c, u16 d) -> u16 {
+    u16 r = (((d ^ 65535) ^ ((cast<u16>(158) & b) * (a - b))) * b)
+    if (cast<u16>(6) * d) <= (cast<u16>(190) - ((b * cast<u16>(131)) / ((b & 15) + 1))) {
+        r = r ^ (((a / (((d + b) & 15) + 1)) + c) * (((a / ((a & 15) + 1)) / (((cast<u16>(58) << (b & 15)) & 15) + 1)) + ((cast<u16>(16) * a) ^ 65535)))
+    }
+    return cast<u16>(r)
+}
+fun k3() -> u16 {
+    u16 a = 16546
+    u16 b = 65535
+    u16 c = 102
+    u16 d = 26184
+    u16 r = (((d ^ 65535) ^ ((cast<u16>(158) & b) * (a - b))) * b)
+    if (cast<u16>(6) * d) <= (cast<u16>(190) - ((b * cast<u16>(131)) / ((b & 15) + 1))) {
+        r = r ^ (((a / (((d + b) & 15) + 1)) + c) * (((a / ((a & 15) + 1)) / (((cast<u16>(58) << (b & 15)) & 15) + 1)) + ((cast<u16>(16) * a) ^ 65535)))
+    }
+    return cast<u16>(r)
+}
+
+fun e4(u8 a, u8 b, u8 c, u8 d) -> u8 {
+    u8 r = ((a ^ cast<u8>(36)) << (((d % ((c & 15) + 1)) << ((c - c) & 7)) & 7))
+    if ((b * a) * (d % ((a & 15) + 1))) >= (a + cast<u8>(23)) {
+        r = r ^ (((b | b) >> ((0 - b) & 7)) + ((b >> (cast<u8>(179) & 7)) + (a / ((b & 15) + 1))))
+    }
+    return cast<u8>(r)
+}
+fun k4() -> u8 {
+    u8 a = 1
+    u8 b = 115
+    u8 c = 31
+    u8 d = 246
+    u8 r = ((a ^ cast<u8>(36)) << (((d % ((c & 15) + 1)) << ((c - c) & 7)) & 7))
+    if ((b * a) * (d % ((a & 15) + 1))) >= (a + cast<u8>(23)) {
+        r = r ^ (((b | b) >> ((0 - b) & 7)) + ((b >> (cast<u8>(179) & 7)) + (a / ((b & 15) + 1))))
+    }
+    return cast<u8>(r)
+}
+
+fun e5(i32 a, i32 b, i32 c, i32 d) -> i32 {
+    i32 r = d
+    if cast<i32>(6) <= (((c + a) + (cast<i32>(19) ^ d)) >> ((0 - (c + cast<i32>(152))) & 31)) {
+        r = r ^ ((a - b) << ((c + c) & 31))
+    }
+    return cast<i32>(r)
+}
+fun k5() -> i32 {
+    i32 a = 1080949372
+    i32 b = (0 - 2147483647 - 1)
+    i32 c = 140
+    i32 d = (0 - 531570037)
+    i32 r = d
+    if cast<i32>(6) <= (((c + a) + (cast<i32>(19) ^ d)) >> ((0 - (c + cast<i32>(152))) & 31)) {
+        r = r ^ ((a - b) << ((c + c) & 31))
+    }
+    return cast<i32>(r)
+}
+
+fun e6(u8 a, u8 b, u8 c, u8 d) -> u8 {
+    u8 r = ((((d - cast<u8>(66)) ^ 255) ^ ((c * b) ^ (c ^ c))) ^ (((a ^ 255) ^ 255) + ((0 - b) * (cast<u8>(129) - d))))
+    if ((a * b) - a) >= (d << (cast<u8>(153) & 7)) {
+        r = r ^ (a - cast<u8>(165))
+    }
+    return cast<u8>(r)
+}
+fun k6() -> u8 {
+    u8 a = 148
+    u8 b = 213
+    u8 c = 199
+    u8 d = 254
+    u8 r = ((((d - cast<u8>(66)) ^ 255) ^ ((c * b) ^ (c ^ c))) ^ (((a ^ 255) ^ 255) + ((0 - b) * (cast<u8>(129) - d))))
+    if ((a * b) - a) >= (d << (cast<u8>(153) & 7)) {
+        r = r ^ (a - cast<u8>(165))
+    }
+    return cast<u8>(r)
+}
+
+fun e7(u64 a, u64 b, u64 c, u64 d) -> u64 {
+    u64 r = (a / ((c & 15) + 1))
+    if c >= ((a + cast<u64>(21)) | b) {
+        r = r ^ ((((a * c) + (d - d)) & ((cast<u64>(109) - d) ^ 18446744073709551615)) * a)
+    }
+    return cast<u64>(r)
+}
+fun k7() -> u64 {
+    u64 a = 219811953799986295
+    u64 b = 18446744073709551601
+    u64 c = 10367706740890839536
+    u64 d = 58
+    u64 r = (a / ((c & 15) + 1))
+    if c >= ((a + cast<u64>(21)) | b) {
+        r = r ^ ((((a * c) + (d - d)) & ((cast<u64>(109) - d) ^ 18446744073709551615)) * a)
+    }
+    return cast<u64>(r)
+}
+
+fun e8(i8 a, i8 b, i8 c, i8 d) -> i8 {
+    i8 r = cast<i8>(49)
+    if (a + (d * cast<i8>(54))) < (((0 - c) * a) + ((cast<i8>(112) << (cast<i8>(68) & 7)) + (b >> (a & 7)))) {
+        r = r ^ ((a * (d * cast<i8>(27))) / ((((b / ((cast<i8>(49) & 15) + 1)) >> (c & 7)) & 15) + 1))
+    }
+    return cast<i8>(r)
+}
+fun k8() -> i8 {
+    i8 a = 32
+    i8 b = (0 - 22)
+    i8 c = 76
+    i8 d = 36
+    i8 r = cast<i8>(49)
+    if (a + (d * cast<i8>(54))) < (((0 - c) * a) + ((cast<i8>(112) << (cast<i8>(68) & 7)) + (b >> (a & 7)))) {
+        r = r ^ ((a * (d * cast<i8>(27))) / ((((b / ((cast<i8>(49) & 15) + 1)) >> (c & 7)) & 15) + 1))
+    }
+    return cast<i8>(r)
+}
+
+fun e9(u8 a, u8 b, u8 c, u8 d) -> u8 {
+    u8 r = ((0 - b) ^ (cast<u8>(75) & d))
+    if (b - (cast<u8>(109) >> (((cast<u8>(97) / ((d & 15) + 1)) & d) & 7))) <= ((((d / ((d & 15) + 1)) - c) >> ((d << ((c * d) & 7)) & 7)) ^ 255) {
+        r = r ^ c
+    }
+    return cast<u8>(r)
+}
+fun k9() -> u8 {
+    u8 a = 1
+    u8 b = 11
+    u8 c = 91
+    u8 d = 40
+    u8 r = ((0 - b) ^ (cast<u8>(75) & d))
+    if (b - (cast<u8>(109) >> (((cast<u8>(97) / ((d & 15) + 1)) & d) & 7))) <= ((((d / ((d & 15) + 1)) - c) >> ((d << ((c * d) & 7)) & 7)) ^ 255) {
+        r = r ^ c
+    }
+    return cast<u8>(r)
+}
+
+fun e10(i32 a, i32 b, i32 c, i32 d) -> i32 {
+    i32 r = ((((0 - c) + d) - (0 - (cast<i32>(139) * a))) ^ (0 - 1))
+    if ((((c & c) & (c + b)) ^ ((d - cast<i32>(129)) << ((d % ((c & 15) + 1)) & 31))) >> (((a - cast<i32>(48)) >> (((a - b) % ((cast<i32>(15) & 15) + 1)) & 31)) & 31)) < ((c / (((d << ((c << (d & 31)) & 31)) & 15) + 1)) << ((c - ((b / ((c & 15) + 1)) * (b & d))) & 31)) {
+        r = r ^ (b / ((b & 15) + 1))
+    }
+    return cast<i32>(r)
+}
+fun k10() -> i32 {
+    i32 a = (0 - 2034927283)
+    i32 b = 2147483646
+    i32 c = (0 - 2147483647 - 1)
+    i32 d = (0 - 1)
+    i32 r = ((((0 - c) + d) - (0 - (cast<i32>(139) * a))) ^ (0 - 1))
+    if ((((c & c) & (c + b)) ^ ((d - cast<i32>(129)) << ((d % ((c & 15) + 1)) & 31))) >> (((a - cast<i32>(48)) >> (((a - b) % ((cast<i32>(15) & 15) + 1)) & 31)) & 31)) < ((c / (((d << ((c << (d & 31)) & 31)) & 15) + 1)) << ((c - ((b / ((c & 15) + 1)) * (b & d))) & 31)) {
+        r = r ^ (b / ((b & 15) + 1))
+    }
+    return cast<i32>(r)
+}
+
+fun e11(u64 a, u64 b, u64 c, u64 d) -> u64 {
+    u64 r = ((d * a) | (b << (cast<u64>(34) & 63)))
+    if ((c * cast<u64>(129)) + (b ^ 18446744073709551615)) != (cast<u64>(80) - c) {
+        r = r ^ ((0 - a) ^ a)
+    }
+    return cast<u64>(r)
+}
+fun k11() -> u64 {
+    u64 a = 3358323875095556716
+    u64 b = 9203832084601283192
+    u64 c = 11675712874125772774
+    u64 d = 2
+    u64 r = ((d * a) | (b << (cast<u64>(34) & 63)))
+    if ((c * cast<u64>(129)) + (b ^ 18446744073709551615)) != (cast<u64>(80) - c) {
+        r = r ^ ((0 - a) ^ a)
+    }
+    return cast<u64>(r)
+}
+
+fun e12(u16 a, u16 b, u16 c, u16 d) -> u16 {
+    u16 r = (c - ((0 - (b + cast<u16>(106))) % (((0 - d) & 15) + 1)))
+    if ((0 - ((cast<u16>(113) / ((cast<u16>(53) & 15) + 1)) ^ 65535)) | (0 - ((b - d) - (cast<u16>(141) ^ 65535)))) <= ((cast<u16>(196) + a) + (c | c)) {
+        r = r ^ ((((b << (c & 15)) | (c & c)) << ((d << ((d ^ c) & 15)) & 15)) + (((c << (d & 15)) - c) + ((d % ((cast<u16>(180) & 15) + 1)) + d)))
+    }
+    return cast<u16>(r)
+}
+fun k12() -> u16 {
+    u16 a = 1
+    u16 b = 249
+    u16 c = 45256
+    u16 d = 20311
+    u16 r = (c - ((0 - (b + cast<u16>(106))) % (((0 - d) & 15) + 1)))
+    if ((0 - ((cast<u16>(113) / ((cast<u16>(53) & 15) + 1)) ^ 65535)) | (0 - ((b - d) - (cast<u16>(141) ^ 65535)))) <= ((cast<u16>(196) + a) + (c | c)) {
+        r = r ^ ((((b << (c & 15)) | (c & c)) << ((d << ((d ^ c) & 15)) & 15)) + (((c << (d & 15)) - c) + ((d % ((cast<u16>(180) & 15) + 1)) + d)))
+    }
+    return cast<u16>(r)
+}
+
+fun e13(u64 a, u64 b, u64 c, u64 d) -> u64 {
+    u64 r = ((a + a) ^ 18446744073709551615)
+    if (c & c) >= ((a / ((((b << (cast<u64>(74) & 63)) - d) & 15) + 1)) * (((0 - cast<u64>(119)) & (d ^ b)) ^ 18446744073709551615)) {
+        r = r ^ d
+    }
+    return cast<u64>(r)
+}
+fun k13() -> u64 {
+    u64 a = 2
+    u64 b = 100
+    u64 c = 11561795626800023743
+    u64 d = 2470839637354214262
+    u64 r = ((a + a) ^ 18446744073709551615)
+    if (c & c) >= ((a / ((((b << (cast<u64>(74) & 63)) - d) & 15) + 1)) * (((0 - cast<u64>(119)) & (d ^ b)) ^ 18446744073709551615)) {
+        r = r ^ d
+    }
+    return cast<u64>(r)
+}
+
+fun e14(i32 a, i32 b, i32 c, i32 d) -> i32 {
+    i32 r = (0 - (((c * c) & d) | cast<i32>(6)))
+    if ((a << (cast<i32>(49) & 31)) * c) != (0 - (c / ((a & 15) + 1))) {
+        r = r ^ (0 - (0 - (d >> (cast<i32>(106) & 31))))
+    }
+    return cast<i32>(r)
+}
+fun k14() -> i32 {
+    i32 a = (0 - 279)
+    i32 b = (0 - 270)
+    i32 c = (0 - 2056648904)
+    i32 d = 78545123
+    i32 r = (0 - (((c * c) & d) | cast<i32>(6)))
+    if ((a << (cast<i32>(49) & 31)) * c) != (0 - (c / ((a & 15) + 1))) {
+        r = r ^ (0 - (0 - (d >> (cast<i32>(106) & 31))))
+    }
+    return cast<i32>(r)
+}
+
+fun e15(u8 a, u8 b, u8 c, u8 d) -> u8 {
+    u8 r = ((b & d) ^ 255)
+    if ((b >> (a & 7)) ^ 255) != (c | ((a + c) & b)) {
+        r = r ^ (cast<u8>(138) * d)
+    }
+    return cast<u8>(r)
+}
+fun k15() -> u8 {
+    u8 a = 0
+    u8 b = 1
+    u8 c = 255
+    u8 d = 121
+    u8 r = ((b & d) ^ 255)
+    if ((b >> (a & 7)) ^ 255) != (c | ((a + c) & b)) {
+        r = r ^ (cast<u8>(138) * d)
+    }
+    return cast<u8>(r)
+}
+
+fun e16(i8 a, i8 b, i8 c, i8 d) -> i8 {
+    i8 r = b
+    if (((cast<i8>(35) & a) + (a + a)) & d) < (b / ((b & 15) + 1)) {
+        r = r ^ (c >> (a & 7))
+    }
+    return cast<i8>(r)
+}
+fun k16() -> i8 {
+    i8 a = 100
+    i8 b = (0 - 115)
+    i8 c = (0 - 41)
+    i8 d = (0 - 1)
+    i8 r = b
+    if (((cast<i8>(35) & a) + (a + a)) & d) < (b / ((b & 15) + 1)) {
+        r = r ^ (c >> (a & 7))
+    }
+    return cast<i8>(r)
+}
+
+fun e17(u16 a, u16 b, u16 c, u16 d) -> u16 {
+    u16 r = (c >> (c & 15))
+    if (((d ^ cast<u16>(99)) % (((b - cast<u16>(36)) & 15) + 1)) >> (((cast<u16>(125) * c) ^ 65535) & 15)) > a {
+        r = r ^ ((c | a) | (d / ((cast<u16>(123) & 15) + 1)))
+    }
+    return cast<u16>(r)
+}
+fun k17() -> u16 {
+    u16 a = 65418
+    u16 b = 56837
+    u16 c = 231
+    u16 d = 65432
+    u16 r = (c >> (c & 15))
+    if (((d ^ cast<u16>(99)) % (((b - cast<u16>(36)) & 15) + 1)) >> (((cast<u16>(125) * c) ^ 65535) & 15)) > a {
+        r = r ^ ((c | a) | (d / ((cast<u16>(123) & 15) + 1)))
+    }
+    return cast<u16>(r)
+}
+
+fun e18(i64 a, i64 b, i64 c, i64 d) -> i64 {
+    i64 r = cast<i64>(73)
+    if (c + (a & a)) <= (((cast<i64>(127) * c) * (d * a)) & ((cast<i64>(122) ^ (0 - 1)) >> ((d % ((c & 15) + 1)) & 63))) {
+        r = r ^ cast<i64>(24)
+    }
+    return cast<i64>(r)
+}
+fun k18() -> i64 {
+    i64 a = 49
+    i64 b = 1
+    i64 c = 210
+    i64 d = 1387277742752577611
+    i64 r = cast<i64>(73)
+    if (c + (a & a)) <= (((cast<i64>(127) * c) * (d * a)) & ((cast<i64>(122) ^ (0 - 1)) >> ((d % ((c & 15) + 1)) & 63))) {
+        r = r ^ cast<i64>(24)
+    }
+    return cast<i64>(r)
+}
+
+fun e19(i64 a, i64 b, i64 c, i64 d) -> i64 {
+    i64 r = (c | a)
+    if (d ^ (0 - 1)) > (a ^ a) {
+        r = r ^ (((cast<i64>(116) - d) ^ (0 - 1)) % ((((c & a) << ((a - c) & 63)) & 15) + 1))
+    }
+    return cast<i64>(r)
+}
+fun k19() -> i64 {
+    i64 a = 100
+    i64 b = (0 - 1)
+    i64 c = (0 - 370709198115439831)
+    i64 d = 61
+    i64 r = (c | a)
+    if (d ^ (0 - 1)) > (a ^ a) {
+        r = r ^ (((cast<i64>(116) - d) ^ (0 - 1)) % ((((c & a) << ((a - c) & 63)) & 15) + 1))
+    }
+    return cast<i64>(r)
+}
+
+fun e20(i8 a, i8 b, i8 c, i8 d) -> i8 {
+    i8 r = (0 - (a << (c & 7)))
+    if b > (((a - a) + (d * d)) & b) {
+        r = r ^ (((b * d) / (((c + cast<i8>(94)) & 15) + 1)) ^ (0 - 1))
+    }
+    return cast<i8>(r)
+}
+fun k20() -> i8 {
+    i8 a = (0 - 1)
+    i8 b = 79
+    i8 c = (0 - 102)
+    i8 d = (0 - 9)
+    i8 r = (0 - (a << (c & 7)))
+    if b > (((a - a) + (d * d)) & b) {
+        r = r ^ (((b * d) / (((c + cast<i8>(94)) & 15) + 1)) ^ (0 - 1))
+    }
+    return cast<i8>(r)
+}
+
+fun e21(i16 a, i16 b, i16 c, i16 d) -> i16 {
+    i16 r = ((d * b) | (c | d))
+    if ((a % (0 - ((d & 15) + 2))) / (((d - d) & 15) + 1)) == (cast<i16>(171) * cast<i16>(124)) {
+        r = r ^ (d ^ (0 - 1))
+    }
+    return cast<i16>(r)
+}
+fun k21() -> i16 {
+    i16 a = 171
+    i16 b = (0 - 30306)
+    i16 c = 4034
+    i16 d = (0 - 8107)
+    i16 r = ((d * b) | (c | d))
+    if ((a % (0 - ((d & 15) + 2))) / (((d - d) & 15) + 1)) == (cast<i16>(171) * cast<i16>(124)) {
+        r = r ^ (d ^ (0 - 1))
+    }
+    return cast<i16>(r)
+}
+
+fun e22(i64 a, i64 b, i64 c, i64 d) -> i64 {
+    i64 r = (cast<i64>(130) ^ (0 - 1))
+    if (c | ((cast<i64>(10) * d) - (c + d))) <= (c ^ (0 - 1)) {
+        r = r ^ (cast<i64>(139) + cast<i64>(173))
+    }
+    return cast<i64>(r)
+}
+fun k22() -> i64 {
+    i64 a = (0 - 80938986555067855)
+    i64 b = (0 - 7445557335637694115)
+    i64 c = 2989890827755226276
+    i64 d = 5263559686095803811
+    i64 r = (cast<i64>(130) ^ (0 - 1))
+    if (c | ((cast<i64>(10) * d) - (c + d))) <= (c ^ (0 - 1)) {
+        r = r ^ (cast<i64>(139) + cast<i64>(173))
+    }
+    return cast<i64>(r)
+}
+
+fun e23(i64 a, i64 b, i64 c, i64 d) -> i64 {
+    i64 r = (cast<i64>(55) / (0 - ((cast<i64>(197) & 15) + 2)))
+    if ((b - a) + (a >> (d & 63))) <= (d * (((a ^ d) + (d - cast<i64>(76))) | c)) {
+        r = r ^ ((b & ((cast<i64>(10) + c) * (a << (a & 63)))) - (((b % ((cast<i64>(141) & 15) + 1)) & (b + cast<i64>(54))) / (0 - (((0 - (c >> (a & 63))) & 15) + 2))))
+    }
+    return cast<i64>(r)
+}
+fun k23() -> i64 {
+    i64 a = (0 - 9223372036854775807)
+    i64 b = 9223372036854775806
+    i64 c = 37
+    i64 d = 539959876826661286
+    i64 r = (cast<i64>(55) / (0 - ((cast<i64>(197) & 15) + 2)))
+    if ((b - a) + (a >> (d & 63))) <= (d * (((a ^ d) + (d - cast<i64>(76))) | c)) {
+        r = r ^ ((b & ((cast<i64>(10) + c) * (a << (a & 63)))) - (((b % ((cast<i64>(141) & 15) + 1)) & (b + cast<i64>(54))) / (0 - (((0 - (c >> (a & 63))) & 15) + 2))))
+    }
+    return cast<i64>(r)
+}
+
+fun main() -> i32 {
+    u64 h0_0a = 0x000000000000a87b
+    u64 h0_0b = 0x000000000000fff7
+    u64 h0_0c = 0x000000000000509f
+    u64 h0_0d = 0x0000000000000000
+    u64 x0_0 = 0x000000000000509f
+    if e0(cast<u16>(h0_0a), cast<u16>(h0_0b), cast<u16>(h0_0c), cast<u16>(h0_0d)) != cast<u16>(x0_0) { return 1 }
+    u64 h0_1a = 0x0000000000005361
+    u64 h0_1b = 0x0000000000000001
+    u64 h0_1c = 0x000000000000acee
+    u64 h0_1d = 0x000000000000ffff
+    u64 x0_1 = 0x0000000000005311
+    if e0(cast<u16>(h0_1a), cast<u16>(h0_1b), cast<u16>(h0_1c), cast<u16>(h0_1d)) != cast<u16>(x0_1) { return 2 }
+    u64 y0 = 0x0000000000002cc2
+    if k0() != cast<u16>(y0) { return 3 }
+    u64 h1_0a = 0x00000000000008b9
+    u64 h1_0b = 0xffffffffffff8000
+    u64 h1_0c = 0x0000000000000100
+    u64 h1_0d = 0x0000000000004cbb
+    u64 x1_0 = 0x00000000000008e8
+    if e1(cast<i16>(h1_0a), cast<i16>(h1_0b), cast<i16>(h1_0c), cast<i16>(h1_0d)) != cast<i16>(x1_0) { return 4 }
+    u64 h1_1a = 0xffffffffffff9478
+    u64 h1_1b = 0xffffffffffffffbb
+    u64 h1_1c = 0xffffffffffffadd2
+    u64 h1_1d = 0x0000000000004ef5
+    u64 x1_1 = 0xffffffffffff9429
+    if e1(cast<i16>(h1_1a), cast<i16>(h1_1b), cast<i16>(h1_1c), cast<i16>(h1_1d)) != cast<i16>(x1_1) { return 5 }
+    u64 y1 = 0x0000000000000051
+    if k1() != cast<i16>(y1) { return 6 }
+    u64 h2_0a = 0x0000000000000007
+    u64 h2_0b = 0x0000000000000007
+    u64 h2_0c = 0x00000000ffffffd6
+    u64 h2_0d = 0x000000008d15f031
+    u64 x2_0 = 0x000000008d15efa5
+    if e2(cast<u32>(h2_0a), cast<u32>(h2_0b), cast<u32>(h2_0c), cast<u32>(h2_0d)) != cast<u32>(x2_0) { return 7 }
+    u64 h2_1a = 0x00000000000000a5
+    u64 h2_1b = 0x00000000ffffff9e
+    u64 h2_1c = 0x0000000000000013
+    u64 h2_1d = 0x000000002463424b
+    u64 x2_1 = 0x0000000024634228
+    if e2(cast<u32>(h2_1a), cast<u32>(h2_1b), cast<u32>(h2_1c), cast<u32>(h2_1d)) != cast<u32>(x2_1) { return 8 }
+    u64 y2 = 0x00000000ae7e400e
+    if k2() != cast<u32>(y2) { return 9 }
+    u64 h3_0a = 0x000000000000afd7
+    u64 h3_0b = 0x000000000000906b
+    u64 h3_0c = 0x000000000000fedb
+    u64 h3_0d = 0x000000000000ffdf
+    u64 x3_0 = 0x000000000000c808
+    if e3(cast<u16>(h3_0a), cast<u16>(h3_0b), cast<u16>(h3_0c), cast<u16>(h3_0d)) != cast<u16>(x3_0) { return 10 }
+    u64 h3_1a = 0x0000000000000000
+    u64 h3_1b = 0x0000000000005a54
+    u64 h3_1c = 0x000000000000bab4
+    u64 h3_1d = 0x0000000000005879
+    u64 x3_1 = 0x00000000000041f4
+    if e3(cast<u16>(h3_1a), cast<u16>(h3_1b), cast<u16>(h3_1c), cast<u16>(h3_1d)) != cast<u16>(x3_1) { return 11 }
+    u64 y3 = 0x0000000000004257
+    if k3() != cast<u16>(y3) { return 12 }
+    u64 h4_0a = 0x0000000000000093
+    u64 h4_0b = 0x00000000000000fa
+    u64 h4_0c = 0x0000000000000000
+    u64 h4_0d = 0x0000000000000024
+    u64 x4_0 = 0x00000000000000b7
+    if e4(cast<u8>(h4_0a), cast<u8>(h4_0b), cast<u8>(h4_0c), cast<u8>(h4_0d)) != cast<u8>(x4_0) { return 13 }
+    u64 h4_1a = 0x00000000000000d1
+    u64 h4_1b = 0x0000000000000000
+    u64 h4_1c = 0x00000000000000a4
+    u64 h4_1d = 0x00000000000000f1
+    u64 x4_1 = 0x00000000000000ea
+    if e4(cast<u8>(h4_1a), cast<u8>(h4_1b), cast<u8>(h4_1c), cast<u8>(h4_1d)) != cast<u8>(x4_1) { return 14 }
+    u64 y4 = 0x0000000000000040
+    if k4() != cast<u8>(y4) { return 15 }
+    u64 h5_0a = 0xfffffffffffffeeb
+    u64 h5_0b = 0xffffffffffffff4f
+    u64 h5_0c = 0xffffffffffffff67
+    u64 h5_0d = 0x000000000000007d
+    u64 x5_0 = 0x000000000000007d
+    if e5(cast<i32>(h5_0a), cast<i32>(h5_0b), cast<i32>(h5_0c), cast<i32>(h5_0d)) != cast<i32>(x5_0) { return 16 }
+    u64 h5_1a = 0x0000000058a143c2
+    u64 h5_1b = 0xffffffff9b113d89
+    u64 h5_1c = 0x0000000000000064
+    u64 h5_1d = 0xffffffffedbe5217
+    u64 x5_1 = 0x000000007db86b17
+    if e5(cast<i32>(h5_1a), cast<i32>(h5_1b), cast<i32>(h5_1c), cast<i32>(h5_1d)) != cast<i32>(x5_1) { return 17 }
+    u64 y5 = 0xffffffffe050e28b
+    if k5() != cast<i32>(y5) { return 18 }
+    u64 h6_0a = 0x0000000000000008
+    u64 h6_0b = 0x000000000000000e
+    u64 h6_0c = 0x00000000000000f7
+    u64 h6_0d = 0x00000000000000ca
+    u64 x6_0 = 0x00000000000000f3
+    if e6(cast<u8>(h6_0a), cast<u8>(h6_0b), cast<u8>(h6_0c), cast<u8>(h6_0d)) != cast<u8>(x6_0) { return 19 }
+    u64 h6_1a = 0x00000000000000fe
+    u64 h6_1b = 0x00000000000000dd
+    u64 h6_1c = 0x0000000000000061
+    u64 h6_1d = 0x000000000000003e
+    u64 x6_1 = 0x0000000000000099
+    if e6(cast<u8>(h6_1a), cast<u8>(h6_1b), cast<u8>(h6_1c), cast<u8>(h6_1d)) != cast<u8>(x6_1) { return 20 }
+    u64 y6 = 0x0000000000000045
+    if k6() != cast<u8>(y6) { return 21 }
+    u64 h7_0a = 0xffffffffffffff20
+    u64 h7_0b = 0x0000000000000000
+    u64 h7_0c = 0xa6c53ec245b9a4de
+    u64 h7_0d = 0xd88d8dc0abbad243
+    u64 x7_0 = 0x1111111111111102
+    if e7(cast<u64>(h7_0a), cast<u64>(h7_0b), cast<u64>(h7_0c), cast<u64>(h7_0d)) != cast<u64>(x7_0) { return 22 }
+    u64 h7_1a = 0x58909177175686b4
+    u64 h7_1b = 0xffffffffffffffff
+    u64 h7_1c = 0x000000000000008b
+    u64 h7_1d = 0x9ed086ec9fc973bf
+    u64 x7_1 = 0x07616174974735e4
+    if e7(cast<u64>(h7_1a), cast<u64>(h7_1b), cast<u64>(h7_1c), cast<u64>(h7_1d)) != cast<u64>(x7_1) { return 23 }
+    u64 y7 = 0x030cedceafa1fc77
+    if k7() != cast<u64>(y7) { return 24 }
+    u64 h8_0a = 0x000000000000007e
+    u64 h8_0b = 0x000000000000007f
+    u64 h8_0c = 0xffffffffffffffe8
+    u64 h8_0d = 0xffffffffffffffd9
+    u64 x8_0 = 0x0000000000000031
+    if e8(cast<i8>(h8_0a), cast<i8>(h8_0b), cast<i8>(h8_0c), cast<i8>(h8_0d)) != cast<i8>(x8_0) { return 25 }
+    u64 h8_1a = 0x0000000000000070
+    u64 h8_1b = 0xffffffffffffff8a
+    u64 h8_1c = 0x0000000000000007
+    u64 h8_1d = 0xffffffffffffffe8
+    u64 x8_1 = 0xffffffffffffffc9
+    if e8(cast<i8>(h8_1a), cast<i8>(h8_1b), cast<i8>(h8_1c), cast<i8>(h8_1d)) != cast<i8>(x8_1) { return 26 }
+    u64 y8 = 0xffffffffffffffc9
+    if k8() != cast<i8>(y8) { return 27 }
+    u64 h9_0a = 0x00000000000000ff
+    u64 h9_0b = 0x0000000000000018
+    u64 h9_0c = 0x00000000000000c4
+    u64 h9_0d = 0x00000000000000ff
+    u64 x9_0 = 0x0000000000000067
+    if e9(cast<u8>(h9_0a), cast<u8>(h9_0b), cast<u8>(h9_0c), cast<u8>(h9_0d)) != cast<u8>(x9_0) { return 28 }
+    u64 h9_1a = 0x0000000000000048
+    u64 h9_1b = 0x00000000000000eb
+    u64 h9_1c = 0x000000000000007c
+    u64 h9_1d = 0x00000000000000bf
+    u64 x9_1 = 0x000000000000001e
+    if e9(cast<u8>(h9_1a), cast<u8>(h9_1b), cast<u8>(h9_1c), cast<u8>(h9_1d)) != cast<u8>(x9_1) { return 29 }
+    u64 y9 = 0x00000000000000fd
+    if k9() != cast<u8>(y9) { return 30 }
+    u64 h10_0a = 0x0000000044fd7304
+    u64 h10_0b = 0xffffffffffffff33
+    u64 h10_0c = 0xffffffffd16d4be9
+    u64 h10_0d = 0x0000000000000007
+    u64 x10_0 = 0xffffffffa4302778
+    if e10(cast<i32>(h10_0a), cast<i32>(h10_0b), cast<i32>(h10_0c), cast<i32>(h10_0d)) != cast<i32>(x10_0) { return 31 }
+    u64 h10_1a = 0xffffffffe4caa585
+    u64 h10_1b = 0xffffffffc68fbf8e
+    u64 h10_1c = 0x0000000027d544d0
+    u64 h10_1d = 0xffffffffffffffb0
+    u64 x10_1 = 0x0000000011e6d298
+    if e10(cast<i32>(h10_1a), cast<i32>(h10_1b), cast<i32>(h10_1c), cast<i32>(h10_1d)) != cast<i32>(x10_1) { return 32 }
+    u64 y10 = 0x000000005b772331
+    if k10() != cast<i32>(y10) { return 33 }
+    u64 h11_0a = 0x9075bc14a840ce47
+    u64 h11_0b = 0x0000000000000002
+    u64 h11_0c = 0x3a8bbee84700a51b
+    u64 h11_0d = 0x237901d1152cd68e
+    u64 x11_0 = 0x9bd87cd6386a3a9c
+    if e11(cast<u64>(h11_0a), cast<u64>(h11_0b), cast<u64>(h11_0c), cast<u64>(h11_0d)) != cast<u64>(x11_0) { return 34 }
+    u64 h11_1a = 0x87ddd43f7ba8a84d
+    u64 h11_1b = 0x486c59f266be3639
+    u64 h11_1c = 0x25032bfca2c1d31e
+    u64 h11_1d = 0xdb664bf9a0da6201
+    u64 x11_1 = 0x010025118257ddb3
+    if e11(cast<u64>(h11_1a), cast<u64>(h11_1b), cast<u64>(h11_1c), cast<u64>(h11_1d)) != cast<u64>(x11_1) { return 35 }
+    u64 y11 = 0xa2c92415206e9b20
+    if k11() != cast<u64>(y11) { return 36 }
+    u64 h12_0a = 0x000000000000230d
+    u64 h12_0b = 0x000000000000ffaf
+    u64 h12_0c = 0x000000000000002a
+    u64 h12_0d = 0x0000000000001842
+    u64 x12_0 = 0x000000000000d4ce
+    if e12(cast<u16>(h12_0a), cast<u16>(h12_0b), cast<u16>(h12_0c), cast<u16>(h12_0d)) != cast<u16>(x12_0) { return 37 }
+    u64 h12_1a = 0x000000000000b995
+    u64 h12_1b = 0x0000000000000002
+    u64 h12_1c = 0x000000000000d419
+    u64 h12_1d = 0x000000000000c24f
+    u64 x12_1 = 0x000000000000d419
+    if e12(cast<u16>(h12_1a), cast<u16>(h12_1b), cast<u16>(h12_1c), cast<u16>(h12_1d)) != cast<u16>(x12_1) { return 38 }
+    u64 y12 = 0x0000000000004c9f
+    if k12() != cast<u16>(y12) { return 39 }
+    u64 h13_0a = 0xed3d8bcc166476b9
+    u64 h13_0b = 0x000000000000009b
+    u64 h13_0c = 0xffffffffffffff06
+    u64 h13_0d = 0xfad90b2c21c8ea2c
+    u64 x13_0 = 0xdf5de34bf2fff8a1
+    if e13(cast<u64>(h13_0a), cast<u64>(h13_0b), cast<u64>(h13_0c), cast<u64>(h13_0d)) != cast<u64>(x13_0) { return 40 }
+    u64 h13_1a = 0xd3292b4422c2fe80
+    u64 h13_1b = 0x000000000000004f
+    u64 h13_1c = 0xffffffffffffff98
+    u64 h13_1d = 0x0000000000000039
+    u64 x13_1 = 0x59ada977ba7a02c6
+    if e13(cast<u64>(h13_1a), cast<u64>(h13_1b), cast<u64>(h13_1c), cast<u64>(h13_1d)) != cast<u64>(x13_1) { return 1 }
+    u64 y13 = 0xddb5d070de8c0c8d
+    if k13() != cast<u64>(y13) { return 2 }
+    u64 h14_0a = 0x0000000064ba18e6
+    u64 h14_0b = 0x0000000000000064
+    u64 h14_0c = 0x0000000000000064
+    u64 h14_0d = 0xffffffffa35a4f00
+    u64 x14_0 = 0x0000000000172e69
+    if e14(cast<i32>(h14_0a), cast<i32>(h14_0b), cast<i32>(h14_0c), cast<i32>(h14_0d)) != cast<i32>(x14_0) { return 3 }
+    u64 h14_1a = 0x00000000682ad9a9
+    u64 h14_1b = 0x0000000000000096
+    u64 h14_1c = 0x0000000000000007
+    u64 h14_1d = 0x0000000000000013
+    u64 x14_1 = 0xffffffffffffffe9
+    if e14(cast<i32>(h14_1a), cast<i32>(h14_1b), cast<i32>(h14_1c), cast<i32>(h14_1d)) != cast<i32>(x14_1) { return 4 }
+    u64 y14 = 0xffffffffff7ad41a
+    if k14() != cast<i32>(y14) { return 5 }
+    u64 h15_0a = 0x0000000000000083
+    u64 h15_0b = 0x0000000000000000
+    u64 h15_0c = 0x0000000000000028
+    u64 h15_0d = 0x0000000000000078
+    u64 x15_0 = 0x000000000000004f
+    if e15(cast<u8>(h15_0a), cast<u8>(h15_0b), cast<u8>(h15_0c), cast<u8>(h15_0d)) != cast<u8>(x15_0) { return 6 }
+    u64 h15_1a = 0x0000000000000001
+    u64 h15_1b = 0x0000000000000008
+    u64 h15_1c = 0x0000000000000007
+    u64 h15_1d = 0x00000000000000fb
+    u64 x15_1 = 0x00000000000000b9
+    if e15(cast<u8>(h15_1a), cast<u8>(h15_1b), cast<u8>(h15_1c), cast<u8>(h15_1d)) != cast<u8>(x15_1) { return 7 }
+    u64 y15 = 0x00000000000000c4
+    if k15() != cast<u8>(y15) { return 8 }
+    u64 h16_0a = 0xffffffffffffff88
+    u64 h16_0b = 0x0000000000000003
+    u64 h16_0c = 0xffffffffffffffca
+    u64 h16_0d = 0x0000000000000064
+    u64 x16_0 = 0x0000000000000003
+    if e16(cast<i8>(h16_0a), cast<i8>(h16_0b), cast<i8>(h16_0c), cast<i8>(h16_0d)) != cast<i8>(x16_0) { return 9 }
+    u64 h16_1a = 0xffffffffffffffc1
+    u64 h16_1b = 0x000000000000002c
+    u64 h16_1c = 0xffffffffffffff92
+    u64 h16_1d = 0xffffffffffffffd4
+    u64 x16_1 = 0xffffffffffffffe5
+    if e16(cast<i8>(h16_1a), cast<i8>(h16_1b), cast<i8>(h16_1c), cast<i8>(h16_1d)) != cast<i8>(x16_1) { return 10 }
+    u64 y16 = 0x0000000000000070
+    if k16() != cast<i8>(y16) { return 11 }
+    u64 h17_0a = 0x0000000000005d4a
+    u64 h17_0b = 0x000000000000ff56
+    u64 h17_0c = 0x000000000000e5c7
+    u64 h17_0d = 0x0000000000004242
+    u64 x17_0 = 0x00000000000001cb
+    if e17(cast<u16>(h17_0a), cast<u16>(h17_0b), cast<u16>(h17_0c), cast<u16>(h17_0d)) != cast<u16>(x17_0) { return 12 }
+    u64 h17_1a = 0x0000000000000125
+    u64 h17_1b = 0x000000000000b162
+    u64 h17_1c = 0x000000000000790b
+    u64 h17_1d = 0x000000000000e263
+    u64 x17_1 = 0x000000000000000f
+    if e17(cast<u16>(h17_1a), cast<u16>(h17_1b), cast<u16>(h17_1c), cast<u16>(h17_1d)) != cast<u16>(x17_1) { return 13 }
+    u64 y17 = 0x0000000000000001
+    if k17() != cast<u16>(y17) { return 14 }
+    u64 h18_0a = 0x00000000000000f9
+    u64 h18_0b = 0x00000000000000f7
+    u64 h18_0c = 0x6f718ea9f08e0e85
+    u64 h18_0d = 0xffffffffffffffff
+    u64 x18_0 = 0x0000000000000049
+    if e18(cast<i64>(h18_0a), cast<i64>(h18_0b), cast<i64>(h18_0c), cast<i64>(h18_0d)) != cast<i64>(x18_0) { return 15 }
+    u64 h18_1a = 0xdcb597bba9468169
+    u64 h18_1b = 0xffffffffffffff03
+    u64 h18_1c = 0x8000000000000001
+    u64 h18_1d = 0x7fffffffffffffff
+    u64 x18_1 = 0x0000000000000049
+    if e18(cast<i64>(h18_1a), cast<i64>(h18_1b), cast<i64>(h18_1c), cast<i64>(h18_1d)) != cast<i64>(x18_1) { return 16 }
+    u64 y18 = 0x0000000000000051
+    if k18() != cast<i64>(y18) { return 17 }
+    u64 h19_0a = 0x0df7cce246fde0e1
+    u64 h19_0b = 0x00000000000000f3
+    u64 h19_0c = 0x46b7a4f3ca27e10f
+    u64 h19_0d = 0x00000000000000c3
+    u64 x19_0 = 0x4ff7ecf3ceffe1ef
+    if e19(cast<i64>(h19_0a), cast<i64>(h19_0b), cast<i64>(h19_0c), cast<i64>(h19_0d)) != cast<i64>(x19_0) { return 18 }
+    u64 h19_1a = 0x0000000000000032
+    u64 h19_1b = 0x0000000000000000
+    u64 h19_1c = 0x0000000000000005
+    u64 h19_1d = 0xffffffffffffffff
+    u64 x19_1 = 0x0000000000000037
+    if e19(cast<i64>(h19_1a), cast<i64>(h19_1b), cast<i64>(h19_1c), cast<i64>(h19_1d)) != cast<i64>(x19_1) { return 19 }
+    u64 y19 = 0xfadaf9f2cb5bfb6d
+    if k19() != cast<i64>(y19) { return 20 }
+    u64 h20_0a = 0x0000000000000029
+    u64 h20_0b = 0xffffffffffffff8c
+    u64 h20_0c = 0x0000000000000019
+    u64 h20_0d = 0x0000000000000042
+    u64 x20_0 = 0xffffffffffffffae
+    if e20(cast<i8>(h20_0a), cast<i8>(h20_0b), cast<i8>(h20_0c), cast<i8>(h20_0d)) != cast<i8>(x20_0) { return 21 }
+    u64 h20_1a = 0xffffffffffffffec
+    u64 h20_1b = 0xffffffffffffff80
+    u64 h20_1c = 0x0000000000000000
+    u64 h20_1d = 0x0000000000000000
+    u64 x20_1 = 0x0000000000000014
+    if e20(cast<i8>(h20_1a), cast<i8>(h20_1b), cast<i8>(h20_1c), cast<i8>(h20_1d)) != cast<i8>(x20_1) { return 22 }
+    u64 y20 = 0xfffffffffffffffd
+    if k20() != cast<i8>(y20) { return 23 }
+    u64 h21_0a = 0x0000000000002926
+    u64 h21_0b = 0xffffffffffffbc06
+    u64 h21_0c = 0xffffffffffffd3c2
+    u64 h21_0d = 0xffffffffffffff17
+    u64 x21_0 = 0xffffffffffffffdf
+    if e21(cast<i16>(h21_0a), cast<i16>(h21_0b), cast<i16>(h21_0c), cast<i16>(h21_0d)) != cast<i16>(x21_0) { return 24 }
+    u64 h21_1a = 0xffffffffffffff2f
+    u64 h21_1b = 0x0000000000000064
+    u64 h21_1c = 0x00000000000000ec
+    u64 h21_1d = 0xffffffffffffff82
+    u64 x21_1 = 0xffffffffffffffee
+    if e21(cast<i16>(h21_1a), cast<i16>(h21_1b), cast<i16>(h21_1c), cast<i16>(h21_1d)) != cast<i16>(x21_1) { return 25 }
+    u64 y21 = 0xfffffffffffffff7
+    if k21() != cast<i16>(y21) { return 26 }
+    u64 h22_0a = 0x9dfe7393973c07fc
+    u64 h22_0b = 0xde69d873504ea568
+    u64 h22_0c = 0x0000000000000002
+    u64 h22_0d = 0x0000000000000000
+    u64 x22_0 = 0xffffffffffffff7d
+    if e22(cast<i64>(h22_0a), cast<i64>(h22_0b), cast<i64>(h22_0c), cast<i64>(h22_0d)) != cast<i64>(x22_0) { return 27 }
+    u64 h22_1a = 0x5ccd0fae67b3e25f
+    u64 h22_1b = 0xb957812296a652fa
+    u64 h22_1c = 0x18ccedd4b8b745d2
+    u64 h22_1d = 0x000000000000005f
+    u64 x22_1 = 0xffffffffffffff7d
+    if e22(cast<i64>(h22_1a), cast<i64>(h22_1b), cast<i64>(h22_1c), cast<i64>(h22_1d)) != cast<i64>(x22_1) { return 28 }
+    u64 y22 = 0xffffffffffffff7d
+    if k22() != cast<i64>(y22) { return 29 }
+    u64 h23_0a = 0xffffffffffffff15
+    u64 h23_0b = 0x0000000000000000
+    u64 h23_0c = 0x7ffffffffffffffe
+    u64 h23_0d = 0xace744b57a2296a3
+    u64 x23_0 = 0xfffffffffffffff9
+    if e23(cast<i64>(h23_0a), cast<i64>(h23_0b), cast<i64>(h23_0c), cast<i64>(h23_0d)) != cast<i64>(x23_0) { return 30 }
+    u64 h23_1a = 0xe8439b7bd8edd9c1
+    u64 h23_1b = 0xc7be633733ae4f42
+    u64 h23_1c = 0x2ffaaeb92c61165b
+    u64 h23_1d = 0x0000000000000001
+    u64 x23_1 = 0xca0831896e373b77
+    if e23(cast<i64>(h23_1a), cast<i64>(h23_1b), cast<i64>(h23_1c), cast<i64>(h23_1d)) != cast<i64>(x23_1) { return 31 }
+    u64 y23 = 0xfffffffffffffff9
+    if k23() != cast<i64>(y23) { return 32 }
+    return 42
+}

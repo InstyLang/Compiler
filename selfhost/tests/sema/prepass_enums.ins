@@ -1,0 +1,25 @@
+module prepass_enums
+
+// sema oracle input: enum underlying types and value ranges (E2005), unknown
+// types in every declaration position (E2001).
+
+enum Tiny : u8 { Lo = -1, Mid = 200, Hi = 256 }
+enum Small : i8 { N = -128, M = -129, P = 127, Q }
+enum Wide : i64 { W1 = 9223372036854775807 }
+enum Def { D0, D1 = 7, D2 }
+enum Uns : u64 { U = 5, V = -1 }
+enum U32 : u32 { Max = 4294967295, Over }
+enum Bad : f64 { X }
+enum Missing : nosuch { Y }
+export enum Shared : u16 { Sa, Sb = 3 }
+
+struct S { nosuch_t f, i64 g }
+class C {
+    nosuch_c f
+    fun m(nosuch_p p) -> nosuch_r { return p }
+}
+enum Sum2 { Q1(nosuch_q), Q2(Shared, Def) }
+
+fun sig(nosuch_a a) -> nosuch_b { return a }
+
+fun main() -> i32 { return 0 }

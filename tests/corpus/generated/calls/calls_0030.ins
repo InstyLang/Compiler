@@ -1,0 +1,345 @@
+module main
+
+// Generated: calls with 1-14 arguments of every scalar kind and of
+// small structs (register/stack/by-reference passing), struct returns.
+
+struct S1 {
+    i32 a
+}
+
+struct S2 {
+    i32 a,
+    i32 b
+}
+
+struct S4 {
+    i64 a,
+    i64 b
+}
+
+struct S5 {
+    i64 a,
+    i64 b,
+    i64 c
+}
+
+struct S6 {
+    f64 a,
+    f64 b
+}
+
+struct S7 {
+    i32 a,
+    f32 b
+}
+
+struct S8 {
+    u8 a,
+    i64 b,
+    u16 c
+}
+
+struct S9 {
+    f32 a,
+    f32 b,
+    f32 c,
+    f32 d
+}
+
+fun b2i(bool b) -> i64 {
+    if b { return 1 }
+    return 0
+}
+
+fun f2i(f32 x) -> i64 {
+    f32 four = 4.0
+    return cast<i64>(x * four)
+}
+
+fun g0(bool q0, i32 q1, i64 q2, u8 q3, i16 q4, i32 q5, f32 q6, S2 q7, u16 q8, i64 q9, u16 q10, i64 q11) -> i64 {
+    i64 acc = 17
+    acc = acc * 31 + b2i(q0)
+    acc = acc * 31 + cast<i64>(q1)
+    acc = acc * 31 + cast<i64>(q2)
+    acc = acc * 31 + cast<i64>(q3)
+    acc = acc * 31 + cast<i64>(q4)
+    acc = acc * 31 + cast<i64>(q5)
+    acc = acc * 31 + f2i(q6)
+    acc = acc * 31 + cast<i64>(q7.a)
+    acc = acc * 31 + cast<i64>(q7.b)
+    acc = acc * 31 + cast<i64>(q8)
+    acc = acc * 31 + cast<i64>(q9)
+    acc = acc * 31 + cast<i64>(q10)
+    acc = acc * 31 + cast<i64>(q11)
+    return acc
+}
+fun call0(i64 seed) -> i64 {
+    i32 l1 = 915065470
+    i64 l2 = 6400415459353354996
+    i16 l4 = (0 - 32768)
+    f32 l6 = -15.5
+    S2 s7 = S2{ a: (0 - 2147483647), b: 693201874 }
+    i64 l9 = 30
+    return g0(false, l1, l2, 100, l4, 1, l6, s7, 43255, l9, 10607, (0 - 1159270867621268627)) + seed
+}
+
+fun g1(S8 q0, u64 q1, i32 q2, i32 q3) -> i64 {
+    i64 acc = 17
+    acc = acc * 31 + cast<i64>(q0.a)
+    acc = acc * 31 + cast<i64>(q0.b)
+    acc = acc * 31 + cast<i64>(q0.c)
+    acc = acc * 31 + cast<i64>(q1)
+    acc = acc * 31 + cast<i64>(q2)
+    acc = acc * 31 + cast<i64>(q3)
+    return acc
+}
+fun call1(i64 seed) -> i64 {
+    S8 s0 = S8{ a: 72, b: (0 - 233), c: 2 }
+    return g1(s0, 15328172891743349661, (0 - 2147483647 - 1), (0 - 790911408)) + seed
+}
+
+fun g2(S8 q0, S2 q1, u32 q2, f64 q3, i16 q4, bool q5, u16 q6) -> i64 {
+    i64 acc = 17
+    acc = acc * 31 + cast<i64>(q0.a)
+    acc = acc * 31 + cast<i64>(q0.b)
+    acc = acc * 31 + cast<i64>(q0.c)
+    acc = acc * 31 + cast<i64>(q1.a)
+    acc = acc * 31 + cast<i64>(q1.b)
+    acc = acc * 31 + cast<i64>(q2)
+    acc = acc * 31 + cast<i64>(q3 * 4.0)
+    acc = acc * 31 + cast<i64>(q4)
+    acc = acc * 31 + b2i(q5)
+    acc = acc * 31 + cast<i64>(q6)
+    return acc
+}
+fun call2(i64 seed) -> i64 {
+    S8 s0 = S8{ a: 202, b: 3284948936626201226, c: 56477 }
+    S2 s1 = S2{ a: (0 - 215), b: (0 - 297389871) }
+    u32 l2 = 114
+    bool l5 = true
+    return g2(s0, s1, l2, -767.0, (0 - 31451), l5, 0) + seed
+}
+
+fun g3(f32 q0, u8 q1, f64 q2, S4 q3, u32 q4, u64 q5, S9 q6, u16 q7, S1 q8, S8 q9, u64 q10, bool q11) -> i64 {
+    i64 acc = 17
+    acc = acc * 31 + f2i(q0)
+    acc = acc * 31 + cast<i64>(q1)
+    acc = acc * 31 + cast<i64>(q2 * 4.0)
+    acc = acc * 31 + cast<i64>(q3.a)
+    acc = acc * 31 + cast<i64>(q3.b)
+    acc = acc * 31 + cast<i64>(q4)
+    acc = acc * 31 + cast<i64>(q5)
+    acc = acc * 31 + f2i(q6.a)
+    acc = acc * 31 + f2i(q6.b)
+    acc = acc * 31 + f2i(q6.c)
+    acc = acc * 31 + f2i(q6.d)
+    acc = acc * 31 + cast<i64>(q7)
+    acc = acc * 31 + cast<i64>(q8.a)
+    acc = acc * 31 + cast<i64>(q9.a)
+    acc = acc * 31 + cast<i64>(q9.b)
+    acc = acc * 31 + cast<i64>(q9.c)
+    acc = acc * 31 + cast<i64>(q10)
+    acc = acc * 31 + b2i(q11)
+    return acc
+}
+fun call3(i64 seed) -> i64 {
+    u8 l1 = 65
+    S4 s3 = S4{ a: (0 - 4354399345430743195), b: (0 - 111) }
+    u32 l4 = 100
+    S9 s6 = S9{ a: 319.75, b: 905.5, c: -39.75, d: -44.5 }
+    S1 s8 = S1{ a: (0 - 256) }
+    S8 s9 = S8{ a: 165, b: (0 - 57), c: 48690 }
+    return g3(-48.5, l1, -237.5, s3, l4, 1, s6, 1125, s8, s9, 16755750055040414511, false) + seed
+}
+
+fun g4(u32 q0, i8 q1, bool q2, u8 q3, i8 q4, S1 q5, S2 q6, S9 q7) -> i64 {
+    i64 acc = 17
+    acc = acc * 31 + cast<i64>(q0)
+    acc = acc * 31 + cast<i64>(q1)
+    acc = acc * 31 + b2i(q2)
+    acc = acc * 31 + cast<i64>(q3)
+    acc = acc * 31 + cast<i64>(q4)
+    acc = acc * 31 + cast<i64>(q5.a)
+    acc = acc * 31 + cast<i64>(q6.a)
+    acc = acc * 31 + cast<i64>(q6.b)
+    acc = acc * 31 + f2i(q7.a)
+    acc = acc * 31 + f2i(q7.b)
+    acc = acc * 31 + f2i(q7.c)
+    acc = acc * 31 + f2i(q7.d)
+    return acc
+}
+fun call4(i64 seed) -> i64 {
+    i8 l4 = (0 - 85)
+    S1 s5 = S1{ a: 335404158 }
+    S2 s6 = S2{ a: 1, b: 1 }
+    S9 s7 = S9{ a: -701.25, b: -522.5, c: -90.75, d: -91.0 }
+    return g4(4294967052, (0 - 18), true, 168, l4, s5, s6, s7) + seed
+}
+
+fun g5(u16 q0) -> i64 {
+    i64 acc = 17
+    acc = acc * 31 + cast<i64>(q0)
+    return acc
+}
+fun call5(i64 seed) -> i64 {
+    return g5(7) + seed
+}
+
+fun g6(f64 q0, u32 q1, u64 q2, f64 q3, S1 q4, S8 q5, u32 q6, u64 q7, u8 q8, i8 q9) -> i64 {
+    i64 acc = 17
+    acc = acc * 31 + cast<i64>(q0 * 4.0)
+    acc = acc * 31 + cast<i64>(q1)
+    acc = acc * 31 + cast<i64>(q2)
+    acc = acc * 31 + cast<i64>(q3 * 4.0)
+    acc = acc * 31 + cast<i64>(q4.a)
+    acc = acc * 31 + cast<i64>(q5.a)
+    acc = acc * 31 + cast<i64>(q5.b)
+    acc = acc * 31 + cast<i64>(q5.c)
+    acc = acc * 31 + cast<i64>(q6)
+    acc = acc * 31 + cast<i64>(q7)
+    acc = acc * 31 + cast<i64>(q8)
+    acc = acc * 31 + cast<i64>(q9)
+    return acc
+}
+fun call6(i64 seed) -> i64 {
+    f64 l0 = -996.75
+    u32 l1 = 3151597514
+    u64 l2 = 109
+    S1 s4 = S1{ a: 475160018 }
+    S8 s5 = S8{ a: 122, b: 271, c: 35954 }
+    u32 l6 = 192
+    u8 l8 = 254
+    i8 l9 = 7
+    return g6(l0, l1, l2, -980.0, s4, s5, l6, 94, l8, l9) + seed
+}
+
+fun g7(S2 q0, i8 q1, u32 q2, u8 q3) -> i64 {
+    i64 acc = 17
+    acc = acc * 31 + cast<i64>(q0.a)
+    acc = acc * 31 + cast<i64>(q0.b)
+    acc = acc * 31 + cast<i64>(q1)
+    acc = acc * 31 + cast<i64>(q2)
+    acc = acc * 31 + cast<i64>(q3)
+    return acc
+}
+fun call7(i64 seed) -> i64 {
+    S2 s0 = S2{ a: (0 - 863665715), b: (0 - 2126140350) }
+    i8 l1 = 59
+    u32 l2 = 3419390879
+    u8 l3 = 254
+    return g7(s0, l1, l2, l3) + seed
+}
+
+fun g8(u16 q0, S1 q1, u16 q2, f32 q3, bool q4, u8 q5, S5 q6, u16 q7, S7 q8, S5 q9, u64 q10) -> i64 {
+    i64 acc = 17
+    acc = acc * 31 + cast<i64>(q0)
+    acc = acc * 31 + cast<i64>(q1.a)
+    acc = acc * 31 + cast<i64>(q2)
+    acc = acc * 31 + f2i(q3)
+    acc = acc * 31 + b2i(q4)
+    acc = acc * 31 + cast<i64>(q5)
+    acc = acc * 31 + cast<i64>(q6.a)
+    acc = acc * 31 + cast<i64>(q6.b)
+    acc = acc * 31 + cast<i64>(q6.c)
+    acc = acc * 31 + cast<i64>(q7)
+    acc = acc * 31 + cast<i64>(q8.a)
+    acc = acc * 31 + f2i(q8.b)
+    acc = acc * 31 + cast<i64>(q9.a)
+    acc = acc * 31 + cast<i64>(q9.b)
+    acc = acc * 31 + cast<i64>(q9.c)
+    acc = acc * 31 + cast<i64>(q10)
+    return acc
+}
+fun call8(i64 seed) -> i64 {
+    S1 s1 = S1{ a: 100 }
+    u16 l2 = 65489
+    S5 s6 = S5{ a: (0 - 8680912354719577513), b: 263, c: 255 }
+    S7 s8 = S7{ a: 1156053677, b: -227.75 }
+    S5 s9 = S5{ a: 1813027376435288011, b: (0 - 9223372036854775807), c: 9223372036854775806 }
+    return g8(65325, s1, l2, -270.25, true, 0, s6, 65368, s8, s9, 16670073457672123610) + seed
+}
+
+fun g9(u8 q0, bool q1, u64 q2, u64 q3, u8 q4) -> i64 {
+    i64 acc = 17
+    acc = acc * 31 + cast<i64>(q0)
+    acc = acc * 31 + b2i(q1)
+    acc = acc * 31 + cast<i64>(q2)
+    acc = acc * 31 + cast<i64>(q3)
+    acc = acc * 31 + cast<i64>(q4)
+    return acc
+}
+fun call9(i64 seed) -> i64 {
+    u8 l0 = 88
+    bool l1 = true
+    u64 l3 = 8561222870346437157
+    return g9(l0, l1, 11196479529316356776, l3, 232) + seed
+}
+
+fun g10(u8 q0, u32 q1, i16 q2, S6 q3, u32 q4, u16 q5, f32 q6) -> i64 {
+    i64 acc = 17
+    acc = acc * 31 + cast<i64>(q0)
+    acc = acc * 31 + cast<i64>(q1)
+    acc = acc * 31 + cast<i64>(q2)
+    acc = acc * 31 + cast<i64>(q3.a * 4.0)
+    acc = acc * 31 + cast<i64>(q3.b * 4.0)
+    acc = acc * 31 + cast<i64>(q4)
+    acc = acc * 31 + cast<i64>(q5)
+    acc = acc * 31 + f2i(q6)
+    return acc
+}
+fun call10(i64 seed) -> i64 {
+    i16 l2 = 25179
+    S6 s3 = S6{ a: 853.5, b: 900.0 }
+    u32 l4 = 1668161386
+    f32 l6 = -620.5
+    return g10(80, 4294967001, l2, s3, l4, 65517, l6) + seed
+}
+
+fun g11(u16 q0, u16 q1, u32 q2, f32 q3, u16 q4, i64 q5, i16 q6, u8 q7) -> i64 {
+    i64 acc = 17
+    acc = acc * 31 + cast<i64>(q0)
+    acc = acc * 31 + cast<i64>(q1)
+    acc = acc * 31 + cast<i64>(q2)
+    acc = acc * 31 + f2i(q3)
+    acc = acc * 31 + cast<i64>(q4)
+    acc = acc * 31 + cast<i64>(q5)
+    acc = acc * 31 + cast<i64>(q6)
+    acc = acc * 31 + cast<i64>(q7)
+    return acc
+}
+fun call11(i64 seed) -> i64 {
+    u32 l2 = 0
+    f32 l3 = -351.0
+    u16 l4 = 0
+    i16 l6 = 18772
+    u8 l7 = 36
+    return g11(10535, 65414, l2, l3, l4, 3112109195333313776, l6, l7) + seed
+}
+
+fun main() -> i32 {
+    u64 x0 = 0xd97821193855d71d
+    if cast<u64>(call0(5)) != x0 { return 1 }
+    u64 x1 = 0x8901bb922f65ff10
+    if cast<u64>(call1(5)) != x1 { return 2 }
+    u64 x2 = 0x5e87d2e822fb8dc3
+    if cast<u64>(call2(5)) != x2 { return 3 }
+    u64 x3 = 0xaa23b4d978ca26b8
+    if cast<u64>(call3(5)) != x3 { return 4 }
+    u64 x4 = 0x6f6982b40fdeb05c
+    if cast<u64>(call4(5)) != x4 { return 5 }
+    u64 x5 = 0x000000000000021b
+    if cast<u64>(call5(5)) != x5 { return 6 }
+    u64 x6 = 0x28f6329df25f57c8
+    if cast<u64>(call6(5)) != x6 { return 7 }
+    u64 x7 = 0xfffcf1107d3a9919
+    if cast<u64>(call7(5)) != x7 { return 8 }
+    u64 x8 = 0x26926ff52ab65a41
+    if cast<u64>(call8(5)) != x8 { return 9 }
+    u64 x9 = 0xad9734e55b05a756
+    if cast<u64>(call9(5)) != x9 { return 10 }
+    u64 x10 = 0x34e64c5232a5c695
+    if cast<u64>(call10(5)) != x10 { return 11 }
+    u64 x11 = 0x20d14ff0488dd1d9
+    if cast<u64>(call11(5)) != x11 { return 12 }
+    return 42
+}

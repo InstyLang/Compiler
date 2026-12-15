@@ -1,0 +1,22 @@
+module main
+
+// targets: windows linux
+// std::fs takes UTF-8 paths on every host (Windows converts to UTF-16): a
+// file with a non-ASCII name is written, found and read back, composed with
+// std::os's UTF-8 directory.
+
+import std::fs
+import std::os
+import std::string
+
+fun main() -> i32 {
+    // Named after this executable: the -O0 and -O2 builds may run at once.
+    String path = os.exe_path()
+    path.append(".\xC3\xA9t\xC3\xA9_\xE6\x97\xA5.txt")   // <exe>.été_日.txt
+    u8[] payload = "h\xC3\xA9"[0..3]
+    if !fs.write_file(path.cstr(), payload) { return 1 }
+    if !fs.file_exists(path.cstr()) { return 2 }
+    String back = fs.read_file(path.cstr())
+    if back.len() != 3 || back.byte_at(1) != 0xC3 || back.byte_at(2) != 0xA9 { return 3 }
+    return 42
+}

@@ -1,0 +1,9 @@
+module main
+
+// expect-error: E2005
+
+struct S { i64 a }
+fun main() -> i32 {
+    S s = S{ a: true }
+    return 0
+}

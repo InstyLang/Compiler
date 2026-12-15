@@ -102,26 +102,167 @@ fun [name(__ins_fmt_int)] fmt_int(u8* buf, i64 cap, i64 off, i64 n, bool is_sign
     }
 }
 
-// Append `v` with a fixed 6 fractional decimal places.
+// Append one byte, honouring `cap`.
+fun [name(__ins_fmt_put)] fmt_put(u8* buf, i64 cap, i64 off, i64 c) -> i64 {
+    unsafe {
+        if off >= cap {
+            return off
+        }
+        buf[off] = cast<u8>(c)
+        return off + 1
+    }
+}
+
+// Append the decimal representation of the 128-bit integer hi:lo (signed when
+// is_signed). Long division by 10 over four 32-bit limbs, so it needs no 128-bit
+// arithmetic of its own.
+fun [name(__ins_fmt_i128)] fmt_i128(u8* buf, i64 cap, i64 off, u64 lo, u64 hi, bool is_signed) -> i64 {
+    unsafe {
+        i64 o = off
+        u64 l = lo
+        u64 h = hi
+        if is_signed && (h >> 63) != 0 {
+            o = fmt_put(buf, cap, o, 45)
+            l = l ^ 18446744073709551615
+            h = h ^ 18446744073709551615
+            l = l + 1
+            if l == 0 {
+                h = h + 1
+            }
+        }
+        u64 a3 = h >> 32
+        u64 a2 = h & 4294967295
+        u64 a1 = l >> 32
+        u64 a0 = l & 4294967295
+        u8[40] scratch
+        u8* d = cast<u8*>(&scratch)
+        i64 n = 0
+        bool more = true
+        while more {
+            u64 cur = a3
+            a3 = cur / 10
+            u64 r = cur % 10
+            cur = (r << 32) | a2
+            a2 = cur / 10
+            r = cur % 10
+            cur = (r << 32) | a1
+            a1 = cur / 10
+            r = cur % 10
+            cur = (r << 32) | a0
+            a0 = cur / 10
+            r = cur % 10
+            d[n] = cast<u8>(r + 48)
+            n = n + 1
+            if (a3 | a2 | a1 | a0) == 0 {
+                more = false
+            }
+        }
+        while n > 0 {
+            n = n - 1
+            o = fmt_put(buf, cap, o, cast<i64>(d[n]))
+        }
+        return o
+    }
+}
+
+// Append the exact decimal digits of a finite integral f64 >= 2^63 (too big
+// for an i64). Such a value is m * 2^e with m < 2^53: the digits are built in
+// base-1e9 limbs by doubling m e times. 40 limbs hold the 309 digits of the
+// largest double.
+fun [name(__ins_fmt_bigfloat)] fmt_bigfloat(u8* buf, i64 cap, i64 off, f64 v) -> i64 {
+    unsafe {
+        f64 m = v
+        i64 e = 0
+        while m >= 9007199254740992.0 {
+            m = m / 2.0
+            e = e + 1
+        }
+        u64 mant = cast<u64>(m)
+        u64[40] limbs
+        u64* l = cast<u64*>(&limbs)
+        l[0] = mant % 1000000000
+        l[1] = mant / 1000000000
+        i64 n = 2
+        while e > 0 {
+            u64 carry = 0
+            i64 i = 0
+            while i < n {
+                u64 x = l[i] * 2 + carry
+                l[i] = x % 1000000000
+                carry = x / 1000000000
+                i = i + 1
+            }
+            if carry != 0 {
+                l[n] = carry
+                n = n + 1
+            }
+            e = e - 1
+        }
+        while n > 1 && l[n - 1] == 0 {
+            n = n - 1
+        }
+        i64 o = fmt_int(buf, cap, off, cast<i64>(l[n - 1]), false)
+        i64 k = n - 1
+        while k > 0 {
+            k = k - 1
+            u64 limb = l[k]
+            u64 d = 100000000
+            while d > 0 {
+                o = fmt_put(buf, cap, o, cast<i64>(limb / d) + 48)
+                limb = limb % d
+                d = d / 10
+            }
+        }
+        return o
+    }
+}
+
+// Append `v` with a fixed 6 fractional decimal places (`nan`, `inf`, `-inf`
+// for the non-finite values).
 fun [name(__ins_fmt_float)] fmt_float(u8* buf, i64 cap, i64 off, f64 v) -> i64 {
     unsafe {
         f64 a = v
         i64 o = off
+        if a != a {
+            o = fmt_put(buf, cap, o, 110)
+            o = fmt_put(buf, cap, o, 97)
+            return fmt_put(buf, cap, o, 110)
+        }
         if a < 0.0 {
             a = 0.0 - a
-            if o < cap {
-                buf[o] = 45
-                o = o + 1
+            o = fmt_put(buf, cap, o, 45)
+        }
+        if a > 1.7976931348623157e+308 {
+            o = fmt_put(buf, cap, o, 105)
+            o = fmt_put(buf, cap, o, 110)
+            return fmt_put(buf, cap, o, 102)
+        }
+        if a >= 9223372036854775808.0 {
+            // Integral already: no fraction to round.
+            o = fmt_bigfloat(buf, cap, o, a)
+            o = fmt_put(buf, cap, o, 46)
+            i64 z = 0
+            while z < 6 {
+                o = fmt_put(buf, cap, o, 48)
+                z = z + 1
             }
+            return o
         }
         i64 ipart = cast<i64>(a)
-        o = fmt_int(buf, cap, o, ipart, false)
-        if o < cap {
-            buf[o] = 46
-            o = o + 1
-        }
         f64 frac = a - cast<f64>(ipart)
-        i64 scaled = cast<i64>(frac * 1000000.0 + 0.5)
+        f64 t = frac * 1000000.0
+        i64 scaled = cast<i64>(t)
+        if t - cast<f64>(scaled) >= 0.5 {
+            scaled = scaled + 1
+        }
+        // Rounding the fraction up can carry into the integer part
+        // (1.9999999 -> 2.000000); otherwise the first digit would be ':'.
+        if scaled >= 1000000 {
+            scaled = scaled - 1000000
+            ipart = ipart + 1
+        }
+        o = fmt_int(buf, cap, o, ipart, false)
+        o = fmt_put(buf, cap, o, 46)
         // Emit exactly 6 fractional digits with leading zeros.
         i64 divisor = 100000
         while divisor > 0 {

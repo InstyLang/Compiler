@@ -1,0 +1,8 @@
+module main
+
+// expect-error: E2002
+
+fun main() -> i32 {
+    i64 h = @nosuchbuiltin(1)
+    return 0
+}

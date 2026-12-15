@@ -417,7 +417,13 @@ bool describeCallee(const Sema::FunctionInfo& info, const AbiInfo& abi,
         Types::TypeRef pty = info.paramTypes[i];
         if (isInt128Type(pty)) {
             // System V delivers a 16-byte integer as a register pair, low word
-            // first. Two i64 parameters, exactly like a two-eightbyte aggregate.
+            // first. Two i64 parameters, exactly like a two-eightbyte aggregate,
+            // and like one it goes on the stack whole when the pair does not fit.
+            if (gpCursor + 2 > abi.intArgRegs.size()) {
+                takeStack(ValType::I64);
+                takeStack(ValType::I64);
+                continue;
+            }
             if (!takeGp(ValType::I64)) return false;
             if (!takeGp(ValType::I64)) return false;
             continue;
@@ -426,6 +432,17 @@ bool describeCallee(const Sema::FunctionInfo& info, const AbiInfo& abi,
             const InstructionSelector::AggregateAbi cls = isel.classifyAggregate(pty);
             if (cls.inMemory) {
                 if (!takeGp(ValType::I64)) return false;  // hidden pointer
+                continue;
+            }
+            // Not enough registers left for every eightbyte: the whole value is
+            // passed on the stack and the registers stay free (see the selector).
+            if (!isel.aggregateFitsInArgRegs(cls, static_cast<unsigned>(gpCursor),
+                                             static_cast<unsigned>(xmmCursor))) {
+                for (const auto& eb : cls.eightbytes) {
+                    takeStack(eb.isSSE ? (eb.bytes <= 4 ? ValType::F32 : ValType::F64)
+                                       : ValType::I64);
+                }
+                if (abi.sharedArgRegIndex) { ++gpCursor; ++xmmCursor; }
                 continue;
             }
             for (const auto& eb : cls.eightbytes) {
@@ -2249,9 +2266,20 @@ FunctionBody buildStartShim(std::uint32_t mainIndex, bool mainReturnsI32,
 // globals are appended afterwards as pure address space. wasm zeroes memory on
 // instantiation, so that tail costs nothing in the module -- it is .bss without
 // needing a .bss.
+// A global's size: the selector's layout for aggregates (structs, tuples, sum
+// types), which scalarSizeAlign alone sizes as 8 bytes.
+SizeAlign globalSizeAlign(const InstructionSelector& isel, Types::TypeRef type) {
+    SizeAlign sa = scalarSizeAlign(type);
+    if (const std::uint64_t laidOut = isel.sizeOf(type); laidOut > sa.size) {
+        sa.size = laidOut;
+        sa.align = std::max(sa.align, isel.alignOf(type));
+    }
+    return sa;
+}
+
 void layoutData(const Sema::SemaResult& sema, const AST::ProgramRoot* program,
                 const std::vector<std::unique_ptr<MFunction>>& functions,
-                DataLayout& layout) {
+                const InstructionSelector& isel, DataLayout& layout) {
     std::uint32_t cursor = kDataBase;
 
     auto placeInitialized = [&](const std::string& symbol, const std::uint8_t* bytes,
@@ -2308,7 +2336,7 @@ void layoutData(const Sema::SemaResult& sema, const AST::ProgramRoot* program,
     std::vector<const Sema::GlobalInfo*> zeroInit;
     for (const auto& g : sema.globals) {
         if (!g.type || g.type->isError()) continue;
-        SizeAlign sa = scalarSizeAlign(g.type);
+        SizeAlign sa = globalSizeAlign(isel, g.type);
         if (sa.size == 0) sa.size = 1;
 
         Utilities::Int128 value{};
@@ -2336,7 +2364,7 @@ void layoutData(const Sema::SemaResult& sema, const AST::ProgramRoot* program,
 
     // Zero-initialized globals: address space only, no bytes in the module.
     for (const Sema::GlobalInfo* g : zeroInit) {
-        SizeAlign sa = scalarSizeAlign(g->type);
+        SizeAlign sa = globalSizeAlign(isel, g->type);
         if (sa.size == 0) sa.size = 1;
         cursor = alignUp(cursor, sa.align ? sa.align : 1);
         layout.symbolAddress[g->name] = cursor;
@@ -2895,11 +2923,25 @@ bool emitWasmModule(const Sema::SemaResult& sema, const EmitOptions& options,
             optimizeFunction(*fn, options.optLevel);
             definedSymbols.insert(symbol);
             pending.push_back(Pending{found->second, symbol, std::string()});
-            selected.push_back(std::move(fn));
 
             for (const auto& dep : runtimeSel.requestedRuntime()) {
                 if (!done.count(dep)) work.push_back(dep);
             }
+            // Helpers the helper calls directly (fmt_float -> fmt_put) are plain
+            // calls, not runtime requests: queue those too.
+            for (const auto& block : fn->blocks()) {
+                for (const auto& inst : block.insts) {
+                    if (inst.op != MOpcode::Call || inst.operands.empty() ||
+                        inst.operands[0].kind != OperandKind::Symbol) {
+                        continue;
+                    }
+                    const std::string& callee = inst.operands[0].symbol;
+                    if (runtimeByName.count(callee) && !done.count(callee)) {
+                        work.push_back(callee);
+                    }
+                }
+            }
+            selected.push_back(std::move(fn));
         }
     }
 
@@ -3005,7 +3047,7 @@ bool emitWasmModule(const Sema::SemaResult& sema, const EmitOptions& options,
     // Only the surviving functions' string constants are placed, so eliminating a
     // function reclaims its data too.
     DataLayout layout;
-    layoutData(sema, options.program, selected, layout);
+    layoutData(sema, options.program, selected, isel, layout);
 
     // --- resolve call targets --------------------------------------------
     // Scan every selected body for the symbols it calls. Anything not defined

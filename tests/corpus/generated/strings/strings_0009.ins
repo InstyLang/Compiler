@@ -1,0 +1,110 @@
+module main
+
+// Generated: std::string String edits and queries and std::str helpers,
+// checked against Python's str; run-time vs compile-time @hash.
+
+import std::string
+import std::str
+
+fun main() -> i32 {
+    String s = String()
+    s.append("az1yb")
+    if s.hash() != @hash("az1yb") { return 1 }
+    if !s.equals("az1yb") { return 2 }
+    if s.hash() != @hash("az1yb") { return 3 }
+    s.append("cbb")
+    if true {
+        String t = s.substring(7, 9)
+        if !t.equals("b") { return 4 }
+        if t.len() != 1 { return 5 }
+    }
+    s.push(57)
+    if !s.equals("az1ybcbb9") { return 6 }
+    if true {
+        String t = s.substring(5, (0 - 1))
+        if !t.equals("") { return 7 }
+        if t.len() != 0 { return 8 }
+    }
+    s.append(" c-bb")
+    s.append("bx aa101")
+    if !s.equals("az1ybcbb9 c-bbbx aa101") { return 9 }
+    if s.len() != 22 { return 10 }
+    if true {
+        String t = s.substring(20, 18)
+        if !t.equals("") { return 11 }
+        if t.len() != 0 { return 12 }
+    }
+    s.append("-a0y0xba")
+    s.push(122)
+    s.clear()
+    if true {
+        String c = s.clone()
+        c.append("b")
+        if !c.equals("b") { return 13 }
+    }
+    if !s.equals("") { return 14 }
+    if s.hash() != @hash("") { return 15 }
+    s.append("1c 9 yb")
+    s.clear()
+    s.append(" -9b091")
+    if s.starts_with(" -9") != true { return 16 }
+    if s.ends_with("bc") != false { return 17 }
+    s.push(97)
+    if true {
+        String t = s.substring(8, 5)
+        if !t.equals("") { return 18 }
+        if t.len() != 0 { return 19 }
+    }
+    s.push(97)
+    s.append("0b")
+    if s.hash() != @hash(" -9b091aa0b") { return 20 }
+    if s.find("91a") != 5 { return 21 }
+    if s.contains("91a") != true { return 22 }
+    s.append("c")
+    if true {
+        String t = s.substring(5, 6)
+        if !t.equals("9") { return 23 }
+        if t.len() != 1 { return 24 }
+    }
+    s.append("z0 9")
+    s.append_int(7)
+    if s.starts_with(" -9b091aa0b") != true { return 25 }
+    if s.ends_with("091aa0bcz0 97") != true { return 26 }
+    s.append("x aac")
+    if true {
+        String t = s.substring((0 - 1), 7)
+        if !t.equals(" -9b091") { return 27 }
+        if t.len() != 7 { return 28 }
+    }
+    s.append("x")
+    s.append_int(7)
+    s.append("yaz0z 0a")
+    if s.hash() != @hash(" -9b091aa0bcz0 97x aacx7yaz0z 0a") { return 29 }
+    s.push(98)
+    s.append("z")
+    text t = s.cstr()
+    if str.len(t) != 34 { return 30 }
+    if str.cmp(t, "bxb") != (0 - 1) { return 31 }
+    if str.eq(t, "bxb") != false { return 32 }
+    if str.index_of(t, 97) != 7 { return 33 }
+    if str.last_index_of(t, 97) != 31 { return 34 }
+    if str.count_byte(t, 97) != 6 { return 35 }
+    if str.index_of(t, 98) != 3 { return 36 }
+    if str.last_index_of(t, 98) != 32 { return 37 }
+    if str.count_byte(t, 98) != 3 { return 38 }
+    if str.index_of(t, 32) != 0 { return 39 }
+    if str.last_index_of(t, 32) != 29 { return 40 }
+    if str.count_byte(t, 32) != 4 { return 1 }
+    if str.index_of(t, 122) != 12 { return 2 }
+    if str.last_index_of(t, 122) != 33 { return 3 }
+    if str.count_byte(t, 122) != 4 { return 4 }
+    if str.index_of(t, 45) != 1 { return 5 }
+    if str.last_index_of(t, 45) != 1 { return 6 }
+    if str.count_byte(t, 45) != 1 { return 7 }
+    if "<${t}>" != "< -9b091aa0bcz0 97x aacx7yaz0z 0abz>" { return 8 }
+    if str.to_i64("42") != 42 { return 9 }
+    if str.to_i64("-999999") != (0 - 999999) { return 10 }
+    if str.to_i64("9223372036854775807") != 9223372036854775807 { return 11 }
+    if str.to_i64("280256355457") != 280256355457 { return 12 }
+    return 42
+}

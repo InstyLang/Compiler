@@ -1,0 +1,67 @@
+module main
+
+// Generated: [comptime(on)] functions, each called with constants
+// (compile-time VM) and with run-time values (compiled code).
+
+i64 ticks = 0
+
+fun tick(i64 x) -> i64 {
+    ticks = ticks + 1
+    return x
+}
+
+fun [comptime(on)] f0(i64 p0, i64 p1, i64 p2, i64 p3) -> i64 {
+    i64[8] arr
+    arr[0] = 0
+    arr[1] = 4
+    arr[2] = 8
+    arr[3] = 1
+    arr[4] = 5
+    arr[5] = 9
+    arr[6] = 2
+    arr[7] = 6
+    i64 v0 = arr[((arr[(7 & 7)] & p1) & 7)]
+    i64 v1 = (p0 >> (p0 & 63))
+    i64 v2 = p3
+    i64 v3 = ((0 - 1) / ((arr[(p3 & 7)] & 15) + 1))
+    arr[(((cast<i64>(100) >> (v0 & 63)) >> (arr[(p1 & 7)] & 63)) & 7)] = (arr[((0 * p3) & 7)] - ((0 + v2) % ((arr[(v2 & 7)] & 15) + 1)))
+    v3 = ((p0 % (((p3 >> (v2 & 63)) & 15) + 1)) / ((arr[((p0 & v1) & 7)] & 15) + 1))
+    arr[(((v2 - v0) | (v0 | p0)) & 7)] = v2
+    return ((p2 | v3) >> ((arr[(4 & 7)] ^ 7) & 63))
+}
+
+fun main() -> i32 {
+    u64 x0 = 0xfffffffffffffda0
+    if cast<u64>(f0(1, 1000, (0 - 77777), 1000)) != x0 { return 1 }
+    i64 a0_0 = 1
+    i64 a0_1 = 1000
+    i64 a0_2 = (0 - 77777)
+    i64 a0_3 = 1000
+    i64 r0 = f0(a0_0, a0_1, a0_2, a0_3)
+    if cast<u64>(r0) != x0 { return 2 }
+    u64 x1 = 0x00000000000000fb
+    if cast<u64>(f0(5, 5, 1000, (0 - 77777))) != x1 { return 3 }
+    i64 a1_0 = 5
+    i64 a1_1 = 5
+    i64 a1_2 = 1000
+    i64 a1_3 = (0 - 77777)
+    i64 r1 = f0(a1_0, a1_1, a1_2, a1_3)
+    if cast<u64>(r1) != x1 { return 4 }
+    u64 x2 = 0x0000000e1a9ea088
+    if cast<u64>(f0(1000, 1043113957668, 242304582178, 638733203500)) != x2 { return 5 }
+    i64 a2_0 = 1000
+    i64 a2_1 = 1043113957668
+    i64 a2_2 = 242304582178
+    i64 a2_3 = 638733203500
+    i64 r2 = f0(a2_0, a2_1, a2_2, a2_3)
+    if cast<u64>(r2) != x2 { return 6 }
+    u64 x3 = 0xffffffffffffffff
+    if cast<u64>(f0(5, 76321027346, (0 - 1), 5)) != x3 { return 7 }
+    i64 a3_0 = 5
+    i64 a3_1 = 76321027346
+    i64 a3_2 = (0 - 1)
+    i64 a3_3 = 5
+    i64 r3 = f0(a3_0, a3_1, a3_2, a3_3)
+    if cast<u64>(r3) != x3 { return 8 }
+    return 42
+}

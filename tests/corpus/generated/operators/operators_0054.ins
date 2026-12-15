@@ -1,0 +1,85 @@
+module main
+
+// Generated: a value class with overloaded arithmetic, comparison and
+// index operators in random expression trees.
+
+// Integers modulo 7 with overloaded operators.
+class Mod {
+    i64 v
+    constructor(i64 x) {
+        i64 r = x % 7
+        if r < 0 {
+            r = r + 7
+        }
+        this.v = r
+    }
+    operator +(Mod o) -> Mod {
+        return Mod(this.v + o.v)
+    }
+    operator -(Mod o) -> Mod {
+        return Mod(this.v - o.v)
+    }
+    operator *(Mod o) -> Mod {
+        return Mod(this.v * o.v)
+    }
+    operator ^(Mod o) -> Mod {
+        return Mod(this.v * 2 + o.v * 3)
+    }
+    operator ==(Mod o) -> bool {
+        return this.v == o.v
+    }
+    operator <(Mod o) -> bool {
+        return this.v < o.v
+    }
+    operator [](i64 i) -> i64 {
+        return this.v * 10 + i
+    }
+}
+
+fun main() -> i32 {
+    Mod a = Mod((0 - 327396138))
+    Mod b = Mod(28189714)
+    Mod c = Mod(886581690)
+    Mod d = Mod(92164502)
+    Mod r0 = a
+    if r0.v != 1 { return 1 }
+    if (r0 == b) != false { return 2 }
+    if (r0 < b) != false { return 3 }
+    if r0[7] != 17 { return 4 }
+    Mod r1 = (((b + a) - (b ^ c)) - c)
+    if r1.v != 4 { return 5 }
+    if (r1 == b) != false { return 6 }
+    if (r1 < b) != false { return 7 }
+    if r1[6] != 46 { return 8 }
+    Mod r2 = ((((b * b) + c) - (d * (c + d))) - (((a + a) * (a * d)) ^ (c ^ (a ^ a))))
+    if r2.v != 3 { return 9 }
+    if (r2 == d) != true { return 10 }
+    if (r2 < d) != false { return 11 }
+    if r2[9] != 39 { return 12 }
+    Mod r3 = c
+    if r3.v != 1 { return 13 }
+    if (r3 == c) != true { return 14 }
+    if (r3 < c) != false { return 15 }
+    if r3[2] != 12 { return 16 }
+    Mod r4 = d
+    if r4.v != 3 { return 17 }
+    if (r4 == a) != false { return 18 }
+    if (r4 < a) != false { return 19 }
+    if r4[2] != 32 { return 20 }
+    Mod r5 = (((c - a) + (c * c)) ^ ((b - b) + c))
+    if r5.v != 5 { return 21 }
+    if (r5 == d) != false { return 22 }
+    if (r5 < d) != false { return 23 }
+    if r5[5] != 55 { return 24 }
+    Mod r6 = (d ^ b)
+    if r6.v != 6 { return 25 }
+    if (r6 == b) != false { return 26 }
+    if (r6 < b) != false { return 27 }
+    if r6[1] != 61 { return 28 }
+    Mod r7 = (((d + d) + (c + b)) + a)
+    if r7.v != 1 { return 29 }
+    if (r7 == d) != false { return 30 }
+    if (r7 < d) != true { return 31 }
+    if r7[6] != 16 { return 32 }
+    return 42
+}

@@ -32,6 +32,17 @@ struct VmValue {
 
 class ComptimeVM {
 public:
+    // errorOut of a run that exceeded the step budget. Not a compile error: the
+    // call is left to run at run time instead of being folded.
+    static constexpr const char* kStepLimitError =
+        "comptime VM: execution step limit exceeded";
+    // Prefix of errorOut when the function calls something the VM was not given
+    // (a function that is not comptime). Also not a compile error.
+    static constexpr const char* kUnresolvableCallError = "comptime VM: unresolvable call to";
+    // Prefix of errorOut when the function uses something the VM does not model.
+    static constexpr const char* kUnsupportedError = "comptime VM: unsupported";
+    bool hasFunction(const std::string& name) const { return functions_.count(name) != 0; }
+
     ComptimeVM();
 
     // Register an MFunction by symbol/name so calls can dispatch to it
@@ -58,24 +69,37 @@ public:
 private:
     struct StackFrame {
         std::shared_ptr<MFunction> fn;
-        std::vector<VmValue> vregs;
-        std::unordered_map<PhysReg, uint64_t> physRegs;
-        uint64_t rax = 0;
-        double xmm0 = 0.0;
-        std::uint64_t frameBase = 0; // offset in memory_
-        std::uint32_t currentBlock = 0;
-        std::size_t currentInst = 0;
-        int flags = 0; // compare result: -1, 0, 1, or unordered
+        std::vector<std::uint64_t> vregs;      // integer value or float bit pattern
+        std::unordered_map<int, std::uint64_t> gpr;  // PhysReg -> value
+        std::unordered_map<int, std::uint64_t> xmm;  // XmmReg -> bit pattern
+        std::vector<std::uint64_t> slotAddr;   // VM address of each frame slot
+        std::uint64_t outgoingBase = 0;        // where this frame's calls put stack args
+        std::uint64_t incomingBase = 0;        // where this frame's own stack args are
+        std::uint64_t savedSp = 0;
+        bool zf = false, sf = false, cf = false, of = false, pf = false;  // x86 flags
     };
+
+    static constexpr std::uint64_t kNullGuard = 4096;       // no valid address below
+    static constexpr std::uint64_t kStackLimit = 64 * 1024; // frames stay above this
+    static constexpr std::size_t kStepLimit = 1000000;      // across all frames
+    static constexpr int kMaxDepth = 2000;
 
     std::unordered_map<std::string, std::shared_ptr<MFunction>> functions_;
     std::vector<std::uint8_t> memory_;
-    std::uint64_t heapCursor_ = 1024 * 1024; // start heap at 1MB
-    std::uint64_t stackCursor_ = 1024 * 1024; // stack grows down from 1MB
+    std::uint64_t sp_ = 0;
+    std::size_t steps_ = 0;
+    int depth_ = 0;
 
-    bool runFrame(StackFrame& frame, VmValue& returnVal, std::string& errorOut);
-    std::uint64_t evalOperandInt(const StackFrame& frame, const MOperand& op);
-    double evalOperandFloat(const StackFrame& frame, const MOperand& op);
+    bool enterFrame(StackFrame& f, const std::shared_ptr<MFunction>& fn,
+                    std::uint64_t incomingBase, std::string& errorOut);
+    bool runFrame(StackFrame& f, std::string& errorOut);
+    bool readOp(const StackFrame& f, const MOperand& op, std::uint64_t& out, std::string& errorOut);
+    bool writeOp(StackFrame& f, const MOperand& op, std::uint64_t v, std::string& errorOut);
+    bool slotAddress(const StackFrame& f, std::uint32_t slot, std::uint64_t& out, std::string& errorOut);
+    bool load(std::uint64_t addr, unsigned width, std::uint64_t& out, std::string& errorOut);
+    bool store(std::uint64_t addr, unsigned width, std::uint64_t v, std::string& errorOut);
+    static bool condHolds(const StackFrame& f, Cond c);
+    static bool fail(std::string& errorOut, const std::string& what);
 };
 
 } // namespace Backend

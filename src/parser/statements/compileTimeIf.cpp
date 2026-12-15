@@ -6,7 +6,7 @@
 AST::NodePtr ecxParseCondition(Parser& parser);
 
 AST::NodePtr Parser::parseCompileTimeIf() {
-    const Token& start = current();
+    const Token start = current();
     expect(TokenType::Hash, "E1460", "'#' to begin a compile-time directive");
     match(TokenType::Hash);
 

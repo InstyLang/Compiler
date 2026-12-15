@@ -1,6 +1,7 @@
 #pragma once
 
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -95,6 +96,9 @@ using NodeList = std::vector<std::shared_ptr<ExprAST>>;
 struct ProgramRoot : ExprAST {
     std::string moduleName;
     std::vector<std::string> imports;
+    // `import a::b as x` records x -> "a::b". Qualifiers resolve through this
+    // before they are compared with the module path.
+    std::map<std::string, std::string> importAliases;
     NodeList body;
     NodeType nodeType() const override { return NodeType::ProgramRoot; }
 };
@@ -192,6 +196,9 @@ struct WhenStatement : ExprAST {
 // fields to fresh locals scoped to the arm body.
 struct SwitchArm {
     std::string variant;               // variant name (empty for the `_` arm)
+    // Further variants of a multi-pattern arm, `A | B | C => ...` (variant is
+    // A). Such an arm binds no payload.
+    std::vector<std::string> alternatives;
     std::vector<std::string> bindings; // payload binding names (may be empty)
     NodeList body;
     bool isDefault = false;
@@ -423,6 +430,11 @@ struct LambdaExpr : ExprAST {
     std::shared_ptr<FunctionDeclaration> function;  // lifted function (owns body)
     std::vector<std::string> captures;              // enclosing variables captured
     std::string envStructName;                      // name of the env struct (if capturing)
+    // Lift as a closure (an env pointer whose first word is the code) even with
+    // no captures: set by sema for a lambda that initializes a `closure<...>`.
+    bool forceClosure = false;
+    // Set by sema: the lambda's value is a closure (captures or forceClosure).
+    bool isClosure = false;
     NodeType nodeType() const override { return NodeType::Lambda; }
 };
 

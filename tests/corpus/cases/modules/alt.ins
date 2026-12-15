@@ -1,0 +1,7 @@
+// helper-module (imported by modules_alias.ins)
+module alt
+
+// Same name as geo.twice: callers must say which one they mean.
+export fun twice(i64 v) -> i64 {
+    return v * 3
+}

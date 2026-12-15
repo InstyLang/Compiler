@@ -4,7 +4,7 @@
 #include <memory>
 
 AST::NodePtr Parser::parseUnary() {
-    const Token& start = current();
+    const Token start = current();
 
     if (check(TokenType::Bang) || check(TokenType::Minus)) {
         std::string op = current().value;

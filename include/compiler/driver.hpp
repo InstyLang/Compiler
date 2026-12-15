@@ -59,6 +59,7 @@ private:
 
     int runCheckOnly();
     int runEmitTokens();
+    int runDumpAst();
     int runEmitAst();
     // checkOnly stops after every module has been parsed and semantically
     // checked, before any artifact is produced. It still walks the import graph

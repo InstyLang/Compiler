@@ -1,0 +1,133 @@
+// Built-in targets and `@targetIs`: a port of include/utilities/target.hpp
+// (the parts the front end reads) and Comptime::targetMatches.
+
+module target
+
+import std::str
+import std::string
+
+export class Target {
+    text cli_name
+    text arch
+    text os
+    text abi
+    bool is_windows_like
+    bool is_apple
+    bool is_efi
+    bool is_instantos
+    bool is_wasm
+    bool freestanding
+    bool known
+
+    constructor() {
+        this.cli_name = ""
+        this.arch = ""
+        this.os = ""
+        this.abi = ""
+        this.is_windows_like = false
+        this.is_apple = false
+        this.is_efi = false
+        this.is_instantos = false
+        this.is_wasm = false
+        this.freestanding = false
+        this.known = false
+    }
+
+    fun is_linux() -> bool {
+        // TargetSpec::isLinux: the os, or the built-in Linux kind.
+        return str.eq(this.os, "linux") || str.eq(this.cli_name, "x86_64_linux")
+    }
+}
+
+fun set(Target* t, text cli, text arch, text os, text abi, bool windows, bool apple,
+        bool efi, bool instantos, bool freestanding) -> void {
+    t.cli_name = cli
+    t.arch = arch
+    t.os = os
+    t.abi = abi
+    t.is_windows_like = windows
+    t.is_apple = apple
+    t.is_efi = efi
+    t.is_instantos = instantos
+    t.freestanding = freestanding
+    t.known = true
+}
+
+// targetSpecFromCliName, for the built-in names. `known` stays false for
+// anything else (a target .toml is not supported yet).
+export fun find_target(text name, Target* t) -> void {
+    if str.eq(name, "x86_64_linux") {
+        set(t, "x86_64_linux", "x86_64", "linux", "gnu", false, false, false, false, true)
+    } else if str.eq(name, "x86_64_mac") {
+        set(t, "x86_64_mac", "x86_64", "macos", "", false, true, false, false, false)
+    } else if str.eq(name, "arm64_mac") {
+        set(t, "arm64_mac", "arm64", "macos", "", false, true, false, false, false)
+    } else if str.eq(name, "x86_64_windows") {
+        set(t, "x86_64_windows", "x86_64", "windows", "msvc", true, false, false, false, false)
+    } else if str.eq(name, "x86_64_efi") {
+        set(t, "x86_64_efi", "x86_64", "uefi", "efi", true, false, true, false, true)
+    } else if str.eq(name, "x86_64_instantos") || str.eq(name, "instant_os") ||
+              str.eq(name, "instantos") {
+        set(t, "x86_64_instantos", "x86_64", "instantos", "instantos", false, false, false,
+            true, false)
+    } else if str.eq(name, "wasm32_wasi") || str.eq(name, "wasm32-wasi") ||
+              str.eq(name, "wasi") || str.eq(name, "wasm32") || str.eq(name, "wasm") {
+        set(t, "wasm32_wasi", "wasm32", "wasi", "", false, false, false, false, false)
+        t.is_wasm = true
+    } else if str.eq(name, "wasm32_freestanding") || str.eq(name, "wasm32-freestanding") ||
+              str.eq(name, "wasm32_unknown") || str.eq(name, "wasm32-unknown-unknown") {
+        set(t, "wasm32_freestanding", "wasm32", "unknown", "", false, false, false, false,
+            false)
+        t.is_wasm = true
+    }
+}
+
+fun lower(u8[] s) -> String {
+    String out = String()
+    for b in s {
+        if b >= 'A' && b <= 'Z' {
+            out.push(b + 32)
+        } else {
+            out.push(b)
+        }
+    }
+    return out
+}
+
+fun text_bytes(text t) -> u8[] {
+    unsafe { return t[0..str.len(t)] }
+}
+
+fun same(String* a, text b) -> bool {
+    String lb = lower(text_bytes(b))
+    return a.equals(lb.cstr())
+}
+
+// Comptime::targetMatches: the target's arch, os, CLI name or abi, compared
+// case-insensitively, or one of the family aliases.
+export fun target_matches(Target* t, u8[] raw) -> bool {
+    String name = lower(raw)
+    if name.len() == 0 { return false }
+    if same(&name, t.arch) { return true }
+    if same(&name, t.os) { return true }
+    if same(&name, t.cli_name) { return true }
+    if same(&name, t.abi) { return true }
+
+    if name.equals("wasm") { return t.is_wasm }
+    if name.equals("windows") { return t.is_windows_like }
+    if name.equals("unix") || name.equals("posix") { return t.is_linux() || t.is_apple }
+    if name.equals("apple") || name.equals("darwin") { return t.is_apple }
+    if name.equals("linux") { return t.is_linux() }
+    if name.equals("uefi") || name.equals("efi") { return t.is_efi }
+    if name.equals("instantos") { return t.is_instantos }
+    if name.equals("freestanding") { return t.freestanding }
+    if name.equals("x86_64") || name.equals("x64") {
+        String a = lower(text_bytes(t.arch))
+        return a.equals("x86_64")
+    }
+    if name.equals("arm64") || name.equals("aarch64") {
+        String a = lower(text_bytes(t.arch))
+        return a.equals("arm64") || a.equals("aarch64")
+    }
+    return false
+}

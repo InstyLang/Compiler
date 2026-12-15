@@ -1,0 +1,49 @@
+module main
+
+// Regressions in argument passing:
+//  - a register-classified struct that did not fit the remaining argument
+//    registers was rejected ("would split across registers and the stack"):
+//    on Win64 even a 4-byte struct as the 5th argument. It now goes on the
+//    stack whole (System V) or in its 8-byte stack slot (Win64), and later
+//    arguments still get the registers that were left;
+//  - after a scalar went on the stack, the callee thought a following SSE
+//    struct did not fit either and read it from the stack;
+//  - a 3-byte struct was stored as 4 bytes into a 3-byte frame slot;
+//  - a System V i128 with one register left was split register/stack by the
+//    caller but read from the stack by the callee.
+
+struct S1 { i32 a }
+struct S3 { u8 a, u8 b, u8 c }
+struct S4 { i64 a, i64 b }
+struct S6 { f64 a, f64 b }
+
+fun f(i64 a, i64 b, i64 c, i64 d, i64 e, S4 s, i64 g) -> i64 {
+    return a + b * 10 + c * 100 + d * 1000 + e * 10000 + s.a * 100000 + s.b * 1000000 + g * 10000000
+}
+
+fun w(i64 a, i64 b, i64 c, i64 d, S1 s, S3 t, i64 g) -> i64 {
+    return a + b + c + d + cast<i64>(s.a) * 10 + cast<i64>(t.a) * 1000 + cast<i64>(t.c) * 100000 + g * 100000000
+}
+
+fun h(i64 q0, i64 q1, i64 q2, i64 q3, i64 q4, i64 q5, i64 q6, S6 q7) -> i64 {
+    return q6 + cast<i64>(q7.a * 10.0) + cast<i64>(q7.b * 1000.0)
+}
+
+fun wide(i64 a, i64 b, i64 c, i64 d, i64 e, i128 x, i64 f) -> i64 {
+    i128 hi = x >> 64
+    return a + b + c + d + e + cast<i64>(x) + cast<i64>(hi) * 1000 + f * 100000
+}
+
+fun main() -> i32 {
+    S4 s = S4{ a: 6, b: 7 }
+    if f(1, 2, 3, 4, 5, s, 8) != 87654321 { return 1 }
+    S1 one = S1{ a: 9 }
+    S3 three = S3{ a: 197, b: 70, c: 93 }
+    if w(1, 1, 1, 1, one, three, 4) != 4 + 90 + 197000 + 9300000 + 400000000 { return 2 }
+    S6 t = S6{ a: 8.0, b: 9.0 }
+    if h(1, 2, 3, 4, 5, 6, 7, t) != 7 + 80 + 9000 { return 3 }
+    i128 big = 7
+    big = (big << 64) + 5
+    if wide(1, 1, 1, 1, 1, big, 3) != 5 + 5 + 7000 + 300000 { return 4 }
+    return 42
+}

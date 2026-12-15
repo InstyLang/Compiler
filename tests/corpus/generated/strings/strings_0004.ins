@@ -1,0 +1,115 @@
+module main
+
+// Generated: std::string String edits and queries and std::str helpers,
+// checked against Python's str; run-time vs compile-time @hash.
+
+import std::string
+import std::str
+
+fun main() -> i32 {
+    String s = String()
+    s.append("0c9c-x1")
+    if true {
+        String t = s.substring(4, 4)
+        if !t.equals("") { return 1 }
+        if t.len() != 0 { return 2 }
+    }
+    s.append_int(0)
+    s.clear()
+    if true {
+        String c = s.clone()
+        c.append("-1a")
+        if !c.equals("-1a") { return 3 }
+    }
+    if !s.equals("") { return 4 }
+    s.append("yza-9")
+    s.append_int((0 - 9223372036854775807 - 1))
+    if s.len() != 25 { return 5 }
+    s.append_int(7)
+    s.append_int((0 - 9223372036854775807 - 1))
+    s.append("")
+    s.append_int(0)
+    if s.len() != 47 { return 6 }
+    s.append_int((0 - 1))
+    s.append("00azb")
+    if s.hash() != @hash("yza-9-92233720368547758087-92233720368547758080-100azb") { return 7 }
+    s.append("a")
+    if s.byte_at(1) != 122 { return 8 }
+    if s.byte_at(21) != 53 { return 9 }
+    if s.hash() != @hash("yza-9-92233720368547758087-92233720368547758080-100azba") { return 10 }
+    if s.find("0 ") != (0 - 1) { return 11 }
+    if s.contains("0 ") != false { return 12 }
+    if true {
+        String t = s.substring(40, 23)
+        if !t.equals("") { return 13 }
+        if t.len() != 0 { return 14 }
+    }
+    if s.byte_at(27) != 57 { return 15 }
+    if s.hash() != @hash("yza-9-92233720368547758087-92233720368547758080-100azba") { return 16 }
+    if s.len() != 55 { return 17 }
+    s.append_int((0 - 9223372036854775807 - 1))
+    if s.hash() != @hash("yza-9-92233720368547758087-92233720368547758080-100azba-9223372036854775808") { return 18 }
+    if true {
+        String t = s.substring(48, 12)
+        if !t.equals("") { return 19 }
+        if t.len() != 0 { return 20 }
+    }
+    s.append("aax")
+    if true {
+        String t = s.substring(76, 9)
+        if !t.equals("") { return 21 }
+        if t.len() != 0 { return 22 }
+    }
+    if s.len() != 78 { return 23 }
+    if s.byte_at(42) != 53 { return 24 }
+    if s.find("-") != 3 { return 25 }
+    if s.contains("-") != true { return 26 }
+    s.push(98)
+    s.append("z")
+    s.append("b")
+    if s.starts_with("-az") != false { return 27 }
+    if s.ends_with("223372036854775808aaxbzb") != true { return 28 }
+    if !s.equals("yza-9-92233720368547758087-92233720368547758080-100azba-9223372036854775808aaxbzb") { return 29 }
+    if s.find("-") != 3 { return 30 }
+    if s.contains("-") != true { return 31 }
+    if s.starts_with("yza-9-92233720368547758087-92233720368547758080-100azba-9223372036854") != true { return 32 }
+    if s.ends_with("1b") != false { return 33 }
+    if s.find("337") != 9 { return 34 }
+    if s.contains("337") != true { return 35 }
+    if s.starts_with("yza-9-92233720368547758087-92233720368547758080-100azba-9223372036854775808aaxb") != true { return 36 }
+    if s.ends_with("1 ") != false { return 37 }
+    s.append("b-a")
+    s.push(49)
+    if !s.equals("yza-9-92233720368547758087-92233720368547758080-100azba-9223372036854775808aaxbzbb-a1") { return 38 }
+    if true {
+        String c = s.clone()
+        c.append("-")
+        if !c.equals("yza-9-92233720368547758087-92233720368547758080-100azba-9223372036854775808aaxbzbb-a1-") { return 39 }
+    }
+    if !s.equals("yza-9-92233720368547758087-92233720368547758080-100azba-9223372036854775808aaxbzbb-a1") { return 40 }
+    text t = s.cstr()
+    if str.len(t) != 85 { return 1 }
+    if str.cmp(t, "ababc") != 1 { return 2 }
+    if str.eq(t, "ababc") != false { return 3 }
+    if str.index_of(t, 97) != 2 { return 4 }
+    if str.last_index_of(t, 97) != 83 { return 5 }
+    if str.count_byte(t, 97) != 6 { return 6 }
+    if str.index_of(t, 98) != 53 { return 7 }
+    if str.last_index_of(t, 98) != 81 { return 8 }
+    if str.count_byte(t, 98) != 4 { return 9 }
+    if str.index_of(t, 32) != (0 - 1) { return 10 }
+    if str.last_index_of(t, 32) != (0 - 1) { return 11 }
+    if str.count_byte(t, 32) != 0 { return 12 }
+    if str.index_of(t, 122) != 1 { return 13 }
+    if str.last_index_of(t, 122) != 79 { return 14 }
+    if str.count_byte(t, 122) != 3 { return 15 }
+    if str.index_of(t, 45) != 3 { return 16 }
+    if str.last_index_of(t, 45) != 82 { return 17 }
+    if str.count_byte(t, 45) != 6 { return 18 }
+    if "<${t}>" != "<yza-9-92233720368547758087-92233720368547758080-100azba-9223372036854775808aaxbzbb-a1>" { return 19 }
+    if str.to_i64("0") != 0 { return 20 }
+    if str.to_i64("42") != 42 { return 21 }
+    if str.to_i64("9223372036854775807") != 9223372036854775807 { return 22 }
+    if str.to_i64("0") != 0 { return 23 }
+    return 42
+}

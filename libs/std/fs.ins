@@ -5,7 +5,8 @@
 //
 //   linux    raw syscalls (read=0, write=1, open=2, close=3)
 //   wasm     WASI preview1 path_open / fd_read / fd_write / fd_close
-//   windows  CreateFileA / ReadFile / WriteFile / CloseHandle
+//   windows  CreateFileW / ReadFile / WriteFile / CloseHandle; paths are UTF-8,
+//            converted to UTF-16 (std::wide)
 //
 // Each primitive selects its implementation with a compile-time `#if`, so only
 // the branch matching the target is analyzed or compiled.
@@ -23,6 +24,7 @@ module fs
 import std::syscall
 
 import std::string
+import std::wide
 
 // --- platform entry points -------------------------------------------------
 // Declared unconditionally; an extern only becomes an import if it is called,
@@ -37,14 +39,17 @@ extern fun [dll("wasi_snapshot_preview1")] fd_write(
     i32 fd, u8* iovs, i32 iovs_len, u32* nwritten) -> i32
 extern fun [dll("wasi_snapshot_preview1")] fd_close(i32 fd) -> i32
 
-extern fun [dll("kernel32.dll")] CreateFileA(
-    text name, u32 access, u32 share, void* security,
+extern fun [dll("kernel32.dll")] CreateFileW(
+    u16* name, u32 access, u32 share, void* security,
     u32 disposition, u32 flags, u64 templateFile) -> u64
 extern fun [dll("kernel32.dll")] ReadFile(
     u64 handle, void* buffer, u32 count, u32* read, void* overlapped) -> bool
 extern fun [dll("kernel32.dll")] WriteFile(
     u64 handle, void* buffer, u32 count, u32* written, void* overlapped) -> bool
 extern fun [dll("kernel32.dll")] CloseHandle(u64 handle) -> bool
+extern fun [dll("kernel32.dll")] GetFileAttributesW(u16* name) -> u32
+extern fun [dll("wasi_snapshot_preview1")] path_filestat_get(
+    i32 fd, i32 flags, u8* path, i32 path_len, u8* filestat) -> i32
 
 // WASI's scatter/gather buffer descriptor: two 32-bit fields on wasm32.
 struct Ciovec {
@@ -94,8 +99,10 @@ export fun open(text path, i64 flags) -> i64 {
                 access = 0x40000000            // GENERIC_WRITE
                 disposition = 2                // CREATE_ALWAYS
             }
-            u64 handle = CreateFileA(path, access, 1, cast<void*>(0),
+            u16* wpath = wide.to_wide(path)
+            u64 handle = CreateFileW(wpath, access, 1, cast<void*>(0),
                                      disposition, 128, 0)
+            @free(cast<u8*>(wpath))
             // INVALID_HANDLE_VALUE is (HANDLE)-1.
             if handle == 0xFFFFFFFFFFFFFFFF {
                 return 0 - 1
@@ -195,6 +202,61 @@ export fun close(i64 fd) -> i64 {
             return syscall.sys1(3, fd)
         }
     }
+}
+
+// What `path` names: 0 nothing (or not accessible), 1 a regular file, 2 a
+// directory, 3 something else (a device, a socket, ...). Symlinks are followed.
+fun path_kind(text path) -> i32 {
+    #if @targetIs("wasm") {
+        unsafe {
+            // __wasi_filestat_t: dev u64, ino u64, filetype u8 at offset 16
+            // (3 = directory, 4 = regular file). Relative to preopen 3.
+            u8[64] st
+            i32 rc = path_filestat_get(3, 1, cast<u8*>(path), cast<i32>(str.len(path)), st.ptr)
+            if rc != 0 {
+                return 0
+            }
+            if st[16] == 4 { return 1 }
+            if st[16] == 3 { return 2 }
+            return 3
+        }
+    } #else if @targetIs("windows") {
+        unsafe {
+            u16* wpath = wide.to_wide(path)
+            u32 attrs = GetFileAttributesW(wpath)
+            @free(cast<u8*>(wpath))
+            if attrs == 0xFFFFFFFF {           // INVALID_FILE_ATTRIBUTES
+                return 0
+            }
+            if (attrs & 16) != 0 {             // FILE_ATTRIBUTE_DIRECTORY
+                return 2
+            }
+            return 1
+        }
+    } #else {
+        unsafe {
+            // stat(2); st_mode is the u32 at offset 24 of struct stat.
+            u8[144] st
+            if syscall.sys2(4, cast<i64>(path), cast<i64>(st.ptr)) != 0 {
+                return 0
+            }
+            u32 mode = ~cast<u32*>(st.ptr + 24)
+            u32 fmt = mode & 61440             // S_IFMT
+            if fmt == 32768 { return 1 }       // S_IFREG
+            if fmt == 16384 { return 2 }       // S_IFDIR
+            return 3
+        }
+    }
+}
+
+// Whether `path` is an existing regular file.
+export fun file_exists(text path) -> bool {
+    return path_kind(path) == 1
+}
+
+// Whether `path` is an existing directory.
+export fun dir_exists(text path) -> bool {
+    return path_kind(path) == 2
 }
 
 // --- convenience -----------------------------------------------------------

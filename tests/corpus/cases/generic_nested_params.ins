@@ -1,0 +1,53 @@
+module main
+
+// Regression: a generic function whose parameter names the type parameter
+// inside another generic type (`Vector<T>*`, `Box<T>[]`) was never
+// substituted -- only a leading `T` was -- and a pointer/array/slice of a
+// generic class instance did not resolve, so `sumv<P>(&vp)` was rejected
+// ("has type Vector_P*, expected Vector<T>*").
+
+import std::vec
+
+struct P { i64 x, i64 y }
+
+class Box<T> {
+    T v
+    constructor(T x) { this.v = x }
+    fun get() -> T { return this.v }
+}
+
+fun count<T>(Vector<T>* v) -> i64 {
+    return v.len()
+}
+
+fun first<T>(Vector<T>* v) -> T {
+    return v.get(0)
+}
+
+fun open<T>(Box<T>* b) -> T {
+    return b.get()
+}
+
+fun pick<T>(bool first, T a, T b) -> T {
+    if first { return a }
+    return b
+}
+
+fun main() -> i32 {
+    P a = P{ x: 1, y: 2 }
+    P b = P{ x: 3, y: 4 }
+    Vector<P> vp = Vector<P>()
+    vp.push(a)
+    vp.push(b)
+    if count<P>(&vp) != 2 { return 1 }
+    if first<P>(&vp).y != 2 { return 2 }
+    Vector<i64> vi = Vector<i64>()
+    vi.push(40)
+    if first<i64>(&vi) != 40 { return 3 }
+    Box<P> bp = Box<P>(b)
+    if open<P>(&bp).x != 3 { return 4 }
+    if pick<P>(false, a, b).x != 3 { return 5 }
+    i8 n = pick<i8>(false, 1, -5)
+    if cast<i64>(n) != (0 - 5) { return 6 }
+    return 42
+}

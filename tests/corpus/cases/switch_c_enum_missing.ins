@@ -1,0 +1,15 @@
+module main
+
+// expect-error: E2014
+
+enum Color { Red, Green, Blue }
+
+fun f(Color c) -> i32 {
+    switch c {
+        Red => return 1
+        Green => return 2
+    }
+    return 0
+}
+
+fun main() -> i32 { return f(Blue) }

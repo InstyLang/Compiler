@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <backend/coff_writer.hpp>
+#include <backend/mir_dump.hpp>
 #include <backend/const_eval.hpp>
 #include <backend/elf_writer.hpp>
 #include <backend/macho_writer.hpp>
@@ -34,7 +35,7 @@ namespace {
 // path (core.cpp:386-419): integer-constant initializers are honored; floats/
 // strings/structs/arrays/non-constant expressions are zero-initialized.
 void emitGlobals(const Sema::SemaResult& sema, const AST::ProgramRoot* program,
-                 MachineCode& code) {
+                 const InstructionSelector& isel, MachineCode& code) {
     if (sema.globals.empty()) return;
 
     // Map global name -> its AST initializer (SemaResult::GlobalInfo drops it).
@@ -57,6 +58,14 @@ void emitGlobals(const Sema::SemaResult& sema, const AST::ProgramRoot* program,
             continue;
         }
         SizeAlign sa = scalarSizeAlign(g.type);
+        // Aggregates (structs, tuples, sum types, arrays of them) are laid out
+        // by the selector, which places their fields; scalarSizeAlign only
+        // knows scalars and answered 8 for them, so writing a later field ran
+        // into the next global. Take the selector's layout when it is larger.
+        if (const std::uint64_t laidOut = isel.sizeOf(g.type); laidOut > sa.size) {
+            sa.size = laidOut;
+            sa.align = std::max(sa.align, isel.alignOf(g.type));
+        }
         if (sa.size == 0) sa.size = 1;
         const SymbolBinding binding =
             g.isExported ? SymbolBinding::Global : SymbolBinding::Local;
@@ -362,13 +371,17 @@ std::unique_ptr<MFunction> buildAesHashFn(const AbiInfo& abi) {
 // hash helper), whose pinned physical registers must survive verbatim.
 bool emitFunctionBody(MFunction& fn, MachineCode& code, const AbiInfo& abiInfo,
                       int optLevel, bool optimize, std::string& err) {
+    std::ostream* dump = mirDump();
+    if (dump) *dump << dumpMFunction(fn, "isel");
     if (optimize) {
         // Run while the function is still in virtual-register form so the
         // allocator sees less pressure.
         optimizeFunction(fn, optLevel);
+        if (dump) *dump << dumpMFunction(fn, "opt");
     }
     LinearScanAllocator ra(abiInfo);
     Allocation alloc = ra.run(fn);
+    if (dump) *dump << dumpAllocation(fn, alloc) << dumpMFunction(fn, "post-ra");
     Lowering low(code, abiInfo);
     return low.emit(fn, alloc, err);
 }
@@ -411,7 +424,7 @@ bool emitModuleObject(const Sema::SemaResult& sema, Abi abi, ObjectFormat format
 
     // Module-level globals first: they define data symbols that function bodies
     // reference by name (a RIP-relative Lea/Load/Store against the symbol).
-    emitGlobals(sema, program, code);
+    emitGlobals(sema, program, isel, code);
 
     // Selects, register-allocates and lowers one function into `code`, appending
     // its body to .text. Returns false (and fills `errorOut`) on failure.
@@ -651,6 +664,14 @@ bool emitModuleObject(const Sema::SemaResult& sema, Abi abi, ObjectFormat format
             for (const auto& dep : runtimeSel.requestedRuntime()) {
                 if (done.find(dep) == done.end()) work.push_back(dep);
             }
+            // ...and helpers it calls directly (fmt_float -> fmt_int/fmt_put):
+            // ordinary calls are not "requests", they only leave an undefined
+            // symbol behind.
+            for (const auto& s : code.symbols) {
+                if (!s.defined && runtimeByName.count(s.name) && !done.count(s.name)) {
+                    work.push_back(s.name);
+                }
+            }
         }
     }
 
@@ -757,7 +778,8 @@ bool emitModuleObject(const Sema::SemaResult& sema, Abi abi, ObjectFormat format
         const std::uint16_t subsystem = (shim == EntryShim::Efi)
                                             ? PeWriter::kSubsystemEfiApplication
                                             : PeWriter::kSubsystemConsole;
-        ok = PeWriter::write(code, outPath, effectiveEntry, errorOut, subsystem);
+        ok = PeWriter::write(code, outPath, effectiveEntry, errorOut, subsystem,
+                             target ? target->stackSize : 0);
     } else if (format == ObjectFormat::Coff) {
         ok = CoffWriter::write(code, outPath, errorOut);
     } else if (format == ObjectFormat::MachO) {

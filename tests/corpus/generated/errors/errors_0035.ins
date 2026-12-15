@@ -1,0 +1,8 @@
+module main
+
+// expect-error: E2016
+
+fun main() -> i32 {
+    for i in 0..1.5 { }
+    return 0
+}

@@ -1,0 +1,461 @@
+// The backend's Machine IR: a port of include/backend/machine_ir.hpp, reg.hpp
+// and abi.hpp/abi.cpp.
+//
+// Instruction selection builds an MFunction of virtual-register instructions;
+// mir_opt rewrites it, the register allocator assigns registers (adding spill
+// slots), and lowering encodes it. Instructions are held by pointer, as the
+// passes edit them in place. A symbol operand is a `text` that is never freed.
+
+module machine_ir
+
+import std::string
+import std::vec
+
+// --- registers (reg.hpp) ---------------------------------------------------------
+
+export const u8 RAX = 0
+export const u8 RCX = 1
+export const u8 RDX = 2
+export const u8 RBX = 3
+export const u8 RSP = 4
+export const u8 RBP = 5
+export const u8 RSI = 6
+export const u8 RDI = 7
+export const u8 R8 = 8
+export const u8 R9 = 9
+export const u8 R10 = 10
+export const u8 R11 = 11
+export const u8 R12 = 12
+export const u8 R13 = 13
+export const u8 R14 = 14
+export const u8 R15 = 15
+export const u8 NO_REG = 255             // PhysReg::None and XmmReg::None
+
+export const u8 CLASS_GPR = 0
+export const u8 CLASS_XMM = 1
+
+export const u32 NO_VREG = 4294967295    // kInvalidVReg
+
+// --- operands ------------------------------------------------------------------------
+
+export const u8 OK_NONE = 0
+export const u8 OK_VREG = 1
+export const u8 OK_PHYS = 2
+export const u8 OK_IMM = 3
+export const u8 OK_SLOT = 4
+export const u8 OK_SYMBOL = 5
+export const u8 OK_LABEL = 6
+
+export const u8 ROLE_USE = 0
+export const u8 ROLE_DEF = 1
+export const u8 ROLE_USEDEF = 2
+
+export struct MOperand {
+    u8 kind
+    u8 role
+    u32 vreg
+    u8 phys                              // a GPR (or the one assigned to a vreg)
+    u8 xmm                               // an XMM register (or the one assigned)
+    i64 imm
+    u32 slot
+    text symbol
+    u32 label
+}
+
+fun operand(u8 kind, u8 role) -> MOperand {
+    return MOperand{ kind: kind, role: role, vreg: NO_VREG, phys: NO_REG, xmm: NO_REG, imm: 0,
+                     slot: 0, symbol: "", label: 0 }
+}
+
+export fun use_vreg(u32 v) -> MOperand {
+    MOperand o = operand(OK_VREG, ROLE_USE)
+    o.vreg = v
+    return o
+}
+
+export fun def_vreg(u32 v) -> MOperand {
+    MOperand o = operand(OK_VREG, ROLE_DEF)
+    o.vreg = v
+    return o
+}
+
+export fun usedef_vreg(u32 v) -> MOperand {
+    MOperand o = operand(OK_VREG, ROLE_USEDEF)
+    o.vreg = v
+    return o
+}
+
+export fun use_phys(u8 r) -> MOperand {
+    MOperand o = operand(OK_PHYS, ROLE_USE)
+    o.phys = r
+    return o
+}
+
+export fun def_phys(u8 r) -> MOperand {
+    MOperand o = operand(OK_PHYS, ROLE_DEF)
+    o.phys = r
+    return o
+}
+
+export fun use_phys_xmm(u8 x) -> MOperand {
+    MOperand o = operand(OK_PHYS, ROLE_USE)
+    o.xmm = x
+    return o
+}
+
+export fun def_phys_xmm(u8 x) -> MOperand {
+    MOperand o = operand(OK_PHYS, ROLE_DEF)
+    o.xmm = x
+    return o
+}
+
+export fun immediate(i64 v) -> MOperand {
+    MOperand o = operand(OK_IMM, ROLE_USE)
+    o.imm = v
+    return o
+}
+
+export fun sym(text name) -> MOperand {
+    MOperand o = operand(OK_SYMBOL, ROLE_USE)
+    o.symbol = name
+    return o
+}
+
+// A heap copy of `name`, for a symbol operand that outlives the String.
+export fun keep_text(String* name) -> text {
+    String* kept = new String()
+    kept.append(name.cstr())
+    return kept.cstr()
+}
+
+export fun slot(u32 idx) -> MOperand {
+    MOperand o = operand(OK_SLOT, ROLE_USE)
+    o.slot = idx
+    return o
+}
+
+export fun lbl(u32 idx) -> MOperand {
+    MOperand o = operand(OK_LABEL, ROLE_USE)
+    o.label = idx
+    return o
+}
+
+// --- opcodes (MOpcode, in enum order) --------------------------------------------------
+
+export enum Op : u16 {
+    OMovRR, OMovRI, OLoad, OStore, OStoreOutgoing, OExt, OLea, OLeaSlot, OLeaDisp, OLoadInd,
+    OStoreInd, OLeaIndex, OAdd, OSub, OIMul, OAnd, OOr, OXor, OCmp, ONeg, ONot, OSetCC, OShl,
+    OShr, ODiv, OMod, OUMulHi, OJmp, OJcc, OCall, OCallImport, OCallIndirect, OSyscall, ORet,
+    OFence, OAtomicXAdd, OAtomicCmpXchg, OAsmFixed, ORepMovsb, ORepStosb, OAsmBlock, OFLoad,
+    OFStore, OFLoadInd, OFStoreInd, OFStoreOutgoing, OFMovRR, OFConst, OFAdd, OFSub, OFMul,
+    OFDiv, OFNeg, OFCmp, OCvtI2F, OCvtF2I, OCvtF2F, OCvtF16ToF32, OCvtF32ToF16, OStoreXmmLo16,
+    OFMovToGpr, OFMovFromGpr, OPXorRR, OAesEncRR
+}
+
+// Condition codes (Cond).
+export enum Cond : u8 { CEQ, CNE, CLT, CLE, CGT, CGE, CULT, CULE, CUGT, CUGE, CP, CNP }
+
+export fun invert_cond(Cond c) -> Cond {
+    switch c {
+        CEQ => return CNE
+        CNE => return CEQ
+        CLT => return CGE
+        CLE => return CGT
+        CGT => return CLE
+        CGE => return CLT
+        CULT => return CUGE
+        CULE => return CUGT
+        CUGT => return CULE
+        CUGE => return CULT
+        CP => return CNP
+        CNP => return CP
+    }
+    return CEQ
+}
+
+export class MInst {
+    Op op
+    Vector<MOperand> operands
+    Cond cond
+    Vector<u8> clobbers                  // GPRs a call destroys
+    u8 width                             // bytes, for width-aware ops
+    bool is_signed
+    u8 scale                             // LeaIndex SIB scale
+
+    constructor(Op op) {
+        this.op = op
+        this.operands = Vector<MOperand>()
+        this.cond = CEQ
+        this.clobbers = Vector<u8>()
+        this.width = 8
+        this.is_signed = true
+        this.scale = 0
+    }
+
+    fun add(MOperand o) -> void {
+        this.operands.push(o)
+    }
+}
+
+// MInst{op, {a}} and friends.
+export fun inst1(Op op, MOperand a) -> MInst* {
+    MInst* i = new MInst(op)
+    i.add(a)
+    return i
+}
+
+export fun inst2(Op op, MOperand a, MOperand b) -> MInst* {
+    MInst* i = new MInst(op)
+    i.add(a)
+    i.add(b)
+    return i
+}
+
+export fun inst3(Op op, MOperand a, MOperand b, MOperand c) -> MInst* {
+    MInst* i = new MInst(op)
+    i.add(a)
+    i.add(b)
+    i.add(c)
+    return i
+}
+
+export class MBasicBlock {
+    String label
+    Vector<MInst*> insts
+    constructor() {
+        this.label = String()
+        this.insts = Vector<MInst*>()
+    }
+}
+
+export class FrameSlot {
+    u32 index
+    u64 size
+    u64 align
+    bool is_spill
+    bool is_incoming
+    i64 rbp_offset
+    constructor() {
+        this.index = 0
+        this.size = 8
+        this.align = 8
+        this.is_spill = false
+        this.is_incoming = false
+        this.rbp_offset = 0
+    }
+}
+
+export class FrameLayout {
+    bool laid_out
+    i64 locals_size
+    i64 outgoing_size
+    i64 frame_size
+    Vector<u8> saved_callee_regs
+    Vector<u8> saved_xmm_regs
+    i64 saved_xmm_base_offset
+    constructor() {
+        this.laid_out = false
+        this.locals_size = 0
+        this.outgoing_size = 0
+        this.frame_size = 0
+        this.saved_callee_regs = Vector<u8>()
+        this.saved_xmm_regs = Vector<u8>()
+        this.saved_xmm_base_offset = 0
+    }
+}
+
+export class StringConstant {
+    String symbol
+    String bytes
+    u64 align
+    bool append_nul
+    constructor() {
+        this.symbol = String()
+        this.bytes = String()
+        this.align = 1
+        this.append_nul = true
+    }
+}
+
+// MFunction::Linkage.
+export const u8 LINK_DEFAULT = 0
+export const u8 LINK_INTERNAL = 1
+export const u8 LINK_EXTERNAL = 2
+export const u8 LINK_WEAK = 3
+export const u8 LINK_LINKONCE = 4
+
+export const u8 ABI_SYSV = 0
+export const u8 ABI_WIN64 = 1
+
+export class MFunction {
+    String name
+    u8 abi
+    bool naked
+    String custom_section
+    i64 asm_block_count                  // asm blocks are not ported yet
+    u8 linkage
+    bool exported
+    Vector<u8> vreg_class
+    Vector<MBasicBlock*> blocks
+    Vector<FrameSlot*> slots
+    FrameLayout layout
+    i64 max_outgoing
+    Vector<StringConstant*> strings
+
+    constructor(text name, u8 abi) {
+        this.name = String()
+        this.name.append(name)
+        this.abi = abi
+        this.naked = false
+        this.custom_section = String()
+        this.asm_block_count = 0
+        this.linkage = LINK_DEFAULT
+        this.exported = false
+        this.vreg_class = Vector<u8>()
+        this.blocks = Vector<MBasicBlock*>()
+        this.slots = Vector<FrameSlot*>()
+        this.layout = FrameLayout()
+        this.max_outgoing = 0
+        this.strings = Vector<StringConstant*>()
+    }
+
+    fun new_vreg() -> u32 {
+        this.vreg_class.push(CLASS_GPR)
+        return cast<u32>(this.vreg_class.len() - 1)
+    }
+
+    fun new_vreg_class(u8 cls) -> u32 {
+        this.vreg_class.push(cls)
+        return cast<u32>(this.vreg_class.len() - 1)
+    }
+
+    fun num_vregs() -> u32 {
+        return cast<u32>(this.vreg_class.len())
+    }
+
+    fun vreg_class_of(u32 v) -> u8 {
+        if cast<i64>(v) < this.vreg_class.len() { return this.vreg_class.get(cast<i64>(v)) }
+        return CLASS_GPR
+    }
+
+    fun add_block(text label) -> u32 {
+        MBasicBlock* b = new MBasicBlock()
+        b.label.append(label)
+        this.blocks.push(b)
+        return cast<u32>(this.blocks.len() - 1)
+    }
+
+    fun block(u32 i) -> MBasicBlock* {
+        return this.blocks.get(cast<i64>(i))
+    }
+
+    fun add_frame_slot(u64 size, u64 align, bool is_spill) -> u32 {
+        FrameSlot* s = new FrameSlot()
+        s.index = cast<u32>(this.slots.len())
+        s.size = size
+        s.align = align
+        s.is_spill = is_spill
+        this.slots.push(s)
+        return s.index
+    }
+
+    fun note_outgoing_arg_bytes(i64 bytes) -> void {
+        if bytes > this.max_outgoing { this.max_outgoing = bytes }
+    }
+
+    fun add_string_constant(String* symbol, String* bytes) -> u32 {
+        StringConstant* c = new StringConstant()
+        c.symbol = symbol.clone()
+        c.bytes = bytes.clone()
+        this.strings.push(c)
+        return cast<u32>(this.strings.len() - 1)
+    }
+
+    // A raw blob (e.g. a UTF-16 string carrying its own terminator).
+    fun add_raw_constant(String* symbol, String* bytes, u64 align) -> u32 {
+        StringConstant* c = new StringConstant()
+        c.symbol = symbol.clone()
+        c.bytes = bytes.clone()
+        c.align = align
+        c.append_nul = false
+        this.strings.push(c)
+        return cast<u32>(this.strings.len() - 1)
+    }
+}
+
+// --- the ABI (abi.hpp, abi.cpp) -------------------------------------------------------
+
+export class AbiInfo {
+    u8 abi
+    Vector<u8> int_arg_regs
+    u8 int_return_reg
+    Vector<u8> xmm_arg_regs
+    u8 xmm_return_reg
+    bool shared_arg_reg_index
+    Vector<u8> xmm_callee_saved
+    Vector<u8> xmm_caller_saved
+    Vector<u8> callee_saved
+    Vector<u8> caller_saved
+    u64 shadow_space
+    u64 stack_alignment
+    Vector<u8> allocatable
+    Vector<u8> xmm_allocatable
+
+    constructor() {
+        this.abi = ABI_SYSV
+        this.int_arg_regs = Vector<u8>()
+        this.int_return_reg = RAX
+        this.xmm_arg_regs = Vector<u8>()
+        this.xmm_return_reg = 0
+        this.shared_arg_reg_index = false
+        this.xmm_callee_saved = Vector<u8>()
+        this.xmm_caller_saved = Vector<u8>()
+        this.callee_saved = Vector<u8>()
+        this.caller_saved = Vector<u8>()
+        this.shadow_space = 0
+        this.stack_alignment = 16
+        this.allocatable = Vector<u8>()
+        this.xmm_allocatable = Vector<u8>()
+    }
+}
+
+fun push_regs(Vector<u8>* v, u8[] regs) -> void {
+    for r in regs { v.push(r) }
+}
+
+// makeAbi.
+export fun make_abi(u8 abi) -> AbiInfo* {
+    AbiInfo* info = new AbiInfo()
+    info.abi = abi
+    if abi == ABI_SYSV {
+        push_regs(&info.int_arg_regs, [RDI, RSI, RDX, RCX, R8, R9])
+        push_regs(&info.callee_saved, [RBX, R12, R13, R14, R15])
+        push_regs(&info.caller_saved, [RAX, RCX, RDX, RSI, RDI, R8, R9, R10, R11])
+        info.shadow_space = 0
+        for x in 0..8 { info.xmm_arg_regs.push(cast<u8>(x)) }
+        info.shared_arg_reg_index = false
+        for x in 0..16 { info.xmm_caller_saved.push(cast<u8>(x)) }
+    } else {
+        push_regs(&info.int_arg_regs, [RCX, RDX, R8, R9])
+        push_regs(&info.callee_saved, [RBX, RDI, RSI, R12, R13, R14, R15])
+        push_regs(&info.caller_saved, [RAX, RCX, RDX, R8, R9, R10, R11])
+        info.shadow_space = 32
+        for x in 0..4 { info.xmm_arg_regs.push(cast<u8>(x)) }
+        info.shared_arg_reg_index = true
+        for x in 6..16 { info.xmm_callee_saved.push(cast<u8>(x)) }
+        for x in 0..6 { info.xmm_caller_saved.push(cast<u8>(x)) }
+    }
+    for i in 0..info.caller_saved.len() {
+        u8 r = info.caller_saved.get(i)
+        if r == R10 || r == R11 { skip }
+        info.allocatable.push(r)
+    }
+    for i in 0..info.callee_saved.len() { info.allocatable.push(info.callee_saved.get(i)) }
+    for i in 0..info.xmm_caller_saved.len() {
+        u8 x = info.xmm_caller_saved.get(i)
+        if x == 4 || x == 5 { skip }
+        info.xmm_allocatable.push(x)
+    }
+    for i in 0..info.xmm_callee_saved.len() { info.xmm_allocatable.push(info.xmm_callee_saved.get(i)) }
+    return info
+}

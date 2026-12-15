@@ -1,0 +1,13 @@
+module main
+
+// expect-error: E2008
+// A u8[] slice passed to a (u8*, i64) method used to compile and copy nothing.
+
+import std::string
+
+fun main() -> i32 {
+    String s = String()
+    u8[] bytes = "abc"[0..2]
+    s.append_bytes(bytes)
+    return cast<i32>(s.len())
+}

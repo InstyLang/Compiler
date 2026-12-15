@@ -1,0 +1,118 @@
+module main
+
+// Generated: std::string String edits and queries and std::str helpers,
+// checked against Python's str; run-time vs compile-time @hash.
+
+import std::string
+import std::str
+
+fun main() -> i32 {
+    String s = String()
+    if true {
+        String c = s.clone()
+        c.append("0b")
+        if !c.equals("0b") { return 1 }
+    }
+    if !s.equals("") { return 2 }
+    if s.len() != 0 { return 3 }
+    s.push(32)
+    s.append("bz1b1")
+    s.append("x - 91")
+    s.push(97)
+    if true {
+        String c = s.clone()
+        c.append("9")
+        if !c.equals(" bz1b1x - 91a9") { return 4 }
+    }
+    if !s.equals(" bz1b1x - 91a") { return 5 }
+    if true {
+        String t = s.substring(10, 2)
+        if !t.equals("") { return 6 }
+        if t.len() != 0 { return 7 }
+    }
+    s.append("xaa ")
+    if s.hash() != @hash(" bz1b1x - 91axaa ") { return 8 }
+    if s.find("z") != 2 { return 9 }
+    if s.contains("z") != true { return 10 }
+    if true {
+        String t = s.substring(16, 9)
+        if !t.equals("") { return 11 }
+        if t.len() != 0 { return 12 }
+    }
+    s.append("1y 1xba")
+    if !s.equals(" bz1b1x - 91axaa 1y 1xba") { return 13 }
+    if s.len() != 24 { return 14 }
+    if s.hash() != @hash(" bz1b1x - 91axaa 1y 1xba") { return 15 }
+    s.append_int(123456789)
+    s.append("b9y")
+    if true {
+        String t = s.substring(9, 16)
+        if !t.equals(" 91axaa") { return 16 }
+        if t.len() != 7 { return 17 }
+    }
+    if s.hash() != @hash(" bz1b1x - 91axaa 1y 1xba123456789b9y") { return 18 }
+    s.append("bycca-")
+    s.append("by-aa")
+    s.append("0y-za-9")
+    s.append("b")
+    if !s.equals(" bz1b1x - 91axaa 1y 1xba123456789b9ybycca-by-aa0y-za-9b") { return 19 }
+    s.push(98)
+    if s.byte_at(40) != 97 { return 20 }
+    if s.byte_at(8) != 45 { return 21 }
+    if s.find("") != 0 { return 22 }
+    if s.contains("") != true { return 23 }
+    if true {
+        String t = s.substring(49, (0 - 1))
+        if !t.equals("") { return 24 }
+        if t.len() != 0 { return 25 }
+    }
+    if s.hash() != @hash(" bz1b1x - 91axaa 1y 1xba123456789b9ybycca-by-aa0y-za-9bb") { return 26 }
+    if true {
+        String c = s.clone()
+        c.append("ab")
+        if !c.equals(" bz1b1x - 91axaa 1y 1xba123456789b9ybycca-by-aa0y-za-9bbab") { return 27 }
+    }
+    if !s.equals(" bz1b1x - 91axaa 1y 1xba123456789b9ybycca-by-aa0y-za-9bb") { return 28 }
+    s.append("az")
+    if s.hash() != @hash(" bz1b1x - 91axaa 1y 1xba123456789b9ybycca-by-aa0y-za-9bbaz") { return 29 }
+    s.append("0")
+    if true {
+        String t = s.substring(36, 62)
+        if !t.equals("bycca-by-aa0y-za-9bbaz0") { return 30 }
+        if t.len() != 23 { return 31 }
+    }
+    if s.byte_at(28) != 53 { return 32 }
+    s.append("")
+    if s.starts_with(" ") != true { return 33 }
+    if s.ends_with("1y 1xba123456789b9ybycca-by-aa0y-za-9bbaz0") != true { return 34 }
+    s.append_int(123456789)
+    s.clear()
+    if !s.equals("") { return 35 }
+    if s.hash() != @hash("") { return 36 }
+    if s.len() != 0 { return 37 }
+    text t = s.cstr()
+    if str.len(t) != 0 { return 38 }
+    if str.cmp(t, "bab") != (0 - 1) { return 39 }
+    if str.eq(t, "bab") != false { return 40 }
+    if str.index_of(t, 97) != (0 - 1) { return 1 }
+    if str.last_index_of(t, 97) != (0 - 1) { return 2 }
+    if str.count_byte(t, 97) != 0 { return 3 }
+    if str.index_of(t, 98) != (0 - 1) { return 4 }
+    if str.last_index_of(t, 98) != (0 - 1) { return 5 }
+    if str.count_byte(t, 98) != 0 { return 6 }
+    if str.index_of(t, 32) != (0 - 1) { return 7 }
+    if str.last_index_of(t, 32) != (0 - 1) { return 8 }
+    if str.count_byte(t, 32) != 0 { return 9 }
+    if str.index_of(t, 122) != (0 - 1) { return 10 }
+    if str.last_index_of(t, 122) != (0 - 1) { return 11 }
+    if str.count_byte(t, 122) != 0 { return 12 }
+    if str.index_of(t, 45) != (0 - 1) { return 13 }
+    if str.last_index_of(t, 45) != (0 - 1) { return 14 }
+    if str.count_byte(t, 45) != 0 { return 15 }
+    if "<${t}>" != "<>" { return 16 }
+    if str.to_i64("0") != 0 { return 17 }
+    if str.to_i64("1") != 1 { return 18 }
+    if str.to_i64("9223372036854775807") != 9223372036854775807 { return 19 }
+    if str.to_i64("-1") != (0 - 1) { return 20 }
+    return 42
+}

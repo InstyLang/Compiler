@@ -1,0 +1,10 @@
+module main
+
+// expect-error: E2013
+
+fun main() -> i32 {
+    i64 a = 1
+    i64* p = &a
+    i64 b = ~p
+    return 0
+}

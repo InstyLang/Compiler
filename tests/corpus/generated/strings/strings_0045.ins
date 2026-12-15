@@ -1,0 +1,113 @@
+module main
+
+// Generated: std::string String edits and queries and std::str helpers,
+// checked against Python's str; run-time vs compile-time @hash.
+
+import std::string
+import std::str
+
+fun main() -> i32 {
+    String s = String()
+    if !s.equals("") { return 1 }
+    s.append("b bx-9")
+    if s.find("b b") != 0 { return 2 }
+    if s.contains("b b") != true { return 3 }
+    s.push(121)
+    if !s.equals("b bx-9y") { return 4 }
+    s.append("9-b9")
+    if !s.equals("b bx-9y9-b9") { return 5 }
+    if true {
+        String t = s.substring((0 - 2), 11)
+        if !t.equals("b bx-9y9-b9") { return 6 }
+        if t.len() != 11 { return 7 }
+    }
+    s.clear()
+    if s.len() != 0 { return 8 }
+    if s.hash() != @hash("") { return 9 }
+    s.append("b")
+    s.append("a9a0c")
+    if s.starts_with("ba9a") != true { return 10 }
+    if s.ends_with("9a0c") != true { return 11 }
+    s.push(45)
+    s.append_int(0)
+    s.push(48)
+    if s.starts_with("ba9a0c-0") != true { return 12 }
+    if s.ends_with("") != true { return 13 }
+    s.append("x9b b 09")
+    s.append("y")
+    if true {
+        String c = s.clone()
+        c.append("c")
+        if !c.equals("ba9a0c-00x9b b 09yc") { return 14 }
+    }
+    if !s.equals("ba9a0c-00x9b b 09y") { return 15 }
+    s.append("091b")
+    s.append(" a1a1")
+    if !s.equals("ba9a0c-00x9b b 09y091b a1a1") { return 16 }
+    if s.starts_with("1 y") != false { return 17 }
+    if s.ends_with("0") != false { return 18 }
+    if s.starts_with("") != true { return 19 }
+    if s.ends_with("") != true { return 20 }
+    if s.starts_with("") != true { return 21 }
+    if s.ends_with(" -") != false { return 22 }
+    if true {
+        String t = s.substring(21, 0)
+        if !t.equals("") { return 23 }
+        if t.len() != 0 { return 24 }
+    }
+    s.append("- ")
+    s.append_int(123456789)
+    s.append_int(9223372036854775807)
+    if s.hash() != @hash("ba9a0c-00x9b b 09y091b a1a1- 1234567899223372036854775807") { return 25 }
+    if s.starts_with("ba9a0c-00x9b b 09y091b ") != true { return 26 }
+    if s.ends_with("b9-") != false { return 27 }
+    s.append_int((0 - 45))
+    s.append("c9-zb  ")
+    s.append("0")
+    s.append("y9aa aa")
+    s.push(121)
+    if s.starts_with("ba9a0c-00x9b b 09y091b") != true { return 28 }
+    if s.ends_with("9y9") != false { return 29 }
+    s.push(97)
+    if true {
+        String t = s.substring(4, 34)
+        if !t.equals("0c-00x9b b 09y091b a1a1- 12345") { return 30 }
+        if t.len() != 30 { return 31 }
+    }
+    if true {
+        String t = s.substring(67, 43)
+        if !t.equals("") { return 32 }
+        if t.len() != 0 { return 33 }
+    }
+    s.append("")
+    if true {
+        String t = s.substring(30, 55)
+        if !t.equals("2345678992233720368547758") { return 34 }
+        if t.len() != 25 { return 35 }
+    }
+    text t = s.cstr()
+    if str.len(t) != 77 { return 36 }
+    if str.cmp(t, "-acaa") != 1 { return 37 }
+    if str.eq(t, "-acaa") != false { return 38 }
+    if str.index_of(t, 97) != 1 { return 39 }
+    if str.last_index_of(t, 97) != 76 { return 40 }
+    if str.count_byte(t, 97) != 9 { return 1 }
+    if str.index_of(t, 98) != 0 { return 2 }
+    if str.last_index_of(t, 98) != 64 { return 3 }
+    if str.count_byte(t, 98) != 5 { return 4 }
+    if str.index_of(t, 32) != 12 { return 5 }
+    if str.last_index_of(t, 32) != 72 { return 6 }
+    if str.count_byte(t, 32) != 7 { return 7 }
+    if str.index_of(t, 122) != 63 { return 8 }
+    if str.last_index_of(t, 122) != 63 { return 9 }
+    if str.count_byte(t, 122) != 1 { return 10 }
+    if str.index_of(t, 45) != 6 { return 11 }
+    if str.last_index_of(t, 45) != 62 { return 12 }
+    if str.count_byte(t, 45) != 4 { return 13 }
+    if "<${t}>" != "<ba9a0c-00x9b b 09y091b a1a1- 1234567899223372036854775807-45c9-zb  0y9aa aaya>" { return 14 }
+    if str.to_i64("42") != 42 { return 15 }
+    if str.to_i64("-153552399989") != (0 - 153552399989) { return 16 }
+    if str.to_i64("1") != 1 { return 17 }
+    if str.to_i64("9223372036854775807") != 9223372036854775807 { return 18 }
+    return 42
+}

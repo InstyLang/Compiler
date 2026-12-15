@@ -1,0 +1,28 @@
+module main
+
+// A closure's environment is { __fn, captures... } laid out like a struct.
+// The selector recorded each capture's offset before aligning it, so an i64
+// captured after an i32 (or a u8) was stored four (or seven) bytes before the
+// offset the lambda's body reads it from: the closure computed garbage.
+
+fun main() -> i32 {
+    i32 a = 7
+    i64 b = 1000000000000
+    u8 c = 9
+    i64 d = 35
+    auto f = |i64 x| => x + cast<i64>(a) + b + cast<i64>(c) + d
+    if f(0) != 1000000000051 { return 1 }
+
+    u8 small = 3
+    i64 big = 40
+    u16 mid = 2
+    i32 last = 1
+    auto g = |i64 x| => x + cast<i64>(small) + big + cast<i64>(mid) + cast<i64>(last)
+    if g(0) != 46 { return 2 }
+
+    f64 ratio = 0.5
+    i32 n = 84
+    auto h = |i64 x| => cast<i64>(cast<f64>(n) * ratio) + x
+    if h(0) != 42 { return 3 }
+    return 42
+}

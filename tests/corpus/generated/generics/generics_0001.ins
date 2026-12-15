@@ -1,0 +1,150 @@
+module main
+
+// Generated: Vector<i64>, Vector<String> and StringMap<i64> driven by
+// random operation sequences, checked against Python's list/dict.
+
+import std::vec
+import std::map
+import std::string
+
+fun main() -> i32 {
+    Vector<i64> v = Vector<i64>()
+    v.push(583410443309)
+    if v.get(0) != 583410443309 { return 1 }
+    v.set(0, 696)
+    if v.len() != 1 { return 2 }
+    if v.get(0) != 696 { return 3 }
+    if v.len() != 1 { return 4 }
+    v.push(962848286880)
+    v.set(1, 144)
+    if v.len() != 2 { return 5 }
+    v.push((0 - 353461682564))
+    if v.pop() != (0 - 353461682564) { return 6 }
+    v.clear()
+    v.push((0 - 111543997504))
+    v.set(0, (0 - 443))
+    v.set(0, 259)
+    v.push(405368180214)
+    if v.pop() != 405368180214 { return 7 }
+    if v.pop() != 259 { return 8 }
+    v.push((0 - 906470473342))
+    if v.get(0) != (0 - 906470473342) { return 9 }
+    if v.get(0) != (0 - 906470473342) { return 10 }
+    v.push((0 - 131319309778))
+    if v.get(0) != (0 - 906470473342) { return 11 }
+    if v.get(0) != (0 - 906470473342) { return 12 }
+    v.set(0, 600)
+    if v.pop() != (0 - 131319309778) { return 13 }
+    v.push(84420458112)
+    if v.get(0) != 600 { return 14 }
+    if v.len() != 2 { return 15 }
+    i64 vs = 0
+    for x in v.as_slice() { vs = vs + x }
+    if vs != 84420458712 { return 16 }
+    Vector<i64> w = v.clone()
+    w.push(7)
+    if w.len() != 3 { return 17 }
+    if v.len() != 2 { return 18 }
+    Vector<String> names = Vector<String>()
+    if true {
+        String s = String()
+        s.append("bfeec")
+        names.push(s)
+    }
+    if true {
+        String s = String()
+        s.append("aef")
+        names.push(s)
+    }
+    if true {
+        String s = String()
+        s.append("cdaaffc")
+        names.push(s)
+    }
+    if !names.get_ptr(1).equals("aef") { return 19 }
+    if true {
+        String s = String()
+        s.append("afebfbed")
+        names.push(s)
+    }
+    if true {
+        String s = String()
+        s.append("eef")
+        names.push(s)
+    }
+    if !names.get_ptr(2).equals("cdaaffc") { return 20 }
+    if true {
+        String s = String()
+        s.append("ab")
+        names.push(s)
+    }
+    if true {
+        String s = String()
+        s.append("fbf")
+        names.push(s)
+    }
+    if !names.get_ptr(5).equals("ab") { return 21 }
+    if true {
+        String s = String()
+        s.append("f")
+        names.push(s)
+    }
+    if true {
+        String back = names.pop()
+        if back.len() != 1 { return 22 }
+    }
+    if true {
+        String s = String()
+        s.append("bfbcafbbc")
+        names.push(s)
+    }
+    if true {
+        String s = String()
+        s.append("baedbfbb")
+        names.push(s)
+    }
+    if true {
+        String back = names.pop()
+        if back.len() != 8 { return 23 }
+    }
+    if true {
+        String s = String()
+        s.append("cceacac")
+        names.push(s)
+    }
+    if true {
+        String s = String()
+        s.append("adaafa")
+        names.push(s)
+    }
+    if names.len() != 10 { return 24 }
+    StringMap<i64> m = StringMap<i64>()
+    m.put("k25", (0 - 180814398))
+    m.put("k7", 728275477)
+    m.put("k28", 106392466)
+    m.put("k22", (0 - 483458823))
+    if m.get_or("k18", 0 - 1) != (0 - 1) { return 25 }
+    m.put("k5", (0 - 741404261))
+    if m.get_or("k4", 0 - 1) != (0 - 1) { return 26 }
+    if m.has("k3") != false { return 27 }
+    if m.get_or("k10", 0 - 1) != (0 - 1) { return 28 }
+    m.put("k0", 484503465)
+    m.put("k4", (0 - 67147148))
+    if m.get_or("k9", 0 - 1) != (0 - 1) { return 29 }
+    if m.get_or("k5", 0 - 1) != (0 - 741404261) { return 30 }
+    if m.get_or("k28", 0 - 1) != 106392466 { return 31 }
+    m.put("k15", 58924776)
+    if m.has("k21") != false { return 32 }
+    if m.has("k1") != false { return 33 }
+    m.put("k12", 247221815)
+    m.put("k17", (0 - 899594401))
+    if m.has("k24") != false { return 34 }
+    m.put("k12", 410269885)
+    m.put("k3", 543414687)
+    m.put("k20", (0 - 67383233))
+    if m.get_or("k23", 0 - 1) != (0 - 1) { return 35 }
+    m.put("k4", 727347728)
+    m.put("k2", 909589844)
+    if m.len() != 13 { return 36 }
+    return 42
+}

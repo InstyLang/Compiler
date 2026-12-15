@@ -1,0 +1,105 @@
+module main
+
+// Generated: [comptime(on)] functions, each called with constants
+// (compile-time VM) and with run-time values (compiled code).
+
+i64 ticks = 0
+
+fun tick(i64 x) -> i64 {
+    ticks = ticks + 1
+    return x
+}
+
+fun [comptime(on)] f0(i64 p0) -> i64 {
+    i64[8] arr
+    arr[0] = 0
+    arr[1] = 4
+    arr[2] = 8
+    arr[3] = 1
+    arr[4] = 5
+    arr[5] = 9
+    arr[6] = 2
+    arr[7] = 6
+    i64 v0 = p0
+    i64 v1 = p0
+    i64 v2 = (arr[(p0 & 7)] % (((p0 & p0) & 15) + 1))
+    i64 v3 = ((12345 - arr[(3 & 7)]) & p0)
+    v2 = (((v1 + v1) * arr[(v0 & 7)]) % (((cast<i64>(0) << ((arr[(2 & 7)] | 7) & 63)) & 15) + 1))
+    if (2 <= arr[(v0 & 7)]) {
+        if (p0 != p0) {
+            v2 = (((cast<i64>(3) << (cast<i64>(12345) & 63)) % ((cast<i64>(7) & 15) + 1)) - v1)
+        } else {
+            i64 c1 = 0
+            while c1 < 5 {
+                c1 = c1 + 1
+                if ((p0 == ((arr[(1 & 7)] / ((7 & 15) + 1)) + (v0 & v2))) && (((v3 - v0) ^ (p0 | v2)) >= (v3 << ((v1 & (0 - 5)) & 63)))) { break }
+            }
+            if (((v0 & p0) - (cast<i64>(7) + cast<i64>(3))) == (p0 * 12345)) {
+                v3 = ((p0 ^ (arr[(2 & 7)] / ((v2 & 15) + 1))) << ((v0 + (p0 - arr[(2 & 7)])) & 63))
+            } else {
+                v0 = v3
+            }
+        }
+        arr[((arr[(v2 & 7)] & (arr[(5 & 7)] * v3)) & 7)] = arr[((arr[(v3 & 7)] >> ((v3 - v0) & 63)) & 7)]
+    } else {
+        v2 = (((v0 | 1099511627776) % ((v1 & 15) + 1)) - (arr[(v3 & 7)] - (arr[(2 & 7)] >> (p0 & 63))))
+    }
+    i64 c2 = 0
+    while c2 < 5 {
+        c2 = c2 + 1
+        i64 c3 = 0
+        while c3 < 5 {
+            c3 = c3 + 1
+            when (arr[(3 & 7)] > v2) {
+            }
+        }
+    }
+    return (v3 & (v3 + v3))
+}
+
+fun [comptime(on)] f1(i64 p0, i64 p1) -> i64 {
+    i64[8] arr
+    arr[0] = 0
+    arr[1] = 4
+    arr[2] = 8
+    arr[3] = 1
+    arr[4] = 5
+    arr[5] = 9
+    arr[6] = 2
+    arr[7] = 6
+    i64 v0 = arr[((2 + p1) & 7)]
+    i64 v1 = ((p1 * 12345) >> ((p0 + (0 - 5)) & 63))
+    i64 v2 = 2
+    i64 v3 = p1
+    v1 = v3
+    v0 = ((((0 - 5) + p1) % (((cast<i64>((0 - 5)) ^ cast<i64>((0 - 1))) & 15) + 1)) * ((cast<i64>(0) << (cast<i64>(0) & 63)) - (p0 - v3)))
+    return ((v1 / ((v0 & 15) + 1)) + f0(v3))
+}
+
+fun main() -> i32 {
+    u64 x0 = 0x00000000000003e8
+    if cast<u64>(f1(1, 1000)) != x0 { return 1 }
+    i64 a0_0 = 1
+    i64 a0_1 = 1000
+    i64 r0 = f1(a0_0, a0_1)
+    if cast<u64>(r0) != x0 { return 2 }
+    u64 x1 = 0x0000000000002030
+    if cast<u64>(f1(0, (0 - 1))) != x1 { return 3 }
+    i64 a1_0 = 0
+    i64 a1_1 = (0 - 1)
+    i64 r1 = f1(a1_0, a1_1)
+    if cast<u64>(r1) != x1 { return 4 }
+    u64 x2 = 0x0000000000002030
+    if cast<u64>(f1(1, (0 - 1))) != x2 { return 5 }
+    i64 a2_0 = 1
+    i64 a2_1 = (0 - 1)
+    i64 r2 = f1(a2_0, a2_1)
+    if cast<u64>(r2) != x2 { return 6 }
+    u64 x3 = 0x0000000000002030
+    if cast<u64>(f1(1, (0 - 1))) != x3 { return 7 }
+    i64 a3_0 = 1
+    i64 a3_1 = (0 - 1)
+    i64 r3 = f1(a3_0, a3_1)
+    if cast<u64>(r3) != x3 { return 8 }
+    return 42
+}

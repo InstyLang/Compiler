@@ -73,7 +73,7 @@ struct OutSec {
 
 bool PeWriter::write(const MachineCode& code, const std::string& path,
                      const std::string& entrySymbol, std::string& errorOut,
-                     std::uint16_t subsystem) {
+                     std::uint16_t subsystem, std::uint64_t stackReserve) {
     // --- locate the entry symbol --------------------------------------------
     std::int64_t entryIdx = code.findSymbol(entrySymbol);
     if (entryIdx < 0 || !code.symbols[entryIdx].defined ||
@@ -413,7 +413,7 @@ bool PeWriter::write(const MachineCode& code, const std::string& path,
     w32(out, opt + 64, 0);  // CheckSum
     w16(out, opt + 68, subsystem);
     w16(out, opt + 70, IMAGE_DLLCHARACTERISTICS_NX_COMPAT);
-    w64(out, opt + 72, 0x100000);  // SizeOfStackReserve
+    w64(out, opt + 72, stackReserve ? stackReserve : kDefaultStackReserve);  // SizeOfStackReserve
     w64(out, opt + 80, 0x1000);    // SizeOfStackCommit
     w64(out, opt + 88, 0x100000);  // SizeOfHeapReserve
     w64(out, opt + 96, 0x1000);    // SizeOfHeapCommit
@@ -432,7 +432,9 @@ bool PeWriter::write(const MachineCode& code, const std::string& path,
     // Section headers
     for (OutSec* s : secs) {
         std::uint8_t name[8] = {0};
-        std::memcpy(name, s->name, std::strlen(s->name));
+        // An image section name is at most 8 bytes; longer `[section("...")]`
+        // names are truncated (the string-table form exists only in objects).
+        std::memcpy(name, s->name, std::min<std::size_t>(std::strlen(s->name), sizeof name));
         for (int i = 0; i < 8; ++i) out[p + i] = name[i];
         w32(out, p + 8, s->vsize);                 // VirtualSize
         w32(out, p + 12, s->rva);                  // VirtualAddress

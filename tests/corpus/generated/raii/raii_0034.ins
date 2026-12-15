@@ -1,0 +1,268 @@
+module main
+
+// Generated: destructor order of owning class values through nested
+// scopes, loops with break/skip, early returns, temporaries,
+// reassignment and by-value returns (log = log * 131 + id).
+
+i64 log = 0
+i64 live = 0
+
+class T {
+    i64 id
+    constructor(i64 i) {
+        this.id = i
+        live = live + 1
+    }
+    destructor() -> void {
+        log = log * 131 + this.id
+        live = live - 1
+    }
+}
+
+// Owns two T fields and has no destructor of its own: its fields are
+// destroyed last first.
+class H {
+    T a
+    T b
+    constructor(i64 i) {
+        this.a = T(i)
+        this.b = T(i + 1000)
+    }
+}
+
+fun mk(i64 i) -> T {
+    T t = T(i)
+    return t
+}
+
+fun use(T t) -> i64 {
+    return t.id
+}
+
+fun f0(i64 p) -> i64 {
+    i64 acc = 0
+    T t1 = T(1)
+    return acc
+}
+
+fun f1(i64 p) -> i64 {
+    i64 acc = 0
+    T t1 = T(1)
+    if p == 1 {
+        i64 c2 = 0
+        while c2 < 1 {
+            c2 = c2 + 1
+            if c2 > 0 { skip }
+            if c2 != 0 {
+                if c2 == 0 { break }
+                if c2 > 3 { break }
+                if p >= 3 { skip }
+            }
+        }
+    } else {
+        T t3 = T(2)
+        if p > 4 { return acc }
+        T m4 = mk(3)
+        acc = acc + use(T(4))
+    }
+    T t5 = T(5)
+    if p < 1 {
+        T t6 = T(6)
+        acc = acc + use(T(7))
+    }
+    return acc
+}
+
+fun f2(i64 p) -> i64 {
+    i64 acc = 0
+    T t1 = T(1)
+    return acc
+}
+
+fun f3(i64 p) -> i64 {
+    i64 acc = 0
+    T t1 = T(1)
+    T t2 = T(2)
+    T t3 = T(3)
+    T t4 = T(4)
+    return acc
+}
+
+fun f4(i64 p) -> i64 {
+    i64 acc = 0
+    T t1 = T(1)
+    return acc
+}
+
+fun f5(i64 p) -> i64 {
+    i64 acc = 0
+    i64 c1 = 0
+    while c1 < 3 {
+        c1 = c1 + 1
+        H h2 = H(1)
+        T t3 = T(2)
+        if p == 0 { skip }
+        t3 = T(3)
+    }
+    if p < 0 { return acc }
+    i64 c4 = 0
+    while c4 < 0 {
+        c4 = c4 + 1
+        if p >= 0 { return acc }
+    }
+    return acc
+}
+
+fun main() -> i32 {
+    log = 0
+    if f0(0) != 0 { return 1 }
+    u64 x0_0 = 0x0000000000000001
+    if cast<u64>(log) != x0_0 { return 2 }
+    if live != 0 { return 3 }
+    log = 0
+    if f0(1) != 0 { return 4 }
+    u64 x0_1 = 0x0000000000000001
+    if cast<u64>(log) != x0_1 { return 5 }
+    if live != 0 { return 6 }
+    log = 0
+    if f0(2) != 0 { return 7 }
+    u64 x0_2 = 0x0000000000000001
+    if cast<u64>(log) != x0_2 { return 8 }
+    if live != 0 { return 9 }
+    log = 0
+    if f0(4) != 0 { return 10 }
+    u64 x0_4 = 0x0000000000000001
+    if cast<u64>(log) != x0_4 { return 11 }
+    if live != 0 { return 12 }
+    log = 0
+    if f0(5) != 0 { return 13 }
+    u64 x0_5 = 0x0000000000000001
+    if cast<u64>(log) != x0_5 { return 14 }
+    if live != 0 { return 15 }
+    log = 0
+    if f1(0) != 11 { return 16 }
+    u64 x1_0 = 0x0000127de9647262
+    if cast<u64>(log) != x1_0 { return 17 }
+    if live != 0 { return 18 }
+    log = 0
+    if f1(1) != 0 { return 19 }
+    u64 x1_1 = 0x0000000000000290
+    if cast<u64>(log) != x1_1 { return 20 }
+    if live != 0 { return 21 }
+    log = 0
+    if f1(2) != 4 { return 22 }
+    u64 x1_2 = 0x00000000469e4ab7
+    if cast<u64>(log) != x1_2 { return 23 }
+    if live != 0 { return 24 }
+    log = 0
+    if f1(4) != 4 { return 25 }
+    u64 x1_4 = 0x00000000469e4ab7
+    if cast<u64>(log) != x1_4 { return 26 }
+    if live != 0 { return 27 }
+    log = 0
+    if f1(5) != 0 { return 28 }
+    u64 x1_5 = 0x0000000000000107
+    if cast<u64>(log) != x1_5 { return 29 }
+    if live != 0 { return 30 }
+    log = 0
+    if f2(0) != 0 { return 31 }
+    u64 x2_0 = 0x0000000000000001
+    if cast<u64>(log) != x2_0 { return 32 }
+    if live != 0 { return 33 }
+    log = 0
+    if f2(1) != 0 { return 34 }
+    u64 x2_1 = 0x0000000000000001
+    if cast<u64>(log) != x2_1 { return 35 }
+    if live != 0 { return 36 }
+    log = 0
+    if f2(2) != 0 { return 37 }
+    u64 x2_2 = 0x0000000000000001
+    if cast<u64>(log) != x2_2 { return 38 }
+    if live != 0 { return 39 }
+    log = 0
+    if f2(4) != 0 { return 40 }
+    u64 x2_4 = 0x0000000000000001
+    if cast<u64>(log) != x2_4 { return 1 }
+    if live != 0 { return 2 }
+    log = 0
+    if f2(5) != 0 { return 3 }
+    u64 x2_5 = 0x0000000000000001
+    if cast<u64>(log) != x2_5 { return 4 }
+    if live != 0 { return 5 }
+    log = 0
+    if f3(0) != 0 { return 6 }
+    u64 x3_0 = 0x00000000008a008e
+    if cast<u64>(log) != x3_0 { return 7 }
+    if live != 0 { return 8 }
+    log = 0
+    if f3(1) != 0 { return 9 }
+    u64 x3_1 = 0x00000000008a008e
+    if cast<u64>(log) != x3_1 { return 10 }
+    if live != 0 { return 11 }
+    log = 0
+    if f3(2) != 0 { return 12 }
+    u64 x3_2 = 0x00000000008a008e
+    if cast<u64>(log) != x3_2 { return 13 }
+    if live != 0 { return 14 }
+    log = 0
+    if f3(4) != 0 { return 15 }
+    u64 x3_4 = 0x00000000008a008e
+    if cast<u64>(log) != x3_4 { return 16 }
+    if live != 0 { return 17 }
+    log = 0
+    if f3(5) != 0 { return 18 }
+    u64 x3_5 = 0x00000000008a008e
+    if cast<u64>(log) != x3_5 { return 19 }
+    if live != 0 { return 20 }
+    log = 0
+    if f4(0) != 0 { return 21 }
+    u64 x4_0 = 0x0000000000000001
+    if cast<u64>(log) != x4_0 { return 22 }
+    if live != 0 { return 23 }
+    log = 0
+    if f4(1) != 0 { return 24 }
+    u64 x4_1 = 0x0000000000000001
+    if cast<u64>(log) != x4_1 { return 25 }
+    if live != 0 { return 26 }
+    log = 0
+    if f4(2) != 0 { return 27 }
+    u64 x4_2 = 0x0000000000000001
+    if cast<u64>(log) != x4_2 { return 28 }
+    if live != 0 { return 29 }
+    log = 0
+    if f4(4) != 0 { return 30 }
+    u64 x4_4 = 0x0000000000000001
+    if cast<u64>(log) != x4_4 { return 31 }
+    if live != 0 { return 32 }
+    log = 0
+    if f4(5) != 0 { return 33 }
+    u64 x4_5 = 0x0000000000000001
+    if cast<u64>(log) != x4_5 { return 34 }
+    if live != 0 { return 35 }
+    log = 0
+    if f5(0) != 0 { return 36 }
+    u64 x5_0 = 0x0b9abed85dfc5fa6
+    if cast<u64>(log) != x5_0 { return 37 }
+    if live != 0 { return 38 }
+    log = 0
+    if f5(1) != 0 { return 39 }
+    u64 x5_1 = 0x1562e3ea7460b0d7
+    if cast<u64>(log) != x5_1 { return 40 }
+    if live != 0 { return 1 }
+    log = 0
+    if f5(2) != 0 { return 2 }
+    u64 x5_2 = 0x1562e3ea7460b0d7
+    if cast<u64>(log) != x5_2 { return 3 }
+    if live != 0 { return 4 }
+    log = 0
+    if f5(4) != 0 { return 5 }
+    u64 x5_4 = 0x1562e3ea7460b0d7
+    if cast<u64>(log) != x5_4 { return 6 }
+    if live != 0 { return 7 }
+    log = 0
+    if f5(5) != 0 { return 8 }
+    u64 x5_5 = 0x1562e3ea7460b0d7
+    if cast<u64>(log) != x5_5 { return 9 }
+    if live != 0 { return 10 }
+    return 42
+}

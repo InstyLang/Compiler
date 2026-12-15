@@ -1,0 +1,43 @@
+module main
+
+// Generated: closures capturing copies of locals (expression and block
+// bodies), and non-capturing lambdas passed as func<> values.
+
+type Op = func<(i64, i64) -> i64>
+
+fun apply(Op f, i64 a, i64 b) -> i64 {
+    return f(a, b)
+}
+
+fun main() -> i32 {
+    i64 x0 = (0 - 807385)
+    i64 x1 = 790509
+    i64 x2 = 446726
+    x2 = (0 - 737)
+    Op f1 = |i64 a, i64 b| => (a * b) * 4
+    if apply(f1, (0 - 1), 70) != (0 - 280) { return 1 }
+    x2 = 850
+    x1 = (0 - 112)
+    Op f4 = |i64 a, i64 b| => (a * b) * 17
+    if apply(f4, (0 - 79), (0 - 85)) != 114155 { return 2 }
+    auto c5 = |i64 y| => {
+        i64 t = y * 3
+        if t > 0 {
+            t = t + 1
+        }
+        return t + x1 * 8 + x2 * 5
+    }
+    u64 r5 = 0x0000000000000e38
+    if cast<u64>(c5(95)) != r5 { return 3 }
+    auto c6 = |i64 y| => y * 3 + x1 * 7
+    x1 = 259
+    u64 r6 = 0xfffffffffffffc0c
+    if cast<u64>(c6((0 - 76))) != r6 { return 4 }
+    x0 = 732
+    auto c8 = |i64 y| => y * 3 + x1 * 9 + x2 * 7
+    x2 = (0 - 172)
+    u64 r8 = 0x0000000000001f69
+    if cast<u64>(c8((0 - 80))) != r8 { return 5 }
+    x1 = 370
+    return 42
+}

@@ -1,0 +1,14 @@
+module main
+
+// expect-error: E2023
+
+class Buf {
+    i64 n
+    destructor() -> void { }
+}
+fun pass(Buf b) -> Buf {
+    return b
+}
+fun main() -> i32 {
+    return 0
+}

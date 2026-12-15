@@ -26,7 +26,7 @@ AST::NodePtr ecxBuildCall(Parser& parser, AST::NodePtr callee) {
         node->range.startLine = callee->range.startLine;
         node->range.startColumn = callee->range.startColumn;
     }
-    const Token& last = parser.previous();
+    const Token last = parser.previous();
     node->range.endOffset = last.end;
     node->range.endLine = last.line;
     node->range.endColumn = last.column;

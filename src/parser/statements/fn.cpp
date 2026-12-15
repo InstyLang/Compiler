@@ -4,7 +4,7 @@
 #include <memory>
 
 AST::NodePtr Parser::parseFunctionDeclaration(std::vector<AST::Attribute> attributes) {
-    const Token& start = current();
+    const Token start = current();
     expect(TokenType::KwFun, "E1410", "'fun' to begin a function");
     match(TokenType::KwFun);
 

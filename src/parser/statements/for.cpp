@@ -13,7 +13,7 @@ void ecxSetAllowStructLiteral(bool allow);
 // following the first expression after `in`; otherwise the expression is an
 // iterable (slice / fixed array / text).
 AST::NodePtr Parser::parseFor() {
-    const Token& start = current();
+    const Token start = current();
     advance();  // consume `for`
 
     auto node = std::make_shared<AST::ForLoop>();

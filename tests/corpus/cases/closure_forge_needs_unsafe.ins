@@ -1,0 +1,11 @@
+module main
+
+// expect-error: E2013
+// Casting an integer to a closure forges a code address; outside `unsafe`
+// it must be rejected (a later call would jump wherever the bits say).
+
+fun main() -> i32 {
+    i64 addr = 4096
+    closure<() -> i32> f = cast<closure<() -> i32>>(addr)
+    return f()
+}

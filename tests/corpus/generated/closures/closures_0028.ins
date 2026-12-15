@@ -1,0 +1,76 @@
+module main
+
+// Generated: closures capturing copies of locals (expression and block
+// bodies), and non-capturing lambdas passed as func<> values.
+
+type Op = func<(i64, i64) -> i64>
+
+fun apply(Op f, i64 a, i64 b) -> i64 {
+    return f(a, b)
+}
+
+fun main() -> i32 {
+    i64 x0 = (0 - 328441)
+    i64 x1 = (0 - 112856)
+    i64 x2 = (0 - 908585)
+    i64 x3 = 379982
+    Op f0 = |i64 a, i64 b| => (a - b) * 11
+    if apply(f0, (0 - 94), 54) != (0 - 1628) { return 1 }
+    auto c1 = |i64 y| => y * 3 + x2 * 8 + x0 * 2
+    x2 = 442
+    u64 r1 = 0xffffffffff8710a2
+    if cast<u64>(c1((0 - 12))) != r1 { return 2 }
+    auto c2 = |i64 y| => {
+        i64 t = y * 3
+        if t > 0 {
+            t = t + 1
+        }
+        return t + x3 * 1 + x0 * 6 + x1 * 7
+    }
+    x1 = (0 - 855)
+    u64 r2 = 0xffffffffffdbabc7
+    if cast<u64>(c2((0 - 67))) != r2 { return 3 }
+    auto c3 = |i64 y| => y * 3 + x0 * 9 + x1 * 8 + x3 * 3
+    x1 = 624
+    x3 = (0 - 992)
+    u64 r3 = 0xffffffffffe42ea2
+    if cast<u64>(c3((0 - 69))) != r3 { return 4 }
+    auto c4 = |i64 y| => y * 3 + x3 * 3
+    u64 r4 = 0xfffffffffffff36d
+    if cast<u64>(c4((0 - 81))) != r4 { return 5 }
+    Op f5 = |i64 a, i64 b| => (a - b) * 45
+    if apply(f5, (0 - 54), (0 - 81)) != 1215 { return 6 }
+    Op f6 = |i64 a, i64 b| => (a * b) * 50
+    if apply(f6, (0 - 5), (0 - 47)) != 11750 { return 7 }
+    x3 = (0 - 234)
+    x3 = 845
+    auto c9 = |i64 y| => y * 3 + x1 * 4 + x0 * 6 + x2 * 1
+    x0 = (0 - 151)
+    u64 r9 = 0xffffffffffe1fa8e
+    if cast<u64>(c9(78)) != r9 { return 8 }
+    auto c10 = |i64 y| => {
+        i64 t = y * 3
+        if t > 0 {
+            t = t + 1
+        }
+        return t + x3 * 4 + x0 * 1
+    }
+    u64 r10 = 0x0000000000000b74
+    if cast<u64>(c10((0 - 99))) != r10 { return 9 }
+    auto c11 = |i64 y| => y * 3 + x1 * 3 + x2 * 3
+    x2 = 839
+    u64 r11 = 0x0000000000000b8b
+    if cast<u64>(c11((0 - 81))) != r11 { return 10 }
+    auto c12 = |i64 y| => y * 3 + x1 * 7 + x2 * 8
+    x1 = (0 - 542)
+    x2 = 495
+    u64 r12 = 0x0000000000002c74
+    if cast<u64>(c12(100)) != r12 { return 11 }
+    auto c13 = |i64 y| => y * 3 + x3 * 1 + x0 * 6 + x1 * 1
+    x3 = 456
+    x0 = 821
+    x1 = (0 - 368)
+    u64 r13 = 0xfffffffffffffe7d
+    if cast<u64>(c13(72)) != r13 { return 12 }
+    return 42
+}

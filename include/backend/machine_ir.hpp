@@ -267,7 +267,7 @@ struct FrameLayout {
     std::vector<PhysReg> savedCalleeRegs; // GP callee-saved actually used
     std::vector<XmmReg> savedXmmRegs;     // XMM callee-saved actually used
     // RBP-relative offset of the first saved-XMM slot (each is 8 bytes, growing
-    // downward: savedXmmRegs[k] lives at savedXmmBaseOffset - 8*k).
+    // downward: savedXmmRegs[k] lives at savedXmmBaseOffset - 16*k).
     std::int64_t savedXmmBaseOffset = 0;
 };
 

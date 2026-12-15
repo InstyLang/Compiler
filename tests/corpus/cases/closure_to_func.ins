@@ -1,0 +1,15 @@
+module main
+
+// expect-error: E2009
+// func<...> is a plain code pointer (C-compatible); a capturing lambda needs
+// a closure<...> parameter.
+
+fun apply(func<(i64) -> i64> f, i64 x) -> i64 {
+    return f(x)
+}
+
+fun main() -> i32 {
+    i64 k = 1
+    auto add_k = |i64 x| => x + k
+    return cast<i32>(apply(add_k, 2))
+}

@@ -10,6 +10,9 @@ namespace {
 void recordImport(AST::ProgramRoot& root, const AST::NodePtr& node) {
     if (auto imp = AST::ast_cast<AST::ImportStatement>(node)) {
         root.imports.push_back(imp->moduleName);
+        if (!imp->alias.empty()) {
+            root.importAliases[imp->alias] = imp->moduleName;
+        }
     }
 }
 
@@ -22,6 +25,26 @@ std::shared_ptr<AST::ProgramRoot> Parser::produceAST(std::string& sourceCode) {
     // by byte offset rather than from the token stream.
     source_ = sourceCode;
     return produceASTFromTokens(std::move(tokens));
+}
+
+AST::NodePtr Parser::parseExpressionFromTokens(std::vector<Token> tokens) {
+    tokens_ = std::move(tokens);
+    index_ = 0;
+    panicMode_ = false;
+    scopes_.reset();
+    if (tokens_.empty()) {
+        return nullptr;
+    }
+    skipNewlines();
+    if (atEnd()) {
+        return nullptr;
+    }
+    AST::NodePtr expr = parseExpression();
+    skipNewlines();
+    if (!atEnd()) {
+        return nullptr;
+    }
+    return expr;
 }
 
 std::shared_ptr<AST::ProgramRoot>
@@ -91,7 +114,7 @@ void Parser::predeclareTopLevel() {
     bool savedPanic = panicMode_;
 
     while (!atEnd()) {
-        const Token& tok = current();
+        const Token tok = current();
 
         if (tok.type == TokenType::LBracket) {
             int depth = 0;
@@ -128,7 +151,7 @@ void Parser::predeclareTopLevel() {
                 } while (!atEnd() && depth > 0);
             }
             if (check(TokenType::Identifier)) {
-                const Token& nameTok = current();
+                const Token nameTok = current();
                 std::string kind = (t == TokenType::KwFun)      ? "function"
                                     : (t == TokenType::KwStruct) ? "struct"
                                     : (t == TokenType::KwClass)  ? "class"

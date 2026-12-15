@@ -1,0 +1,43 @@
+module main
+
+// Negative C-enum values, on signed underlying types of several widths:
+// comparison, switch, implicit numbering after a negative value, and casts.
+
+enum Mode { Invalid = -1, Read, Write, Append = 10 }   // Read 0, Write 1
+enum Tiny : i8 { Lowest = -128, MinusOne = -1, Highest = 127 }
+enum Wide : i64 { Far = -5000000000, Near = -2 }
+
+fun code(Mode m) -> i64 {
+    switch m {
+        Invalid => return 100
+        Read | Write => return 200
+        Append => return 300
+    }
+    return 0
+}
+
+fun main() -> i32 {
+    Mode m = Invalid
+    if m != Invalid { return 1 }
+    if code(Invalid) != 100 || code(Read) != 200 || code(Write) != 200 { return 2 }
+    if code(Append) != 300 { return 3 }
+    if cast<i32>(Read) != 0 || cast<i32>(Write) != 1 { return 4 }
+    if cast<i64>(m) != 0 - 1 { return 5 }
+
+    Tiny t = MinusOne
+    if cast<i64>(t) != 0 - 1 || cast<i64>(Lowest) != 0 - 128 { return 6 }
+    switch t {
+        Lowest | Highest => return 7
+        MinusOne => t = Highest
+    }
+    if t != Highest { return 8 }
+
+    Wide w = Far
+    if cast<i64>(w) != 0 - 5000000000 { return 9 }
+    switch w {
+        Far => w = Near
+        Near => return 10
+    }
+    if w != Near { return 11 }
+    return 42
+}

@@ -1,0 +1,57 @@
+module main
+
+// Regressions in 128-bit integers:
+//  - `x + 5`, `x == 5`, `x > 10` with an i128 x crashed: the narrower operand
+//    was evaluated as if it were the address of a 16-byte value;
+//  - a u128 compared with a literal used a signed comparison;
+//  - an i128 field/element in a struct, tuple or array literal stored the
+//    address of the value;
+//  - a shift by 0 OR-ed the other half in (`x >> (64 - n)` is a shift by 64,
+//    which the hardware masks to 0).
+
+struct W { i128 a, u8 b }
+
+fun shr(u128 v, i64 n) -> u128 {
+    return v >> n
+}
+
+fun shl(u128 v, i64 n) -> u128 {
+    return v << n
+}
+
+fun main() -> i32 {
+    i128 big = 7
+    big = (big << 64) + 5
+    i128 c = big + 5
+    if cast<i64>(c) != 10 { return 1 }
+    if big == 5 { return 2 }
+    if 10 > big { return 3 }
+    i128 m = 0 - 3
+    i128 n = m * 2 - 1
+    if n != (0 - 7) { return 4 }
+    if n >= 0 { return 5 }
+    u128 u = 5
+    u128 v = u - 6           // wraps to 2^128 - 1
+    if v < 5 { return 6 }
+    i64 small = -9
+    i128 sum = big + small
+    if cast<i64>(sum) != (0 - 4) { return 7 }
+
+    W w = W{ a: big, b: 66 }
+    if w.a != big { return 8 }
+    W w2 = W{ a: small, b: 1 }
+    if w2.a != (0 - 9) { return 9 }
+    (i128, i64) t = (big, 9)
+    if t.0 != big { return 10 }
+    i128[2] arr = [big, 5]
+    if arr[0] != big { return 11 }
+    if arr[1] != 5 { return 12 }
+
+    u128 one = 1
+    u128 top = one << 64
+    if shr(top, 0) != top { return 13 }
+    if shl(top, 0) != top { return 14 }
+    if shr(top, 64) != 1 { return 15 }
+    if shl(one, 127) >> 127 != 1 { return 16 }
+    return 42
+}

@@ -1,0 +1,166 @@
+module main
+
+// Generated: std::string String edits and queries and std::str helpers,
+// checked against Python's str; run-time vs compile-time @hash.
+
+import std::string
+import std::str
+
+fun main() -> i32 {
+    String s = String()
+    s.append("zza-")
+    if !s.equals("zza-") { return 1 }
+    if true {
+        String t = s.substring(1, 1)
+        if !t.equals("") { return 2 }
+        if t.len() != 0 { return 3 }
+    }
+    if true {
+        String t = s.substring(7, (0 - 1))
+        if !t.equals("") { return 4 }
+        if t.len() != 0 { return 5 }
+    }
+    s.append("b9babx-a")
+    if s.hash() != @hash("zza-b9babx-a") { return 6 }
+    if true {
+        String c = s.clone()
+        c.append("x")
+        if !c.equals("zza-b9babx-ax") { return 7 }
+    }
+    if !s.equals("zza-b9babx-a") { return 8 }
+    if s.byte_at(0) != 122 { return 9 }
+    s.append_int((0 - 9223372036854775807 - 1))
+    s.append("-a-xa")
+    if s.len() != 37 { return 10 }
+    if s.find("a") != 2 { return 11 }
+    if s.contains("a") != true { return 12 }
+    s.push(98)
+    s.append("a aa0-za")
+    if s.hash() != @hash("zza-b9babx-a-9223372036854775808-a-xaba aa0-za") { return 13 }
+    if true {
+        String c = s.clone()
+        c.append("zabx")
+        if !c.equals("zza-b9babx-a-9223372036854775808-a-xaba aa0-zazabx") { return 14 }
+    }
+    if !s.equals("zza-b9babx-a-9223372036854775808-a-xaba aa0-za") { return 15 }
+    if !s.equals("zza-b9babx-a-9223372036854775808-a-xaba aa0-za") { return 16 }
+    s.append_int(0)
+    if s.hash() != @hash("zza-b9babx-a-9223372036854775808-a-xaba aa0-za0") { return 17 }
+    if s.find("a") != 2 { return 18 }
+    if s.contains("a") != true { return 19 }
+    s.append("0c")
+    if true {
+        String c = s.clone()
+        c.append("0")
+        if !c.equals("zza-b9babx-a-9223372036854775808-a-xaba aa0-za00c0") { return 20 }
+    }
+    if !s.equals("zza-b9babx-a-9223372036854775808-a-xaba aa0-za00c") { return 21 }
+    if s.hash() != @hash("zza-b9babx-a-9223372036854775808-a-xaba aa0-za00c") { return 22 }
+    s.append("")
+    s.append("ba")
+    if s.hash() != @hash("zza-b9babx-a-9223372036854775808-a-xaba aa0-za00cba") { return 23 }
+    s.append("0a")
+    s.append("b1y")
+    if s.hash() != @hash("zza-b9babx-a-9223372036854775808-a-xaba aa0-za00cba0ab1y") { return 24 }
+    if !s.equals("zza-b9babx-a-9223372036854775808-a-xaba aa0-za00cba0ab1y") { return 25 }
+    s.clear()
+    if true {
+        String t = s.substring((0 - 1), 2)
+        if !t.equals("") { return 26 }
+        if t.len() != 0 { return 27 }
+    }
+    if s.starts_with("") != true { return 28 }
+    if s.ends_with("") != true { return 29 }
+    s.append_int(123456789)
+    if s.find("9") != 8 { return 30 }
+    if s.contains("9") != true { return 31 }
+    s.append("")
+    s.append(" acbb")
+    if true {
+        String t = s.substring(2, 4)
+        if !t.equals("34") { return 32 }
+        if t.len() != 2 { return 33 }
+    }
+    s.append("c1cbcx1")
+    if s.find("c") != 11 { return 34 }
+    if s.contains("c") != true { return 35 }
+    if s.hash() != @hash("123456789 acbbc1cbcx1") { return 36 }
+    s.append(" ")
+    s.push(97)
+    s.append("z0")
+    if true {
+        String t = s.substring(3, 19)
+        if !t.equals("456789 acbbc1cbc") { return 37 }
+        if t.len() != 16 { return 38 }
+    }
+    s.append_int(9223372036854775807)
+    if !s.equals("123456789 acbbc1cbcx1 az09223372036854775807") { return 39 }
+    if s.find(" ") != 9 { return 40 }
+    if s.contains(" ") != true { return 1 }
+    if s.hash() != @hash("123456789 acbbc1cbcx1 az09223372036854775807") { return 2 }
+    if s.starts_with("-b") != false { return 3 }
+    if s.ends_with("9223372036854775807") != true { return 4 }
+    if s.len() != 44 { return 5 }
+    s.append("yax")
+    if s.hash() != @hash("123456789 acbbc1cbcx1 az09223372036854775807yax") { return 6 }
+    if !s.equals("123456789 acbbc1cbcx1 az09223372036854775807yax") { return 7 }
+    if true {
+        String c = s.clone()
+        c.append("a0")
+        if !c.equals("123456789 acbbc1cbcx1 az09223372036854775807yaxa0") { return 8 }
+    }
+    if !s.equals("123456789 acbbc1cbcx1 az09223372036854775807yax") { return 9 }
+    s.append("z-a-")
+    s.append("b")
+    if true {
+        String t = s.substring(21, 53)
+        if !t.equals(" az09223372036854775807yaxz-a-b") { return 10 }
+        if t.len() != 31 { return 11 }
+    }
+    if true {
+        String t = s.substring(39, 54)
+        if !t.equals("75807yaxz-a-b") { return 12 }
+        if t.len() != 13 { return 13 }
+    }
+    s.push(97)
+    if s.hash() != @hash("123456789 acbbc1cbcx1 az09223372036854775807yaxz-a-ba") { return 14 }
+    s.append_int(7)
+    if s.find("") != 0 { return 15 }
+    if s.contains("") != true { return 16 }
+    if s.hash() != @hash("123456789 acbbc1cbcx1 az09223372036854775807yaxz-a-ba7") { return 17 }
+    if true {
+        String t = s.substring(43, 42)
+        if !t.equals("") { return 18 }
+        if t.len() != 0 { return 19 }
+    }
+    s.append("")
+    s.append("")
+    if s.starts_with("123456789 ") != true { return 20 }
+    if s.ends_with("cbbc1cbcx1 az09223372036854775807yaxz-a-ba7") != true { return 21 }
+    if s.byte_at(11) != 99 { return 22 }
+    text t = s.cstr()
+    if str.len(t) != 54 { return 23 }
+    if str.cmp(t, "99by") != (0 - 1) { return 24 }
+    if str.eq(t, "99by") != false { return 25 }
+    if str.index_of(t, 97) != 10 { return 26 }
+    if str.last_index_of(t, 97) != 52 { return 27 }
+    if str.count_byte(t, 97) != 5 { return 28 }
+    if str.index_of(t, 98) != 12 { return 29 }
+    if str.last_index_of(t, 98) != 51 { return 30 }
+    if str.count_byte(t, 98) != 4 { return 31 }
+    if str.index_of(t, 32) != 9 { return 32 }
+    if str.last_index_of(t, 32) != 21 { return 33 }
+    if str.count_byte(t, 32) != 2 { return 34 }
+    if str.index_of(t, 122) != 23 { return 35 }
+    if str.last_index_of(t, 122) != 47 { return 36 }
+    if str.count_byte(t, 122) != 2 { return 37 }
+    if str.index_of(t, 45) != 48 { return 38 }
+    if str.last_index_of(t, 45) != 50 { return 39 }
+    if str.count_byte(t, 45) != 2 { return 40 }
+    if "<${t}>" != "<123456789 acbbc1cbcx1 az09223372036854775807yaxz-a-ba7>" { return 1 }
+    if str.to_i64("620861158108") != 620861158108 { return 2 }
+    if str.to_i64("-1") != (0 - 1) { return 3 }
+    if str.to_i64("495734906672") != 495734906672 { return 4 }
+    if str.to_i64("42") != 42 { return 5 }
+    return 42
+}

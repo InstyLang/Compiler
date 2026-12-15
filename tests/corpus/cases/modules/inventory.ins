@@ -1,0 +1,26 @@
+// helper-module (imported by modules_generic_fields.ins)
+module inventory
+
+// An exported class whose fields are generic instances this module creates.
+// Importers reach them only through the fields.
+
+import std::string
+import std::vec
+import std::map
+
+export struct Item {
+    i64 id
+    i64 qty
+}
+
+export class Inventory {
+    Vector<Item> items
+    StringMap<i64> by_name
+    Vector<String> names
+
+    constructor() {
+        this.items = Vector<Item>()
+        this.by_name = StringMap<i64>()
+        this.names = Vector<String>()
+    }
+}

@@ -14,7 +14,7 @@ AST::NodePtr Parser::parseVariableOrExpressionStatement() {
         return parseExpression();
     }
 
-    const Token& start = current();
+    const Token start = current();
     auto node = std::make_shared<AST::VariableDeclarationExpr>();
 
     if (check(TokenType::KwConst)) {
@@ -47,6 +47,7 @@ AST::NodePtr Parser::parseVariableOrExpressionStatement() {
 
     if (check(TokenType::Assign)) {
         advance();
+        skipNewlines();   // `T x =` at the end of a line: the value is on the next
         node->initialValue = parseExpression();
     }
 

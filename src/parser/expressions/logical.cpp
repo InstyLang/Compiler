@@ -24,6 +24,7 @@ AST::NodePtr Parser::parseLogical() {
     while (check(TokenType::AmpAmp) || check(TokenType::PipePipe)) {
         std::string op = current().value;
         advance();
+        skipNewlines();   // an operator at the end of a line continues the expression
         AST::NodePtr right = parseEquality();
 
         auto node = std::make_shared<AST::LogicalOperationExpr>();
@@ -43,6 +44,7 @@ AST::NodePtr Parser::parseEquality() {
     while (check(TokenType::EqEq) || check(TokenType::NotEq)) {
         std::string op = current().value;
         advance();
+        skipNewlines();   // an operator at the end of a line continues the expression
         AST::NodePtr right = parseComparison();
 
         auto node = std::make_shared<AST::EqualityCheckExpr>();

@@ -1,0 +1,87 @@
+module main
+
+// Generated: std::string String edits and queries and std::str helpers,
+// checked against Python's str; run-time vs compile-time @hash.
+
+import std::string
+import std::str
+
+fun main() -> i32 {
+    String s = String()
+    s.clear()
+    if true {
+        String t = s.substring((0 - 3), (0 - 3))
+        if !t.equals("") { return 1 }
+        if t.len() != 0 { return 2 }
+    }
+    if !s.equals("") { return 3 }
+    if s.starts_with("") != true { return 4 }
+    if s.ends_with("") != true { return 5 }
+    s.append("9b")
+    if s.find("9b") != 0 { return 6 }
+    if s.contains("9b") != true { return 7 }
+    if s.len() != 2 { return 8 }
+    if true {
+        String t = s.substring((0 - 1), 1)
+        if !t.equals("9") { return 9 }
+        if t.len() != 1 { return 10 }
+    }
+    if s.find("a c") != (0 - 1) { return 11 }
+    if s.contains("a c") != false { return 12 }
+    if s.byte_at(0) != 57 { return 13 }
+    s.append_int((0 - 1))
+    s.push(32)
+    if true {
+        String t = s.substring(4, 0)
+        if !t.equals("") { return 14 }
+        if t.len() != 0 { return 15 }
+    }
+    s.append_int(123456789)
+    if s.find("") != 0 { return 16 }
+    if s.contains("") != true { return 17 }
+    if true {
+        String t = s.substring(10, 8)
+        if !t.equals("") { return 18 }
+        if t.len() != 0 { return 19 }
+    }
+    if true {
+        String c = s.clone()
+        c.append("b")
+        if !c.equals("9b-1 123456789b") { return 20 }
+    }
+    if !s.equals("9b-1 123456789") { return 21 }
+    if !s.equals("9b-1 123456789") { return 22 }
+    if s.len() != 14 { return 23 }
+    if s.len() != 14 { return 24 }
+    if !s.equals("9b-1 123456789") { return 25 }
+    if !s.equals("9b-1 123456789") { return 26 }
+    if s.len() != 14 { return 27 }
+    s.append("9a-c1x")
+    if s.hash() != @hash("9b-1 1234567899a-c1x") { return 28 }
+    if s.len() != 20 { return 29 }
+    text t = s.cstr()
+    if str.len(t) != 20 { return 30 }
+    if str.cmp(t, "bzb-9a0b") != (0 - 1) { return 31 }
+    if str.eq(t, "bzb-9a0b") != false { return 32 }
+    if str.index_of(t, 97) != 15 { return 33 }
+    if str.last_index_of(t, 97) != 15 { return 34 }
+    if str.count_byte(t, 97) != 1 { return 35 }
+    if str.index_of(t, 98) != 1 { return 36 }
+    if str.last_index_of(t, 98) != 1 { return 37 }
+    if str.count_byte(t, 98) != 1 { return 38 }
+    if str.index_of(t, 32) != 4 { return 39 }
+    if str.last_index_of(t, 32) != 4 { return 40 }
+    if str.count_byte(t, 32) != 1 { return 1 }
+    if str.index_of(t, 122) != (0 - 1) { return 2 }
+    if str.last_index_of(t, 122) != (0 - 1) { return 3 }
+    if str.count_byte(t, 122) != 0 { return 4 }
+    if str.index_of(t, 45) != 2 { return 5 }
+    if str.last_index_of(t, 45) != 16 { return 6 }
+    if str.count_byte(t, 45) != 2 { return 7 }
+    if "<${t}>" != "<9b-1 1234567899a-c1x>" { return 8 }
+    if str.to_i64("42") != 42 { return 9 }
+    if str.to_i64("1") != 1 { return 10 }
+    if str.to_i64("0") != 0 { return 11 }
+    if str.to_i64("0") != 0 { return 12 }
+    return 42
+}

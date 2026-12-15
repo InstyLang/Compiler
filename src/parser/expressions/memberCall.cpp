@@ -16,17 +16,22 @@ bool looksLikeGenericCall(Parser& parser) {
     size_t ahead = 1;
     int depth = 1;
     while (true) {
-        const Token& t = parser.peek(ahead);
+        const Token t = parser.peek(ahead);
         switch (t.type) {
             case TokenType::Lt:
                 ++depth;
                 break;
             case TokenType::Gt:
-                --depth;
+            case TokenType::Shr: {
+                // `Vector<Vector<i64>>(...)`: the lexer reads the two closing
+                // angles as one `>>`; parseTypeName splits it back.
+                depth -= t.type == TokenType::Shr ? 2 : 1;
                 if (depth == 0) {
                     return parser.peek(ahead + 1).type == TokenType::LParen;
                 }
+                if (depth < 0) return false;
                 break;
+            }
             case TokenType::Identifier:
             case TokenType::Comma:
             case TokenType::Star:
@@ -34,6 +39,11 @@ bool looksLikeGenericCall(Parser& parser) {
             case TokenType::LBracket:
             case TokenType::RBracket:
             case TokenType::IntegerLiteral:
+            // Signature and tuple type arguments: `Vector<closure<(i64) -> i64>>()`,
+            // `Vector<(i64, text)>()`.
+            case TokenType::LParen:
+            case TokenType::RParen:
+            case TokenType::Arrow:
                 break;
             default:
                 return false;

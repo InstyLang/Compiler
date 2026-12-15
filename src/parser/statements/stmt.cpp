@@ -87,14 +87,14 @@ AST::NodePtr Parser::parseStatement() {
         case TokenType::Hash:
             return parseCompileTimeIf();
         case TokenType::KwBreak: {
-            const Token& start = current();
+            const Token start = current();
             advance();
             auto node = std::make_shared<AST::BreakStatement>();
             fillRange(*node, start, start);
             return node;
         }
         case TokenType::KwSkip: {
-            const Token& start = current();
+            const Token start = current();
             advance();
             auto node = std::make_shared<AST::SkipStatement>();
             fillRange(*node, start, start);
@@ -209,7 +209,7 @@ AST::NodeList Parser::parseSingle() {
 }
 
 AST::NodePtr Parser::parseImport() {
-    const Token& start = current();
+    const Token start = current();
     advance();
 
     auto node = std::make_shared<AST::ImportStatement>();
@@ -263,7 +263,7 @@ AST::NodePtr Parser::parseSectionBlock() {
     }
 
     auto node = std::make_shared<AST::UnsafeBlock>();
-    const Token& bodyStart = current();
+    const Token bodyStart = current();
     if (check(TokenType::LBrace)) {
         node->body = parseBlock();
     }

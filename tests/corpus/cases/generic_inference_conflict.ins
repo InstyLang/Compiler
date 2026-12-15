@@ -1,0 +1,15 @@
+module main
+
+// expect-error: E2025
+
+fun pick<T>(bool first, T a, T b) -> T {
+    if first { return a }
+    return b
+}
+
+fun main() -> i32 {
+    i64 n = 1
+    text s = "x"
+    i64 r = pick(true, n, s)
+    return 0
+}

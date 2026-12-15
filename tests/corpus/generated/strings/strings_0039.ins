@@ -1,0 +1,91 @@
+module main
+
+// Generated: std::string String edits and queries and std::str helpers,
+// checked against Python's str; run-time vs compile-time @hash.
+
+import std::string
+import std::str
+
+fun main() -> i32 {
+    String s = String()
+    if s.find("") != 0 { return 1 }
+    if s.contains("") != true { return 2 }
+    if s.find("x") != (0 - 1) { return 3 }
+    if s.contains("x") != false { return 4 }
+    if true {
+        String c = s.clone()
+        c.append("a z")
+        if !c.equals("a z") { return 5 }
+    }
+    if !s.equals("") { return 6 }
+    if !s.equals("") { return 7 }
+    if true {
+        String t = s.substring(0, 2)
+        if !t.equals("") { return 8 }
+        if t.len() != 0 { return 9 }
+    }
+    if !s.equals("") { return 10 }
+    if true {
+        String t = s.substring((0 - 1), 2)
+        if !t.equals("") { return 11 }
+        if t.len() != 0 { return 12 }
+    }
+    s.push(32)
+    s.append("09b-b-0b")
+    if s.len() != 9 { return 13 }
+    if s.hash() != @hash(" 09b-b-0b") { return 14 }
+    if true {
+        String t = s.substring(1, 10)
+        if !t.equals("09b-b-0b") { return 15 }
+        if t.len() != 8 { return 16 }
+    }
+    s.append_int((0 - 1))
+    if true {
+        String t = s.substring(8, (0 - 1))
+        if !t.equals("") { return 17 }
+        if t.len() != 0 { return 18 }
+    }
+    s.append("  xx0-")
+    if !s.equals(" 09b-b-0b-1  xx0-") { return 19 }
+    s.append("zcy")
+    if true {
+        String t = s.substring(15, 7)
+        if !t.equals("") { return 20 }
+        if t.len() != 0 { return 21 }
+    }
+    if s.hash() != @hash(" 09b-b-0b-1  xx0-zcy") { return 22 }
+    s.append(" ")
+    s.append(" 0xbxx")
+    s.append("9  110y")
+    if s.find("xb") != 23 { return 23 }
+    if s.contains("xb") != true { return 24 }
+    if s.hash() != @hash(" 09b-b-0b-1  xx0-zcy  0xbxx9  110y") { return 25 }
+    if s.find("x9 ") != 26 { return 26 }
+    if s.contains("x9 ") != true { return 27 }
+    if !s.equals(" 09b-b-0b-1  xx0-zcy  0xbxx9  110y") { return 28 }
+    text t = s.cstr()
+    if str.len(t) != 34 { return 29 }
+    if str.cmp(t, "9zzb01") != (0 - 1) { return 30 }
+    if str.eq(t, "9zzb01") != false { return 31 }
+    if str.index_of(t, 97) != (0 - 1) { return 32 }
+    if str.last_index_of(t, 97) != (0 - 1) { return 33 }
+    if str.count_byte(t, 97) != 0 { return 34 }
+    if str.index_of(t, 98) != 3 { return 35 }
+    if str.last_index_of(t, 98) != 24 { return 36 }
+    if str.count_byte(t, 98) != 4 { return 37 }
+    if str.index_of(t, 32) != 0 { return 38 }
+    if str.last_index_of(t, 32) != 29 { return 39 }
+    if str.count_byte(t, 32) != 7 { return 40 }
+    if str.index_of(t, 122) != 17 { return 1 }
+    if str.last_index_of(t, 122) != 17 { return 2 }
+    if str.count_byte(t, 122) != 1 { return 3 }
+    if str.index_of(t, 45) != 4 { return 4 }
+    if str.last_index_of(t, 45) != 16 { return 5 }
+    if str.count_byte(t, 45) != 4 { return 6 }
+    if "<${t}>" != "< 09b-b-0b-1  xx0-zcy  0xbxx9  110y>" { return 7 }
+    if str.to_i64("0") != 0 { return 8 }
+    if str.to_i64("-1") != (0 - 1) { return 9 }
+    if str.to_i64("1") != 1 { return 10 }
+    if str.to_i64("97997495538") != 97997495538 { return 11 }
+    return 42
+}

@@ -1,0 +1,83 @@
+module prepass_declarations
+
+// sema oracle input: every diagnostic the declarations pre-pass reports, and
+// the records it builds (aliases, cycles, packed/align, payloads, destructors,
+// clone signatures, generic class instances, globals, mangling attributes).
+// Errors are the point: compare with selfhost/tests/sema_diff.py.
+import std::vec
+
+type Loop1 = Loop2
+type Loop2 = Loop1
+type Selfish = Selfish*
+type Num = i64
+export type Big = Vector<Num>
+
+fun dup() -> i32 { return 1 }
+fun dup() -> i32 { return 2 }
+extern fun dup() -> i32
+
+struct Node { Node inner, i64 v }
+struct A { B b }
+struct B { (i64, A) pair }
+struct Ok { Ok* next, A[2] arr }
+struct [packed(on), align(16)] Packed { u8 a, i64 b }
+struct [align(x)] BadAlign { i64 a }
+
+enum Tiny : u8 { Lo, Mid = 200, Hi = 255 }
+enum Wide : i64 { W1 = 9223372036854775807 }
+enum Def { D0, D1 = 7, D2 }
+enum Uns : u64 { U = 5 }
+enum Bad : f64 { X }
+
+class Owner {
+    Vector<i64> items
+    destructor() -> void {}
+}
+
+enum Sum { S1(i64), S2(Owner), S3(Sum), S4(f64, text, bool), S5(i128), S6(Node*), S7 }
+
+class Weird {
+    i64 v
+    destructor(i64 x) {}
+    fun clone(i64 x) -> i64 { return 0 }
+    operator +(Weird o) -> i64 { return 0 }
+    operator [](i64 i) -> i64 { return 0 }
+    constructor(i64 a, text b) {}
+}
+
+class D2 {
+    destructor() -> i64 { return 0 }
+}
+
+class Pair<A, B> {
+    A a
+    B b
+    destructor() {}
+    fun first() -> A { return this.a }
+}
+
+auto bad_global = 3
+i64[4] arr_global
+const i64 LIMIT = 9
+Pair<i64> wrong_args
+Pair<i64, Num> right_args
+Big big_global
+Selfish s
+Loop1 l
+wibble unknown_global
+std.Thing qualified
+
+fun [comptime(on)] ctf(i64 n) -> i64 { return n }
+extern fun [comptime(on)] ctx() -> i64
+fun [name(renamed)] named() {}
+fun [mangle(off)] plain() {}
+fun [extern(C)] cfun() {}
+fun [unsafe(on)] risky(volatile u32* p, func<(Num) -> Num> f, closure<(i64) -> Num> c) -> (Num, text) {
+    return (1, "")
+}
+export fun exported_one(Vector<Pair<i64, text>>* v, Pair<i64, Num>[] s) -> Pair<Num, i64>* {
+    unsafe { return cast<Pair<Num, i64>*>(0) }
+}
+fun generic<T>(T x) -> T { return x }
+
+fun main() -> i32 { return 0 }

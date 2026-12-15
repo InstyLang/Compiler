@@ -1,0 +1,18 @@
+module helper
+
+// Instantiating Vector<String> outside the main module made sema record types
+// for builtin lowerings (@clone -> `.clone()`) it then freed when the builtin
+// was checked again; a later module's node at a reused address lost the
+// cross-module type merge to the stale entry. The output varied from run to
+// run with heap layout, and some runs failed in std::io.
+
+import std::string
+import std::vec
+
+export fun names() -> Vector<String> {
+    Vector<String> v = Vector<String>()
+    String s = String()
+    s.append("ada")
+    v.push(s)
+    return v
+}

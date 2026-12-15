@@ -1,0 +1,13 @@
+module main
+
+// expect-error: E2025
+// T appears only in the result, so the arguments cannot determine it.
+
+fun zero<T>(i64 n) -> T {
+    return cast<T>(n)
+}
+
+fun main() -> i32 {
+    i64 z = zero(0)
+    return 0
+}

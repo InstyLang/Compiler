@@ -1,0 +1,123 @@
+module main
+
+// Generated: std::string String edits and queries and std::str helpers,
+// checked against Python's str; run-time vs compile-time @hash.
+
+import std::string
+import std::str
+
+fun main() -> i32 {
+    String s = String()
+    s.append("")
+    s.append("x -")
+    s.append("b0cz9c")
+    if true {
+        String t = s.substring(6, (0 - 1))
+        if !t.equals("") { return 1 }
+        if t.len() != 0 { return 2 }
+    }
+    if true {
+        String c = s.clone()
+        c.append("ab")
+        if !c.equals("x -b0cz9cab") { return 3 }
+    }
+    if !s.equals("x -b0cz9c") { return 4 }
+    if !s.equals("x -b0cz9c") { return 5 }
+    s.append("z")
+    if true {
+        String t = s.substring(2, (0 - 3))
+        if !t.equals("") { return 6 }
+        if t.len() != 0 { return 7 }
+    }
+    s.push(97)
+    if s.find("") != 0 { return 8 }
+    if s.contains("") != true { return 9 }
+    if !s.equals("x -b0cz9cza") { return 10 }
+    s.append("")
+    s.append("x")
+    if true {
+        String t = s.substring(15, 11)
+        if !t.equals("") { return 11 }
+        if t.len() != 0 { return 12 }
+    }
+    s.append("aa01zax")
+    if s.byte_at(6) != 122 { return 13 }
+    if !s.equals("x -b0cz9czaxaa01zax") { return 14 }
+    s.append("1")
+    s.append_int((0 - 45))
+    if s.starts_with("1bb") != false { return 15 }
+    if s.ends_with(" -b0cz9czaxaa01zax1-45") != true { return 16 }
+    if !s.equals("x -b0cz9czaxaa01zax1-45") { return 17 }
+    if s.byte_at(12) != 97 { return 18 }
+    if s.starts_with("") != true { return 19 }
+    if s.ends_with("99") != false { return 20 }
+    s.append_int(9223372036854775807)
+    s.append("aaabab 1")
+    s.append_int(123456789)
+    s.push(98)
+    if s.find("9") != 7 { return 21 }
+    if s.contains("9") != true { return 22 }
+    s.clear()
+    if !s.equals("") { return 23 }
+    s.append("az1")
+    if s.hash() != @hash("az1") { return 24 }
+    if true {
+        String c = s.clone()
+        c.append("ay")
+        if !c.equals("az1ay") { return 25 }
+    }
+    if !s.equals("az1") { return 26 }
+    if true {
+        String c = s.clone()
+        c.append("aa 1")
+        if !c.equals("az1aa 1") { return 27 }
+    }
+    if !s.equals("az1") { return 28 }
+    s.append("")
+    s.push(120)
+    s.append("-bz1z")
+    s.push(57)
+    if s.starts_with("-19") != false { return 29 }
+    if s.ends_with("z9") != true { return 30 }
+    if s.find("") != 0 { return 31 }
+    if s.contains("") != true { return 32 }
+    if s.starts_with("") != true { return 33 }
+    if s.ends_with("") != true { return 34 }
+    s.append_int(123456789)
+    if s.len() != 19 { return 35 }
+    if true {
+        String t = s.substring(15, 3)
+        if !t.equals("") { return 36 }
+        if t.len() != 0 { return 37 }
+    }
+    if s.hash() != @hash("az1x-bz1z9123456789") { return 38 }
+    if s.find("a") != 0 { return 39 }
+    if s.contains("a") != true { return 40 }
+    if s.len() != 19 { return 1 }
+    s.append("")
+    text t = s.cstr()
+    if str.len(t) != 19 { return 2 }
+    if str.cmp(t, "a") != 1 { return 3 }
+    if str.eq(t, "a") != false { return 4 }
+    if str.index_of(t, 97) != 0 { return 5 }
+    if str.last_index_of(t, 97) != 0 { return 6 }
+    if str.count_byte(t, 97) != 1 { return 7 }
+    if str.index_of(t, 98) != 5 { return 8 }
+    if str.last_index_of(t, 98) != 5 { return 9 }
+    if str.count_byte(t, 98) != 1 { return 10 }
+    if str.index_of(t, 32) != (0 - 1) { return 11 }
+    if str.last_index_of(t, 32) != (0 - 1) { return 12 }
+    if str.count_byte(t, 32) != 0 { return 13 }
+    if str.index_of(t, 122) != 1 { return 14 }
+    if str.last_index_of(t, 122) != 8 { return 15 }
+    if str.count_byte(t, 122) != 3 { return 16 }
+    if str.index_of(t, 45) != 4 { return 17 }
+    if str.last_index_of(t, 45) != 4 { return 18 }
+    if str.count_byte(t, 45) != 1 { return 19 }
+    if "<${t}>" != "<az1x-bz1z9123456789>" { return 20 }
+    if str.to_i64("-9223372036854775807") != (0 - 9223372036854775807) { return 21 }
+    if str.to_i64("-9223372036854775807") != (0 - 9223372036854775807) { return 22 }
+    if str.to_i64("42") != 42 { return 23 }
+    if str.to_i64("-1") != (0 - 1) { return 24 }
+    return 42
+}

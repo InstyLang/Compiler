@@ -27,7 +27,7 @@ void skipToStructMemberEnd(Parser& parser) {
 }  // namespace
 
 AST::NodePtr Parser::parseStructDeclaration(std::vector<AST::Attribute> attributes) {
-    const Token& start = previous();
+    const Token start = previous();
 
     auto node = std::make_shared<AST::StructDeclaration>();
     node->attributes = std::move(attributes);

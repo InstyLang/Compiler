@@ -1,0 +1,79 @@
+module main
+
+// Generated: closures capturing copies of locals (expression and block
+// bodies), and non-capturing lambdas passed as func<> values.
+
+type Op = func<(i64, i64) -> i64>
+
+fun apply(Op f, i64 a, i64 b) -> i64 {
+    return f(a, b)
+}
+
+fun main() -> i32 {
+    i64 x0 = (0 - 952334)
+    i64 x1 = (0 - 415831)
+    i64 x2 = (0 - 609348)
+    Op f0 = |i64 a, i64 b| => (a - b) * 49
+    if apply(f0, 61, 50) != 539 { return 1 }
+    Op f1 = |i64 a, i64 b| => (a ^ b) * 5
+    if apply(f1, (0 - 74), (0 - 32)) != 430 { return 2 }
+    auto c2 = |i64 y| => {
+        i64 t = y * 3
+        if t > 0 {
+            t = t + 1
+        }
+        return t + x1 * 9 + x0 * 1
+    }
+    x1 = 706
+    x0 = (0 - 624)
+    u64 r2 = 0xffffffffffb85d20
+    if cast<u64>(c2(20)) != r2 { return 3 }
+    auto c3 = |i64 y| => y * 3 + x2 * 2 + x1 * 6 + x0 * 4
+    x2 = 826
+    x1 = 832
+    x0 = (0 - 277)
+    u64 r3 = 0xffffffffffed6f07
+    if cast<u64>(c3(65)) != r3 { return 4 }
+    Op f4 = |i64 a, i64 b| => (a - b) * 47
+    if apply(f4, 34, (0 - 27)) != 2867 { return 5 }
+    Op f5 = |i64 a, i64 b| => (a * b) * 48
+    if apply(f5, (0 - 6), (0 - 47)) != 13536 { return 6 }
+    auto c6 = |i64 y| => {
+        i64 t = y * 3
+        if t > 0 {
+            t = t + 1
+        }
+        return t + x0 * 4 + x2 * 2 + x1 * 7
+    }
+    x0 = 152
+    x2 = (0 - 738)
+    x1 = 430
+    u64 r6 = 0x00000000000018d1
+    if cast<u64>(c6((0 - 5))) != r6 { return 7 }
+    x0 = (0 - 29)
+    auto c8 = |i64 y| => {
+        i64 t = y * 3
+        if t > 0 {
+            t = t + 1
+        }
+        return t + x0 * 4 + x2 * 9
+    }
+    u64 r8 = 0xffffffffffffe5e9
+    if cast<u64>(c8(26)) != r8 { return 8 }
+    auto c9 = |i64 y| => y * 3 + x2 * 2
+    x2 = (0 - 987)
+    u64 r9 = 0xfffffffffffffa03
+    if cast<u64>(c9((0 - 19))) != r9 { return 9 }
+    x1 = (0 - 140)
+    auto c11 = |i64 y| => {
+        i64 t = y * 3
+        if t > 0 {
+            t = t + 1
+        }
+        return t + x0 * 1
+    }
+    u64 r11 = 0x00000000000000a4
+    if cast<u64>(c11(64)) != r11 { return 10 }
+    x0 = 596
+    return 42
+}

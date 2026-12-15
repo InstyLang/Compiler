@@ -1,0 +1,48 @@
+module main
+
+// Regressions in integer typing and constant folding:
+//  - a literal took the other operand's type only across signedness, so
+//    `u8 + 1` stayed u8 but `i8 + 1` became i32;
+//  - constant division, remainder and right shift were folded on the
+//    unsigned 128-bit pattern, so `(0 - 5) / 2` "did not fit" an i64 and
+//    `i64 q = (0 - 5) / 2` was rejected;
+//  - f64 -> u64 for values >= 2^63 gave 2^63 (x86) or 2^63 - 1 (wasm).
+
+fun take(i64 x) -> i64 {
+    return x
+}
+
+fun conv(f64 v) -> u64 {
+    return cast<u64>(v)
+}
+
+fun conv32(f32 v) -> u64 {
+    return cast<u64>(v)
+}
+
+fun main() -> i32 {
+    i8 x = 127
+    i8 y = x + 1             // computes in i8: wraps
+    if cast<i64>(y) != (0 - 128) { return 1 }
+    u8 u = 255
+    u8 v = u + 1
+    if cast<i64>(v) != 0 { return 2 }
+    i16 h = 32767
+    i16 h2 = h + 1
+    if cast<i64>(h2) != (0 - 32768) { return 3 }
+
+    i64 q = (0 - 5) / 2
+    if q != (0 - 2) { return 4 }
+    if take((0 - 5) >> 2) != (0 - 2) { return 5 }
+    if take((0 - 7) % 3) != (0 - 1) { return 6 }
+    i8 small = (0 - 100) / 3
+    if cast<i64>(small) != (0 - 33) { return 7 }
+
+    if conv(10100305174898510000.0) != 10100305174898509824 { return 8 }
+    if conv(9223372036854775808.0) != 9223372036854775808 { return 9 }
+    if conv(18446744073709549568.0) != 18446744073709549568 { return 10 }
+    if conv(12345.75) != 12345 { return 11 }
+    f32 e = 10000000000000000000.0
+    if conv32(e) != 9999999980506447872 { return 12 }
+    return 42
+}

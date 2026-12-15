@@ -1,0 +1,77 @@
+module main
+
+// Generic functions called without type arguments infer them from the
+// arguments: plain values, literals (a typed argument wins over a literal),
+// two integer widths (the wider wins), pointers, slices,
+// owning classes, and calls from inside another generic body. (A fixed array
+// cannot be a parameter yet, so `T[N]` is not exercised.)
+
+import std::string
+import std::vec
+
+fun id<T>(T x) -> T {
+    return x
+}
+
+fun pick<T>(bool first, T a, T b) -> T {
+    if first { return a }
+    return b
+}
+
+fun deref<T>(T* p) -> T {
+    unsafe { return ~p }
+}
+
+fun first_of<T>(T[] xs) -> T {
+    return xs[0]
+}
+
+fun twice<T>(T x) -> T {
+    return id(x) + id(x)              // inferred inside a generic body
+}
+
+fun len_of<T>(Vector<T>* v) -> i64 {  // Vector<T> is not inferred: explicit below
+    return v.len()
+}
+
+fun name_len<S>(S s) -> i64 {
+    return s.len()
+}
+
+fun main() -> i32 {
+    if id(3) != 3 { return 1 }
+    i64 big = 5000000000
+    if id(big) != 5000000000 { return 2 }
+
+    // A literal adapts: T is i64 from `big`, not i32 from `1`.
+    if pick(false, 1, big) != 5000000000 { return 3 }
+    i32 small = 7
+    i64 wide = pick(true, small, big)   // i32 and i64: T is i64
+    if wide != 7 { return 4 }
+
+    i64 v = 40
+    if deref(&v) != 40 { return 5 }
+
+    i32[4] arr = [9, 8, 7, 6]
+    if first_of(arr) != 9 { return 6 }
+    i32[] sl = arr
+    if first_of(sl[1..]) != 8 { return 8 }
+
+    if twice(21) != 42 { return 9 }
+    f64 half = 0.5
+    if id(half) != 0.5 { return 10 }
+    text t = id("hi")
+    u8 h
+    unsafe { h = t[0] }
+    if h != 'h' { return 11 }
+
+    String s = String()
+    s.append("ada")
+    if name_len(s) != 3 { return 12 }
+
+    Vector<i64> xs = Vector<i64>()
+    xs.push(1)
+    if len_of<i64>(&xs) != 1 { return 13 }
+    if id<i64>(2) + id(2) != 4 { return 14 }   // explicit and inferred share code
+    return 42
+}

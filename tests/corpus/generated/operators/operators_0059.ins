@@ -1,0 +1,144 @@
+module main
+
+// Generated: a value class with overloaded arithmetic, comparison and
+// index operators in random expression trees.
+
+// Integers modulo 97 with overloaded operators.
+class Mod {
+    i64 v
+    constructor(i64 x) {
+        i64 r = x % 97
+        if r < 0 {
+            r = r + 97
+        }
+        this.v = r
+    }
+    operator +(Mod o) -> Mod {
+        return Mod(this.v + o.v)
+    }
+    operator -(Mod o) -> Mod {
+        return Mod(this.v - o.v)
+    }
+    operator *(Mod o) -> Mod {
+        return Mod(this.v * o.v)
+    }
+    operator ^(Mod o) -> Mod {
+        return Mod(this.v * 2 + o.v * 3)
+    }
+    operator ==(Mod o) -> bool {
+        return this.v == o.v
+    }
+    operator <(Mod o) -> bool {
+        return this.v < o.v
+    }
+    operator [](i64 i) -> i64 {
+        return this.v * 10 + i
+    }
+}
+
+fun main() -> i32 {
+    Mod a = Mod((0 - 464834538))
+    Mod b = Mod(245471547)
+    Mod c = Mod((0 - 766639448))
+    Mod d = Mod(96664545)
+    Mod r0 = (((a - a) * (d - a)) * (a - (d - a)))
+    if r0.v != 0 { return 1 }
+    if (r0 == a) != false { return 2 }
+    if (r0 < a) != true { return 3 }
+    if r0[4] != 4 { return 4 }
+    c = (d + (d - a))
+    Mod r1 = ((((d - b) ^ (b ^ d)) - (c * (c - c))) - a)
+    if r1.v != 36 { return 5 }
+    if (r1 == d) != false { return 6 }
+    if (r1 < d) != true { return 7 }
+    if r1[4] != 364 { return 8 }
+    Mod r2 = ((a * c) * (b + c))
+    if r2.v != 48 { return 9 }
+    if (r2 == c) != false { return 10 }
+    if (r2 < c) != false { return 11 }
+    if r2[5] != 485 { return 12 }
+    Mod r3 = (c ^ b)
+    if r3.v != 58 { return 13 }
+    if (r3 == b) != false { return 14 }
+    if (r3 < b) != false { return 15 }
+    if r3[5] != 585 { return 16 }
+    b = ((d * d) ^ (c + d))
+    Mod r4 = (b * (b ^ c))
+    if r4.v != 17 { return 17 }
+    if (r4 == a) != false { return 18 }
+    if (r4 < a) != true { return 19 }
+    if r4[6] != 176 { return 20 }
+    Mod r5 = c
+    if r5.v != 4 { return 21 }
+    if (r5 == b) != false { return 22 }
+    if (r5 < b) != true { return 23 }
+    if r5[9] != 49 { return 24 }
+    Mod r6 = ((((c * c) - (b - d)) + a) * (((a * d) - (c - c)) - ((c + a) - c)))
+    if r6.v != 21 { return 25 }
+    if (r6 == c) != false { return 26 }
+    if (r6 < c) != false { return 27 }
+    if r6[9] != 219 { return 28 }
+    Mod r7 = (a ^ d)
+    if r7.v != 80 { return 29 }
+    if (r7 == a) != false { return 30 }
+    if (r7 < a) != false { return 31 }
+    if r7[5] != 805 { return 32 }
+    Mod r8 = (d + (b - d))
+    if r8.v != 55 { return 33 }
+    if (r8 == a) != false { return 34 }
+    if (r8 < a) != false { return 35 }
+    if r8[4] != 554 { return 36 }
+    a = (a - (a - a))
+    Mod r9 = ((a ^ (c - (c * c))) + ((a * (d * a)) + ((d + d) ^ c)))
+    if r9.v != 4 { return 37 }
+    if (r9 == d) != false { return 38 }
+    if (r9 < d) != true { return 39 }
+    if r9[2] != 42 { return 40 }
+    Mod r10 = (b + b)
+    if r10.v != 13 { return 1 }
+    if (r10 == b) != false { return 2 }
+    if (r10 < b) != true { return 3 }
+    if r10[3] != 133 { return 4 }
+    c = ((b ^ a) ^ (c * c))
+    Mod r11 = (d ^ c)
+    if r11.v != 18 { return 5 }
+    if (r11 == c) != false { return 6 }
+    if (r11 < c) != true { return 7 }
+    if r11[9] != 189 { return 8 }
+    d = b
+    Mod r12 = c
+    if r12.v != 90 { return 9 }
+    if (r12 == c) != true { return 10 }
+    if (r12 < c) != false { return 11 }
+    if r12[4] != 904 { return 12 }
+    a = b
+    Mod r13 = (a + d)
+    if r13.v != 13 { return 13 }
+    if (r13 == a) != false { return 14 }
+    if (r13 < a) != true { return 15 }
+    if r13[3] != 133 { return 16 }
+    d = ((a * b) - c)
+    Mod r14 = (((b * c) + a) + a)
+    if r14.v != 16 { return 17 }
+    if (r14 == d) != false { return 18 }
+    if (r14 < d) != true { return 19 }
+    if r14[2] != 162 { return 20 }
+    Mod r15 = (a + (b - c))
+    if r15.v != 20 { return 21 }
+    if (r15 == d) != false { return 22 }
+    if (r15 < d) != true { return 23 }
+    if r15[2] != 202 { return 24 }
+    c = a
+    Mod r16 = ((c + ((d * b) ^ (d + a))) ^ b)
+    if r16.v != 47 { return 25 }
+    if (r16 == c) != false { return 26 }
+    if (r16 < c) != true { return 27 }
+    if r16[5] != 475 { return 28 }
+    Mod r17 = (((a - d) + (b - d)) * (c * (a - a)))
+    if r17.v != 0 { return 29 }
+    if (r17 == b) != false { return 30 }
+    if (r17 < b) != true { return 31 }
+    if r17[6] != 6 { return 32 }
+    c = ((d * a) * (d ^ d))
+    return 42
+}

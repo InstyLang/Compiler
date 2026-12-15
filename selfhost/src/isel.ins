@@ -1,0 +1,4494 @@
+// Instruction selection: a port of src/backend/isel.cpp, in progress.
+//
+// Lowers a checked function body to Machine IR. Ported so far: function setup
+// (attributes, incoming arguments for every ABI class, the hidden return
+// pointer), scopes and destructor cleanups, statements' dispatch, `return`,
+// and the expressions: integer/bool literals, identifiers (locals, globals,
+// enum constants, function names), integer arithmetic. Anything else calls
+// `todo`, which fails the function: the driver then leaves it out of the dump,
+// so mir_diff counts it as missing rather than different.
+//
+// Frame slots and virtual registers must be created in exactly the C++ order:
+// the dump numbers them.
+
+module isel
+
+import std::string
+import std::vec
+import ast
+import layout
+import machine_ir
+import sema_info
+import types
+
+export const u8 LK_SCALAR = 0
+export const u8 LK_AGG_VALUE = 1         // the slot holds the value itself
+export const u8 LK_AGG_PTR = 2           // the slot holds a pointer to it
+
+export class LocalInfo {
+    u32 slot
+    u8 width
+    bool is_signed
+    u8 kind
+    bool is_float
+    Type* ty
+    constructor() {
+        this.slot = 0
+        this.width = 8
+        this.is_signed = true
+        this.kind = LK_SCALAR
+        this.is_float = false
+        this.ty = no_type()
+    }
+}
+
+struct Cleanup {
+    Type* ty
+    u32 slot
+}
+
+struct LoopTargets {
+    u32 break_block
+    u32 continue_block
+    i64 cleanup_depth
+}
+
+export struct ElemAddr {
+    u32 base
+    i64 disp
+}
+
+const u32 NO_CLEANUP_SLOT = 4294967295
+
+fun no_info() -> FunctionInfo* {
+    unsafe { return cast<FunctionInfo*>(0) }
+}
+
+fun is_no_info(FunctionInfo* f) -> bool {
+    unsafe { return cast<u64>(f) == 0 }
+}
+
+fun no_global() -> GlobalInfo* {
+    unsafe { return cast<GlobalInfo*>(0) }
+}
+
+fun is_no_global(GlobalInfo* g) -> bool {
+    unsafe { return cast<u64>(g) == 0 }
+}
+
+fun no_mfunction() -> MFunction* {
+    unsafe { return cast<MFunction*>(0) }
+}
+
+fun symbol_of(FunctionInfo* f) -> String {
+    if f.mangled.len() == 0 { return f.name.clone() }
+    return f.mangled.clone()
+}
+
+export class Selector {
+    SemaResult* sema
+    Arena* a
+    Layout* lay
+    AbiInfo* abi
+    bool instantos_syscalls
+    bool bounds_check
+    bool aes_hash
+    NameSet requested_runtime
+    NameSet required_libs
+
+    // functionIndex(): each name to its first function (emplace semantics).
+    bool index_built
+    Vector<FunctionInfo*> index_store
+    StrIndex by_name_or_mangled
+    StrIndex by_mangled
+    StrIndex by_symbol
+    StrIndex mangled_by_name
+    StrIndex extern_by_name_or_mangled
+
+    u32 string_counter
+    MFunction* fn
+    u32 cur_block
+    Type* return_type
+    bool failed
+    String error
+    bool sret_active
+    u32 sret_slot
+    bool sret_reg_return
+    AggregateAbi* sret_ret_cls
+    ClassInfo* current_dtor_class
+    bool in_constructor
+    Type* current_dtor_class_type
+    Vector<LoopTargets> loop_stack
+    Vector<Cleanup> cleanups
+    Vector<i64> cleanup_scope_marks
+    Vector<Cleanup> temporary_cleanups
+    u32 pending_agg_result_dest
+    Vector<Map<LocalInfo*>*> scopes
+    // argGroupLen_: the first vreg of a multi-value argument (a register
+    // aggregate, a System V i128) -> how many values it spans. Keyed vreg + 1.
+    AddrMap arg_group_len
+    // interpCallArg_: the argument an interpolated string is passed as.
+    u64 interp_call_arg
+
+    constructor(SemaResult* sema, Arena* a, u8 abi, bool instantos, bool bounds_check, bool aes_hash) {
+        this.sema = sema
+        this.a = a
+        this.abi = make_abi(abi)
+        this.lay = new Layout(sema, this.abi)
+        this.instantos_syscalls = instantos
+        this.bounds_check = bounds_check
+        this.aes_hash = aes_hash
+        this.requested_runtime = NameSet()
+        this.required_libs = NameSet()
+        this.index_built = false
+        this.index_store = Vector<FunctionInfo*>()
+        this.by_name_or_mangled = StrIndex()
+        this.by_mangled = StrIndex()
+        this.by_symbol = StrIndex()
+        this.mangled_by_name = StrIndex()
+        this.extern_by_name_or_mangled = StrIndex()
+        this.string_counter = 0
+        this.fn = no_mfunction()
+        this.cur_block = 0
+        this.return_type = no_type()
+        this.failed = false
+        this.error = String()
+        this.sret_active = false
+        this.sret_slot = 0
+        this.sret_reg_return = false
+        this.sret_ret_cls = new AggregateAbi()
+        this.current_dtor_class = no_class_info()
+        this.in_constructor = false
+        this.current_dtor_class_type = no_type()
+        this.loop_stack = Vector<LoopTargets>()
+        this.cleanups = Vector<Cleanup>()
+        this.cleanup_scope_marks = Vector<i64>()
+        this.temporary_cleanups = Vector<Cleanup>()
+        this.pending_agg_result_dest = NO_VREG
+        this.scopes = Vector<Map<LocalInfo*>*>()
+        this.arg_group_len = AddrMap()
+        this.interp_call_arg = 0
+    }
+
+    // --- small helpers ---------------------------------------------------------------
+
+    fun str(Str s) -> String {
+        return this.a.copy(s)
+    }
+
+    fun fail(text msg) -> void {
+        if !this.failed {
+            this.failed = true
+            this.error.append(msg)
+        }
+    }
+
+    // A construct this port does not handle yet: the function is skipped.
+    fun todo(text what) -> void {
+        String m = text_string("todo: ")
+        m.append(what)
+        this.fail(m.cstr())
+    }
+
+    fun emit(MInst* i) -> void {
+        MBasicBlock* b = this.fn.block(this.cur_block)
+        b.insts.push(i)
+    }
+
+    fun emit_wide(MInst* i, u8 width, bool signed) -> void {
+        i.width = width
+        i.is_signed = signed
+        this.emit(i)
+    }
+
+    // emitFW: a float op of width `fw` (isSigned defaults to true there).
+    fun emit_fw(MInst* i, u8 fw) -> void {
+        i.width = fw
+        i.is_signed = true
+        this.emit(i)
+    }
+
+    fun vreg() -> u32 {
+        return this.fn.new_vreg()
+    }
+
+    fun xmm_vreg() -> u32 {
+        return this.fn.new_vreg_class(CLASS_XMM)
+    }
+
+    fun type_of(Node n) -> Type* {
+        return this.sema.type_of(node_addr(n))
+    }
+
+    // --- scopes and cleanups -----------------------------------------------------------
+
+    fun push_scope() -> void {
+        this.scopes.push(new Map<LocalInfo*>())
+        this.cleanup_scope_marks.push(this.cleanups.len())
+    }
+
+    fun pop_scope() -> void {
+        if this.cleanup_scope_marks.len() > 0 { this.cleanup_scope_marks.pop() }
+        this.scopes.pop()
+    }
+
+    fun maybe_register_cleanup(Type* t, u32 slot) -> void {
+        if !this.lay.has_nontrivial_destructor(t, 0) { return }
+        this.cleanups.push(Cleanup{ ty: t, slot: slot })
+    }
+
+    fun register_temporary_cleanup(Type* t, u32 slot) -> void {
+        if !this.lay.has_nontrivial_destructor(t, 0) { return }
+        this.temporary_cleanups.push(Cleanup{ ty: t, slot: slot })
+    }
+
+    fun field_at(u32 addr, i64 off) -> u32 {
+        if off == 0 { return addr }
+        u32 a = this.vreg()
+        this.emit(inst3(OLeaDisp, def_vreg(a), use_vreg(addr), immediate(off)))
+        return a
+    }
+
+    fun emit_destroy_at(Type* t, u32 addr) -> void {
+        if is_null(t) || !this.lay.has_nontrivial_destructor(t, 0) { return }
+        if t.kind == KStruct {
+            StructInfo* si = this.lay.struct_info_for(t)
+            if is_no_struct_info(si) { return }
+            i64 i = si.field_types.len() - 1
+            while i >= 0 {
+                Type* fty = si.field_types.get(i)
+                if !this.lay.has_nontrivial_destructor(fty, 0) {
+                    i--
+                    skip
+                }
+                i64 off = 0
+                Type* resolved = no_type()
+                if !this.lay.field_offset_of(t, si.field_names.get_ptr(i), &off, &resolved) {
+                    this.fail("selector: unknown field while destroying a struct")
+                    return
+                }
+                Type* dt = resolved
+                if is_null(dt) { dt = fty }
+                this.emit_destroy_at(dt, this.field_at(addr, off))
+                if this.failed { return }
+                i--
+            }
+            return
+        }
+        if t.kind == KTuple {
+            Vector<i64> offs = Vector<i64>()
+            u64 off = 0
+            for i in 0..t.params.len() {
+                Type* p = t.params.get(i)
+                off = align_up(off, this.lay.align_of(p))
+                offs.push(cast<i64>(off))
+                off = off + this.lay.size_of(p)
+            }
+            i64 i = t.params.len()
+            while i > 0 {
+                this.emit_destroy_at(t.params.get(i - 1), this.field_at(addr, offs.get(i - 1)))
+                if this.failed { return }
+                i--
+            }
+            return
+        }
+        if t.kind == KArray {
+            u32 n = this.vreg()
+            this.emit(inst2(OMovRI, def_vreg(n), immediate(t.array_length)))
+            this.emit_destroy_range(t.element, addr, n)
+            return
+        }
+        ClassInfo* ci = this.lay.class_info_for(t)
+        if is_no_class_info(ci) { return }
+        if ci.dtor_mangled.len() > 0 {
+            // The destructor destroys the fields itself, after its body.
+            Vector<u32> args = Vector<u32>()
+            args.push(addr)
+            Vector<bool> is_float = Vector<bool>()
+            is_float.push(false)
+            Vector<u8> fws = Vector<u8>()
+            fws.push(8)
+            this.emit_direct_call(&ci.dtor_mangled, &args, &is_float, &fws, no_type(), NO_VREG)
+            return
+        }
+        // No destructor of its own: the owning fields, last first.
+        i64 i = ci.field_types.len() - 1
+        while i >= 0 {
+            Type* fty = ci.field_types.get(i)
+            if !this.lay.has_nontrivial_destructor(fty, 0) {
+                i--
+                skip
+            }
+            i64 off = 0
+            Type* resolved = no_type()
+            if !this.lay.field_offset_of(t, ci.field_names.get_ptr(i), &off, &resolved) {
+                this.fail("selector: unknown field while destroying a class")
+                return
+            }
+            u32 field_addr = addr
+            if off != 0 {
+                field_addr = this.vreg()
+                this.emit(inst3(OLeaDisp, def_vreg(field_addr), use_vreg(addr), immediate(off)))
+            }
+            Type* dt = resolved
+            if is_null(dt) { dt = fty }
+            this.emit_destroy_at(dt, field_addr)
+            if this.failed { return }
+            i--
+        }
+    }
+
+    fun spill8(u32 slot, u32 v) -> void {
+        this.emit_wide(inst2(OStore, slot(slot), use_vreg(v)), 8, false)
+    }
+
+    fun reload8(u32 slot) -> u32 {
+        u32 r = this.vreg()
+        this.emit_wide(inst2(OLoad, def_vreg(r), slot(slot)), 8, false)
+        return r
+    }
+
+    fun emit_destroy_range(Type* elem, u32 ptr, u32 n) -> void {
+        if !this.lay.has_nontrivial_destructor(elem, 0) { return }
+        u32 ptr_slot = this.fn.add_frame_slot(8, 8, false)
+        u32 count_slot = this.fn.add_frame_slot(8, 8, false)
+        this.spill8(ptr_slot, ptr)
+        this.spill8(count_slot, n)
+        u32 loop_b = this.fn.add_block("")
+        u32 body_b = this.fn.add_block("")
+        u32 done_b = this.fn.add_block("")
+        this.emit(inst1(OJmp, lbl(loop_b)))
+
+        // while (n > 0) { --n; destroy(p + n * size); }
+        this.cur_block = loop_b
+        u32 cur = this.reload8(count_slot)
+        u32 zero = this.vreg()
+        this.emit(inst2(OMovRI, def_vreg(zero), immediate(0)))
+        this.emit(inst2(OCmp, use_vreg(cur), use_vreg(zero)))
+        MInst* jcc = inst1(OJcc, lbl(done_b))
+        jcc.cond = CLE
+        this.emit(jcc)
+        this.emit(inst1(OJmp, lbl(body_b)))
+
+        this.cur_block = body_b
+        u32 next = this.reload8(count_slot)
+        u32 one = this.vreg()
+        this.emit(inst2(OMovRI, def_vreg(one), immediate(1)))
+        this.emit(inst2(OSub, usedef_vreg(next), use_vreg(one)))
+        this.spill8(count_slot, next)
+        u32 size = this.vreg()
+        u64 esz = this.lay.size_of(elem)
+        if esz < 1 { esz = 1 }
+        this.emit(inst2(OMovRI, def_vreg(size), immediate(cast<i64>(esz))))
+        u32 off = this.vreg()
+        this.emit(inst2(OMovRR, def_vreg(off), use_vreg(next)))
+        this.emit(inst2(OIMul, usedef_vreg(off), use_vreg(size)))
+        u32 elem_ptr = this.reload8(ptr_slot)
+        this.emit(inst2(OAdd, usedef_vreg(elem_ptr), use_vreg(off)))
+        this.emit_destroy_at(elem, elem_ptr)
+        if this.failed { return }
+        this.emit(inst1(OJmp, lbl(loop_b)))
+
+        this.cur_block = done_b
+    }
+
+    fun emit_cleanup(Cleanup c) -> void {
+        if !this.lay.has_nontrivial_destructor(c.ty, 0) { return }
+        u32 addr = this.vreg()
+        this.emit(inst2(OLeaSlot, def_vreg(addr), slot(c.slot)))
+        this.emit_destroy_at(c.ty, addr)
+    }
+
+    fun emit_cleanups_to(i64 depth0, bool pop_entries, u32 skip_slot) -> void {
+        i64 depth = depth0
+        if depth > this.cleanups.len() { depth = this.cleanups.len() }
+        i64 i = this.cleanups.len()
+        while i > depth {
+            Cleanup c = this.cleanups.get(i - 1)
+            if skip_slot != NO_CLEANUP_SLOT && c.slot == skip_slot {
+                i--
+                skip
+            }
+            this.emit_cleanup(c)
+            if this.failed { return }
+            i--
+        }
+        if pop_entries {
+            while this.cleanups.len() > depth { this.cleanups.pop() }
+        }
+    }
+
+    fun emit_temporary_cleanups() -> void {
+        i64 i = this.temporary_cleanups.len()
+        while i > 0 {
+            this.emit_cleanup(this.temporary_cleanups.get(i - 1))
+            if this.failed { return }
+            i--
+        }
+        this.temporary_cleanups.clear()
+    }
+
+    fun emit_active_cleanups(u32 skip_slot) -> void {
+        this.emit_cleanups_to(0, false, skip_slot)
+    }
+
+    fun emit_destructor_field_cleanups() -> void {
+        if is_no_class_info(this.current_dtor_class) || is_null(this.current_dtor_class_type) { return }
+        LocalInfo* this_info = this.lookup_local("this")
+        if is_no_local(this_info) {
+            this.fail("selector: destructor missing implicit this")
+            return
+        }
+        u32 this_addr = this.vreg()
+        this.emit_wide(inst2(OLoad, def_vreg(this_addr), slot(this_info.slot)), 8, false)
+        ClassInfo* ci = this.current_dtor_class
+        i64 i = ci.field_types.len() - 1
+        while i >= 0 {
+            Type* fty = ci.field_types.get(i)
+            if !this.lay.has_nontrivial_destructor(fty, 0) {
+                i--
+                skip
+            }
+            i64 off = 0
+            Type* resolved = no_type()
+            if !this.lay.field_offset_of(this.current_dtor_class_type, ci.field_names.get_ptr(i), &off, &resolved) {
+                this.fail("selector: unknown destructor field")
+                return
+            }
+            u32 field_addr = this_addr
+            if off != 0 {
+                field_addr = this.vreg()
+                this.emit(inst3(OLeaDisp, def_vreg(field_addr), use_vreg(this_addr), immediate(off)))
+            }
+            Type* dt = resolved
+            if is_null(dt) { dt = fty }
+            this.emit_destroy_at(dt, field_addr)
+            if this.failed { return }
+            i--
+        }
+    }
+
+    fun emit_function_exit_cleanups(u32 skip_slot) -> void {
+        this.emit_temporary_cleanups()
+        if this.failed { return }
+        this.emit_active_cleanups(skip_slot)
+        if this.failed { return }
+        this.emit_destructor_field_cleanups()
+    }
+
+    // The slot of a by-value local that owns resources, which `return x`
+    // moves out (its destructor skipped); NO_CLEANUP_SLOT otherwise.
+    fun movable_return_local_slot(Node n) -> u32 {
+        switch n {
+            Ident(id) => {
+                String name = this.str(id.name)
+                LocalInfo* li = this.lookup_local(name.cstr())
+                if is_no_local(li) { return NO_CLEANUP_SLOT }
+                if li.kind != LK_AGG_VALUE { return NO_CLEANUP_SLOT }
+                if !this.lay.has_nontrivial_destructor(li.ty, 0) { return NO_CLEANUP_SLOT }
+                return li.slot
+            }
+            _ => {}
+        }
+        return NO_CLEANUP_SLOT
+    }
+
+    fun declare_local(text name, u32 slot, u8 width, bool signed, u8 kind, bool is_float, Type* t) -> void {
+        LocalInfo* li = new LocalInfo()
+        li.slot = slot
+        li.width = width
+        li.is_signed = signed
+        li.kind = kind
+        li.is_float = is_float
+        li.ty = t
+        Map<LocalInfo*>* top = this.scopes.get(this.scopes.len() - 1)
+        top.set(name, li)
+    }
+
+    fun lookup_local(text name) -> LocalInfo* {
+        i64 i = this.scopes.len() - 1
+        while i >= 0 {
+            Map<LocalInfo*>* s = this.scopes.get(i)
+            i64 at = s.find(name)
+            if at >= 0 { return s.value(at) }
+            i--
+        }
+        return no_local()
+    }
+
+    // The type of a value as the selector sees it: a local's declared type,
+    // a field's or element's type through its object, else sema's.
+    fun concrete_type_of(Node n) -> Type* {
+        switch n {
+            NoNode => return no_type()
+            Ident(id) => {
+                String name = this.str(id.name)
+                LocalInfo* li = this.lookup_local(name.cstr())
+                if !is_no_local(li) && !is_null(li.ty) { return li.ty }
+            }
+            Member(m) => {
+                if m.computed {
+                    Type* base = this.concrete_type_of(m.object)
+                    if !is_null(base) && (base.kind == KPointer || base.kind == KArray || base.kind == KSlice) {
+                        return base.element
+                    }
+                    if !is_null(base) && base.kind == KText {
+                        return this.type_of(n)
+                    }
+                }
+                if !m.computed {
+                    switch m.property {
+                        Ident(p) => {
+                            String field = this.str(p.name)
+                            Type* obj = this.concrete_type_of(m.object)
+                            if !is_null(obj) && obj.kind == KPointer { obj = obj.element }
+                            // A slice's .ptr/.len: sema recorded their type.
+                            if !is_null(obj) && obj.kind == KSlice { return this.type_of(n) }
+                            i64 off = 0
+                            Type* fty = no_type()
+                            if this.lay.field_offset_of(obj, &field, &off, &fty) { return fty }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Deref(d) => {
+                Type* pt = this.concrete_type_of(d.operand)
+                if !is_null(pt) && pt.kind == KPointer { return pt.element }
+            }
+            _ => {}
+        }
+        return this.type_of(n)
+    }
+
+    fun lookup_global(text name) -> GlobalInfo* {
+        for i in 0..this.sema.globals.len() {
+            GlobalInfo* g = this.sema.globals.get(i)
+            if g.name.equals(name) { return g }
+        }
+        return no_global()
+    }
+
+    fun global_addr(GlobalInfo* g) -> u32 {
+        u32 addr = this.vreg()
+        this.emit(inst2(OLea, def_vreg(addr), sym(keep_text(&g.name))))
+        return addr
+    }
+
+    // coerceToFloat: a value converted to a float destination's precision.
+    fun coerce_to_float(u32 v, Type* val_ty, Type* target) -> u32 {
+        if is_null(val_ty) || is_null(target) || !this.lay.is_float_type(target) || this.lay.is_float128(target) {
+            return v
+        }
+        u8 tw = this.lay.float_compute_width_of(target)
+        if this.lay.is_float_type(val_ty) {
+            if this.lay.is_float128(val_ty) { return v }
+            u8 vw = this.lay.float_compute_width_of(val_ty)
+            if vw == tw { return v }
+            u32 r = this.xmm_vreg()
+            this.emit_fw(inst2(OCvtF2F, def_vreg(r), use_vreg(v)), tw)
+            return r
+        }
+        if val_ty.kind == KInt || val_ty.kind == KBool {
+            u32 r = this.xmm_vreg()
+            this.emit_fw(inst2(OCvtI2F, def_vreg(r), use_vreg(v)), tw)
+            return r
+        }
+        return v
+    }
+
+    fun load_half(u32 addr, i64 off) -> u32 {
+        u32 v = this.vreg()
+        this.emit_wide(inst3(OLoadInd, def_vreg(v), use_vreg(addr), immediate(off)), 8, false)
+        return v
+    }
+
+    fun store_half(u32 addr, i64 off, u32 value) -> void {
+        this.emit_wide(inst3(OStoreInd, use_vreg(addr), immediate(off), use_vreg(value)), 8, false)
+    }
+
+    fun materialize_addr(ElemAddr a) -> u32 {
+        if a.disp == 0 { return a.base }
+        u32 v = this.vreg()
+        this.emit(inst3(OLeaDisp, def_vreg(v), use_vreg(a.base), immediate(a.disp)))
+        return v
+    }
+
+    // Byte-for-byte copy in width-greedy chunks.
+    fun emit_struct_copy(ElemAddr dst, ElemAddr src, u64 size) -> void {
+        i64 off = 0
+        u64 remaining = size
+        while remaining > 0 {
+            u64 chunk = 1
+            if remaining >= 8 {
+                chunk = 8
+            } else if remaining >= 4 {
+                chunk = 4
+            } else if remaining >= 2 {
+                chunk = 2
+            }
+            u32 tmp = this.vreg()
+            this.emit_wide(inst3(OLoadInd, def_vreg(tmp), use_vreg(src.base), immediate(src.disp + off)),
+                           cast<u8>(chunk), false)
+            this.emit_wide(inst3(OStoreInd, use_vreg(dst.base), immediate(dst.disp + off), use_vreg(tmp)),
+                           cast<u8>(chunk), false)
+            off = off + cast<i64>(chunk)
+            remaining = remaining - chunk
+        }
+    }
+
+    // --- the function index -------------------------------------------------------------
+
+    fun build_index() -> void {
+        if this.index_built { return }
+        for i in 0..this.sema.functions.len() {
+            FunctionInfo* fi = this.sema.functions.get(i)
+            this.index_store.push(fi)
+            i64 at = this.index_store.len() - 1
+            this.by_name_or_mangled.insert(fi.name.cstr(), at)
+            this.by_name_or_mangled.insert(fi.mangled.cstr(), at)
+            this.by_mangled.insert(fi.mangled.cstr(), at)
+            String s = symbol_of(fi)
+            this.by_symbol.insert(s.cstr(), at)
+            if fi.mangled.len() > 0 { this.mangled_by_name.insert(fi.name.cstr(), at) }
+            if fi.is_external && !is_no_function(fi.decl) {
+                this.extern_by_name_or_mangled.insert(fi.name.cstr(), at)
+                this.extern_by_name_or_mangled.insert(fi.mangled.cstr(), at)
+            }
+        }
+        this.index_built = true
+    }
+
+    fun lookup_fn(StrIndex* idx, text key) -> FunctionInfo* {
+        this.build_index()
+        i64 at = idx.get(key, 0 - 1)
+        if at < 0 { return no_info() }
+        return this.index_store.get(at)
+    }
+
+    // The DLL a referenced extern imports from (empty when none); a `lib(...)`
+    // directive is recorded for the ELF link.
+    fun import_dll_for(text name) -> String {
+        String dll = String()
+        FunctionInfo* fi = this.lookup_fn(&this.extern_by_name_or_mangled, name)
+        if is_no_info(fi) { return dll }
+        FunctionN* d = fi.decl
+        for i in 0..d.attrs.len() {
+            Attr at = d.attrs.get(i)
+            if this.a.eq(at.name, "dll") && at.value.len > 0 && dll.len() == 0 {
+                dll = this.str(at.value)
+            } else if this.a.eq(at.name, "lib") && at.value.len > 0 {
+                String lib = this.str(at.value)
+                this.required_libs.insert(lib.cstr())
+            }
+        }
+        return dll
+    }
+
+    // --- functions ------------------------------------------------------------------------
+
+    // select(): one function with a body; null (and `error`) on failure.
+    fun select(FunctionInfo* info) -> MFunction* {
+        if is_no_function(info.decl) || !info.decl.has_body || info.is_external {
+            this.error = text_string("selector: function has no body to select")
+            return no_mfunction()
+        }
+        String symbol = symbol_of(info)
+        return this.select_body(&symbol, &info.decl.attrs, &info.param_names, &info.param_types,
+                                info.return_type, info.is_exported, &info.decl.body)
+    }
+
+    fun select_method(Method* m, FunctionInfo* info) -> MFunction* {
+        String symbol = symbol_of(info)
+        ClassInfo* saved_class = this.current_dtor_class
+        Type* saved_class_type = this.current_dtor_class_type
+        bool saved_ctor = this.in_constructor
+        this.in_constructor = m.is_constructor
+        this.current_dtor_class = no_class_info()
+        this.current_dtor_class_type = no_type()
+        if m.is_destructor && info.param_types.len() > 0 {
+            Type* this_ty = info.param_types.get(0)
+            Type* class_ty = no_type()
+            if !is_null(this_ty) && this_ty.kind == KPointer { class_ty = this_ty.element }
+            this.current_dtor_class_type = class_ty
+            this.current_dtor_class = this.lay.class_info_for(class_ty)
+        }
+        MFunction* out = this.select_body(&symbol, &m.attrs, &info.param_names, &info.param_types,
+                                          info.return_type, info.is_exported, &m.body)
+        this.current_dtor_class = saved_class
+        this.in_constructor = saved_ctor
+        this.current_dtor_class_type = saved_class_type
+        return out
+    }
+
+    // An incoming stack argument: a synthetic slot above the frame, at
+    // [rbp + 16 + shadow + 8k].
+    fun incoming_slot(i64 stack_arg_index) -> u32 {
+        i64 off = 16 + cast<i64>(this.abi.shadow_space) + 8 * stack_arg_index
+        u32 s = this.fn.add_frame_slot(8, 8, false)
+        FrameSlot* fs = this.fn.slots.get(cast<i64>(s))
+        fs.is_incoming = true
+        fs.rbp_offset = off
+        return s
+    }
+
+    fun select_body(String* symbol, Vector<Attr>* attrs, Vector<String>* param_names,
+                    Vector<Type*>* param_types, Type* return_type, bool exported, Vector<Node>* body) -> MFunction* {
+        MFunction* fn = new MFunction(symbol.cstr(), this.abi.abi)
+        this.fn = fn
+        this.arg_group_len = AddrMap()     // keyed by vreg, which restarts here
+        fn.exported = exported
+        for i in 0..attrs.len() {
+            Attr at = attrs.get(i)
+            String name = this.str(at.name)
+            String value = this.str(at.value)
+            if name.equals("naked") {
+                fn.naked = true
+            } else if name.equals("section") {
+                if value.len() == 0 {
+                    this.error = text_string("selector: [section] requires a name, e.g. [section(\".boot\")]")
+                    return no_mfunction()
+                }
+                fn.custom_section = value.clone()
+            } else if name.equals("linkage") {
+                if value.equals("internal") || value.equals("private") {
+                    fn.linkage = LINK_INTERNAL
+                } else if value.equals("external") {
+                    fn.linkage = LINK_EXTERNAL
+                } else if value.equals("weak") {
+                    fn.linkage = LINK_WEAK
+                } else {
+                    this.error = text_string("selector: unknown [linkage] value")
+                    return no_mfunction()
+                }
+            } else if name.equals("conv") {
+                bool ok = value.len() == 0 || value.equals("default") || value.equals("c") ||
+                          value.equals("cdecl")
+                if this.abi.abi == ABI_WIN64 {
+                    ok = ok || value.equals("win64") || value.equals("ms")
+                } else {
+                    ok = ok || value.equals("sysv") || value.equals("systemv")
+                }
+                if !ok {
+                    this.error = text_string("selector: calling convention is not supported by the custom backend for this target")
+                    return no_mfunction()
+                }
+            }
+        }
+
+        this.return_type = return_type
+        this.failed = false
+        this.error.clear()
+        this.scopes.clear()
+        this.cleanups.clear()
+        this.cleanup_scope_marks.clear()
+        this.temporary_cleanups.clear()
+        this.loop_stack.clear()
+
+        this.cur_block = fn.add_block("entry")
+        this.push_scope()
+
+        if !fn.naked { this.bind_params(param_names, param_types) }
+
+        if !this.failed { this.sel_block(body) }
+        if !this.failed { this.emit_destructor_field_cleanups() }
+        // Every path ends: a trailing Ret (harmless after a terminator).
+        if !this.failed && !fn.naked { this.emit(new MInst(ORet)) }
+
+        this.pop_scope()
+        this.fn = no_mfunction()
+        if this.failed { return no_mfunction() }
+        return fn
+    }
+
+    // The incoming-argument handling of selectBody (not for naked functions).
+    fun bind_params(Vector<String>* names, Vector<Type*>* types) -> void {
+        Vector<u8>* arg_regs = &this.abi.int_arg_regs
+        Vector<u8>* xmm_regs = &this.abi.xmm_arg_regs
+        u64 n_args = cast<u64>(arg_regs.len())
+        u64 n_xmm = cast<u64>(xmm_regs.len())
+        bool shared = this.abi.shared_arg_reg_index
+
+        // A returned aggregate: in registers, or through a hidden pointer in
+        // the first argument register (explicit parameters then start at 1).
+        this.sret_active = false
+        this.sret_slot = 0
+        this.sret_reg_return = false
+        u64 reg_base = 0
+        if this.lay.is_aggregate_type(this.return_type) {
+            this.sret_ret_cls = this.lay.classify_aggregate(this.return_type)
+            if !this.sret_ret_cls.in_memory {
+                this.sret_reg_return = true
+            } else if n_args == 0 {
+                this.fail("selector: no register available for struct return pointer")
+            } else {
+                this.sret_active = true
+                this.sret_slot = this.fn.add_frame_slot(8, 8, false)
+                this.emit_wide(inst2(OStore, slot(this.sret_slot), use_phys(arg_regs.get(0))), 8, false)
+                reg_base = 1
+            }
+        } else if !is_null(this.return_type) && this.return_type.kind == KAny {
+            if n_args == 0 {
+                this.fail("selector: no register available for any return pointer")
+            } else {
+                this.sret_active = true
+                this.sret_slot = this.fn.add_frame_slot(8, 8, false)
+                this.emit_wide(inst2(OStore, slot(this.sret_slot), use_phys(arg_regs.get(0))), 8, false)
+                reg_base = 1
+            }
+        }
+
+        i64 stack_arg_index = 0
+        u64 gp_cursor = reg_base
+        u64 xmm_cursor = 0
+
+        // With any i128 parameter, every register-passed GP argument is first
+        // stored to its own slot (binding one must not clobber a later one).
+        Vector<Vector<u32>> pre = Vector<Vector<u32>>()
+        for i in 0..names.len() { pre.push(Vector<u32>()) }
+        bool any_i128 = false
+        for i in 0..types.len() {
+            if this.lay.is_int128(types.get(i)) { any_i128 = true }
+        }
+        if any_i128 {
+            u64 gp = gp_cursor
+            u64 xmm = xmm_cursor
+            for i in 0..names.len() {
+                Type* pty = no_type()
+                if i < types.len() { pty = types.get(i) }
+                if this.lay.is_int128(pty) {
+                    u64 need = 2
+                    bool in_regs = gp + 1 < n_args
+                    if this.abi.abi == ABI_WIN64 {
+                        need = 1
+                        in_regs = gp < n_args
+                    }
+                    if in_regs {
+                        this.spill_gp(&pre, i, gp, need)
+                        gp = gp + need
+                        if shared { xmm = xmm + need }
+                    }
+                    skip
+                }
+                if this.lay.is_float_type(pty) {
+                    u64 xidx = xmm
+                    if shared { xidx = gp }
+                    if xidx < n_xmm {
+                        if shared {
+                            gp++
+                        } else {
+                            xmm++
+                        }
+                    } else if shared {
+                        gp++
+                    }
+                    skip
+                }
+                if this.lay.is_aggregate_type(pty) {
+                    AggregateAbi* cls = this.lay.classify_aggregate(pty)
+                    if !cls.in_memory && !this.lay.aggregate_fits_in_arg_regs(cls, gp, xmm) { skip }
+                    if !cls.in_memory {
+                        Vector<u32>* slots = pre.get_ptr(i)
+                        for e in 0..cls.eightbytes.len() {
+                            if cls.eightbytes.get(e).is_sse {
+                                if shared {
+                                    gp++
+                                } else {
+                                    xmm++
+                                }
+                            } else {
+                                if gp < n_args {
+                                    u32 s = this.fn.add_frame_slot(8, 8, false)
+                                    this.emit_wide(inst2(OStore, slot(s), use_phys(arg_regs.get(cast<i64>(gp)))), 8, false)
+                                    slots.push(s)
+                                }
+                                gp++
+                                if shared { xmm++ }
+                            }
+                        }
+                        skip
+                    }
+                }
+                if gp < n_args {
+                    this.spill_gp(&pre, i, gp, 1)
+                    gp++
+                    if shared { xmm++ }
+                }
+            }
+        }
+
+        for i in 0..names.len() {
+            if this.failed { break }
+            Type* pty = no_type()
+            if i < types.len() { pty = types.get(i) }
+            String* pname = names.get_ptr(i)
+            Vector<u32>* pre_slots = pre.get_ptr(i)
+            bool pre_spilled = pre_slots.len() > 0
+
+            if this.lay.is_float128(pty) {
+                this.fail("selector: f128 parameter ABI is not supported yet")
+                break
+            }
+
+            if this.lay.is_int128(pty) {
+                u32 s = this.fn.add_frame_slot(16, 16, false)
+                this.declare_local(pname.cstr(), s, 16, pty.is_signed, LK_AGG_VALUE, false, pty)
+                u32 base = this.vreg()
+                this.emit(inst2(OLeaSlot, def_vreg(base), slot(s)))
+                if this.abi.abi == ABI_WIN64 {
+                    // By reference: a pointer to a caller-owned copy.
+                    u32 ptr = this.vreg()
+                    if pre_spilled {
+                        this.emit_wide(inst2(OLoad, def_vreg(ptr), slot(pre_slots.get(0))), 8, false)
+                        gp_cursor++
+                        if shared { xmm_cursor++ }
+                    } else {
+                        u32 in_slot = this.incoming_slot(stack_arg_index)
+                        this.emit_wide(inst2(OLoad, def_vreg(ptr), slot(in_slot)), 8, false)
+                        stack_arg_index++
+                        gp_cursor++
+                        if shared { xmm_cursor++ }
+                    }
+                    u32 lo = this.load_half(ptr, 0)
+                    u32 hi = this.load_half(ptr, 8)
+                    this.store_half(base, 0, lo)
+                    this.store_half(base, 8, hi)
+                } else if pre_spilled {
+                    u32 lo = this.vreg()
+                    this.emit_wide(inst2(OLoad, def_vreg(lo), slot(pre_slots.get(0))), 8, false)
+                    u32 hi = this.vreg()
+                    this.emit_wide(inst2(OLoad, def_vreg(hi), slot(pre_slots.get(1))), 8, false)
+                    this.store_half(base, 0, lo)
+                    this.store_half(base, 8, hi)
+                    gp_cursor = gp_cursor + 2
+                } else {
+                    for half in 0..2 {
+                        u32 in_slot = this.incoming_slot(stack_arg_index)
+                        u32 tmp = this.vreg()
+                        this.emit_wide(inst2(OLoad, def_vreg(tmp), slot(in_slot)), 8, false)
+                        this.store_half(base, 8 * half, tmp)
+                        stack_arg_index++
+                    }
+                }
+                skip
+            }
+
+            if this.lay.is_float_type(pty) {
+                u8 fw = this.lay.float_width_of(pty)
+                bool is_f16 = this.lay.is_float16(pty)
+                u32 s = this.fn.add_frame_slot(8, 8, false)
+                this.declare_local(pname.cstr(), s, fw, false, LK_SCALAR, true, pty)
+                u64 xidx = xmm_cursor
+                if shared { xidx = gp_cursor }
+                if xidx < n_xmm {
+                    u8 xr = xmm_regs.get(cast<i64>(xidx))
+                    if is_f16 {
+                        this.emit_fw(inst2(OStoreXmmLo16, slot(s), use_phys_xmm(xr)), 2)
+                    } else {
+                        this.emit_fw(inst2(OFStore, slot(s), use_phys_xmm(xr)), fw)
+                    }
+                } else {
+                    u32 in_slot = this.incoming_slot(stack_arg_index)
+                    u32 tmp = this.xmm_vreg()
+                    if is_f16 {
+                        this.emit_fw(inst2(OFLoad, def_vreg(tmp), slot(in_slot)), 4)
+                        this.emit_fw(inst2(OStoreXmmLo16, slot(s), use_vreg(tmp)), 2)
+                    } else {
+                        this.emit_fw(inst2(OFLoad, def_vreg(tmp), slot(in_slot)), fw)
+                        this.emit_fw(inst2(OFStore, slot(s), use_vreg(tmp)), fw)
+                    }
+                    stack_arg_index++
+                }
+                if shared {
+                    gp_cursor++
+                } else {
+                    xmm_cursor++
+                }
+                skip
+            }
+
+            bool is_agg = this.lay.is_aggregate_type(pty)
+            if is_agg {
+                AggregateAbi* cls = this.lay.classify_aggregate(pty)
+                if !cls.in_memory && !this.lay.aggregate_fits_in_arg_regs(cls, gp_cursor, xmm_cursor) {
+                    // On the stack, one slot per eightbyte.
+                    u64 al = this.lay.align_of(pty)
+                    u64 slot_bytes = 8 * cast<u64>(cls.eightbytes.len())
+                    u64 sal = 8
+                    if al > 8 { sal = al }
+                    u32 s = this.fn.add_frame_slot(slot_bytes, sal, false)
+                    this.declare_local(pname.cstr(), s, 8, false, LK_AGG_VALUE, false, pty)
+                    u32 base = this.vreg()
+                    this.emit(inst2(OLeaSlot, def_vreg(base), slot(s)))
+                    for e in 0..cls.eightbytes.len() {
+                        u32 in_slot = this.incoming_slot(stack_arg_index)
+                        u32 tmp = this.vreg()
+                        this.emit_wide(inst2(OLoad, def_vreg(tmp), slot(in_slot)), 8, false)
+                        this.emit_wide(inst3(OStoreInd, use_vreg(base), immediate(e * 8), use_vreg(tmp)), 8, false)
+                        stack_arg_index++
+                    }
+                    if shared {
+                        gp_cursor++
+                        xmm_cursor++
+                    }
+                    skip
+                }
+                if !cls.in_memory {
+                    u64 sz = this.lay.size_of(pty)
+                    u64 al = this.lay.align_of(pty)
+                    u64 slot_bytes = 8 * cast<u64>(cls.eightbytes.len())
+                    u64 bytes = sz
+                    if slot_bytes > bytes { bytes = slot_bytes }
+                    u64 sal = al
+                    if sal == 0 { sal = 8 }
+                    u32 s = this.fn.add_frame_slot(bytes, sal, false)
+                    this.declare_local(pname.cstr(), s, 8, false, LK_AGG_VALUE, false, pty)
+                    u32 base = this.vreg()
+                    this.emit(inst2(OLeaSlot, def_vreg(base), slot(s)))
+                    i64 gp_spill_idx = 0
+                    bool ran_out = false
+                    for e in 0..cls.eightbytes.len() {
+                        AbiEightbyte eb = cls.eightbytes.get(e)
+                        i64 off = e * 8
+                        if eb.is_sse {
+                            u64 xidx = xmm_cursor
+                            if shared { xidx = gp_cursor }
+                            if xidx >= n_xmm {
+                                ran_out = true
+                                break
+                            }
+                            u8 fw = 8
+                            if eb.bytes <= 4 { fw = 4 }
+                            // Straight from the incoming register (a vreg copy
+                            // could land in a later, still unread, one).
+                            this.emit_fw(inst3(OFStoreInd, use_vreg(base), immediate(off),
+                                               use_phys_xmm(xmm_regs.get(cast<i64>(xidx)))), fw)
+                            if shared {
+                                gp_cursor++
+                            } else {
+                                xmm_cursor++
+                            }
+                        } else {
+                            if gp_cursor >= n_args {
+                                ran_out = true
+                                break
+                            }
+                            u8 bw = 1
+                            if eb.bytes > 4 {
+                                bw = 8
+                            } else if eb.bytes > 2 {
+                                bw = 4
+                            } else if eb.bytes > 1 {
+                                bw = 2
+                            }
+                            if pre_spilled && gp_spill_idx < pre_slots.len() {
+                                u32 tmp = this.vreg()
+                                this.emit_wide(inst2(OLoad, def_vreg(tmp), slot(pre_slots.get(gp_spill_idx))), 8, false)
+                                gp_spill_idx++
+                                this.emit_wide(inst3(OStoreInd, use_vreg(base), immediate(off), use_vreg(tmp)), bw, false)
+                            } else {
+                                this.emit_wide(inst3(OStoreInd, use_vreg(base), immediate(off),
+                                                     use_phys(arg_regs.get(cast<i64>(gp_cursor)))), bw, false)
+                            }
+                            gp_cursor++
+                            if shared { xmm_cursor++ }
+                        }
+                    }
+                    if ran_out {
+                        String m = concat_text("selector: aggregate parameter '", pname.cstr())
+                        m.append("' would split across registers and the stack (unsupported)")
+                        this.fail(m.cstr())
+                        break
+                    }
+                    skip
+                }
+            }
+
+            if !is_null(pty) && pty.kind == KAny {
+                u64 sz = this.lay.size_of(pty)
+                u64 al = this.lay.align_of(pty)
+                u32 s = this.fn.add_frame_slot(sz, al, false)
+                this.declare_local(pname.cstr(), s, 8, false, LK_AGG_VALUE, false, pty)
+                u32 base = this.vreg()
+                this.emit(inst2(OLeaSlot, def_vreg(base), slot(s)))
+                u32 ptr = this.vreg()
+                if pre_spilled {
+                    this.emit_wide(inst2(OLoad, def_vreg(ptr), slot(pre_slots.get(0))), 8, false)
+                    gp_cursor++
+                    if shared { xmm_cursor++ }
+                } else if gp_cursor < n_args {
+                    this.emit(inst2(OMovRR, def_vreg(ptr), use_phys(arg_regs.get(cast<i64>(gp_cursor)))))
+                    gp_cursor++
+                    if shared { xmm_cursor++ }
+                } else {
+                    u32 in_slot = this.incoming_slot(stack_arg_index)
+                    this.emit_wide(inst2(OLoad, def_vreg(ptr), slot(in_slot)), 8, false)
+                    stack_arg_index++
+                    gp_cursor++
+                    if shared { xmm_cursor++ }
+                }
+                this.emit_struct_copy(ElemAddr{ base: base, disp: 0 }, ElemAddr{ base: ptr, disp: 0 }, sz)
+                skip
+            }
+
+            if !is_agg && !this.lay.is_integer_like(pty) && !is_null(pty) && pty.kind != KPointer &&
+               pty.kind != KText && pty.kind != KFunction && pty.kind != KClosure && pty.kind != KAny &&
+               pty.kind != KObject {
+                String m = concat_text("selector: unsupported parameter type for '", pname.cstr())
+                m.push('\'')
+                this.fail(m.cstr())
+                break
+            }
+            u8 w = 8
+            bool sgn = false
+            u8 kind = LK_AGG_PTR
+            if !is_agg {
+                w = cast<u8>(this.lay.width_of(pty))
+                sgn = this.lay.is_signed_of(pty)
+                kind = LK_SCALAR
+            }
+            u32 s = this.fn.add_frame_slot(8, 8, false)
+            this.declare_local(pname.cstr(), s, w, sgn, kind, false, pty)
+            if gp_cursor < n_args {
+                if pre_spilled {
+                    u32 tmp = this.vreg()
+                    this.emit_wide(inst2(OLoad, def_vreg(tmp), slot(pre_slots.get(0))), 8, false)
+                    this.emit_wide(inst2(OStore, slot(s), use_vreg(tmp)), w, sgn)
+                } else {
+                    this.emit_wide(inst2(OStore, slot(s), use_phys(arg_regs.get(cast<i64>(gp_cursor)))), w, sgn)
+                }
+                gp_cursor++
+                if shared { xmm_cursor++ }
+            } else {
+                u32 in_slot = this.incoming_slot(stack_arg_index)
+                u32 tmp = this.vreg()
+                this.emit_wide(inst2(OLoad, def_vreg(tmp), slot(in_slot)), w, sgn)
+                this.emit_wide(inst2(OStore, slot(s), use_vreg(tmp)), w, sgn)
+                stack_arg_index++
+                gp_cursor++
+                if shared { xmm_cursor++ }
+            }
+        }
+    }
+
+    fun spill_gp(Vector<Vector<u32>>* pre, i64 pi, u64 gp, u64 count) -> void {
+        Vector<u32>* slots = pre.get_ptr(pi)
+        u64 zero = 0
+        for k in zero..count {
+            if gp + k >= cast<u64>(this.abi.int_arg_regs.len()) { break }
+            u32 s = this.fn.add_frame_slot(8, 8, false)
+            this.emit_wide(inst2(OStore, slot(s), use_phys(this.abi.int_arg_regs.get(cast<i64>(gp + k)))), 8, false)
+            slots.push(s)
+        }
+    }
+
+    // --- statements -------------------------------------------------------------------
+
+    fun sel_block(Vector<Node>* body) -> void {
+        this.push_scope()
+        i64 mark = this.cleanups.len()
+        if this.cleanup_scope_marks.len() > 0 {
+            mark = this.cleanup_scope_marks.get(this.cleanup_scope_marks.len() - 1)
+        }
+        for i in 0..body.len() {
+            if this.failed { break }
+            this.sel_statement(body.get(i))
+        }
+        if !this.failed { this.emit_cleanups_to(mark, true, NO_CLEANUP_SLOT) }
+        this.pop_scope()
+    }
+
+    fun finish_statement() -> void {
+        if !this.failed { this.emit_temporary_cleanups() }
+    }
+
+    fun sel_statement(Node stmt) -> void {
+        switch stmt {
+            NoNode => return
+            Return(r) => this.sel_return(r)
+            TypeAlias(t) => return
+            VarDecl(v) => {
+                this.sel_var_decl(v)
+                this.finish_statement()
+            }
+            Destructure(d) => {
+                this.todo("selDestructure")
+                this.finish_statement()
+            }
+            Assign(a) => {
+                this.sel_assign(a)
+                this.finish_statement()
+            }
+            If(s) => {
+                this.sel_if(s)
+                this.finish_statement()
+            }
+            While(s) => {
+                this.sel_while(s)
+                this.finish_statement()
+            }
+            Loop(s) => {
+                this.sel_infinite_loop(s)
+                this.finish_statement()
+            }
+            For(s) => {
+                this.sel_for(s)
+                this.finish_statement()
+            }
+            When(s) => {
+                this.sel_when(s)
+                this.finish_statement()
+            }
+            Switch(s) => {
+                this.sel_switch(s)
+                this.finish_statement()
+            }
+            Break(b) => this.sel_break(true)
+            Skip(b) => this.sel_break(false)
+            Unsafe(u) => {
+                this.sel_block(&u.body)
+                this.finish_statement()
+            }
+            _ => {
+                this.sel_expr(stmt)
+                this.finish_statement()
+            }
+        }
+    }
+
+    fun sel_return(ReturnN* ret) -> void {
+        bool has_value = !is_none(ret.value)
+        if has_value && this.lay.is_slice_type(this.return_type) {
+            this.todo("selReturn: slice")
+            return
+        }
+        if has_value {
+            if this.sret_reg_return {
+                this.sel_return_in_registers(ret)
+                return
+            }
+            if this.sret_active {
+                this.sel_return_through_pointer(ret)
+                return
+            }
+            u32 v = this.sel_expr(ret.value)
+            if this.failed { return }
+            if this.lay.is_float128(this.return_type) {
+                this.fail("selector: f128 return ABI is not supported yet")
+                return
+            }
+            if this.lay.is_float_type(this.return_type) {
+                v = this.coerce_to_float(v, this.concrete_type_of(ret.value), this.return_type)
+                if this.lay.is_float16(this.return_type) {
+                    u32 h = this.xmm_vreg()
+                    this.emit_fw(inst2(OCvtF32ToF16, def_vreg(h), use_vreg(v)), 4)
+                    this.emit_function_exit_cleanups(NO_CLEANUP_SLOT)
+                    if this.failed { return }
+                    this.emit_fw(inst2(OFMovRR, def_phys_xmm(this.abi.xmm_return_reg), use_vreg(h)), 4)
+                } else {
+                    this.emit_function_exit_cleanups(NO_CLEANUP_SLOT)
+                    if this.failed { return }
+                    this.emit_fw(inst2(OFMovRR, def_phys_xmm(this.abi.xmm_return_reg), use_vreg(v)),
+                                 this.lay.float_width_of(this.return_type))
+                }
+            } else if this.lay.is_int128(this.return_type) {
+                u32 lo = this.load_half(v, 0)
+                u32 hi = this.load_half(v, 8)
+                this.emit_function_exit_cleanups(NO_CLEANUP_SLOT)
+                if this.failed { return }
+                this.emit(inst2(OMovRR, def_phys(RAX), use_vreg(lo)))
+                this.emit(inst2(OMovRR, def_phys(RDX), use_vreg(hi)))
+            } else {
+                this.emit_function_exit_cleanups(NO_CLEANUP_SLOT)
+                if this.failed { return }
+                this.emit(inst2(OMovRR, def_phys(this.abi.int_return_reg), use_vreg(v)))
+            }
+        } else {
+            this.emit_function_exit_cleanups(NO_CLEANUP_SLOT)
+            if this.failed { return }
+        }
+        this.emit(new MInst(ORet))
+    }
+
+    fun sel_var_decl(VarDeclN* decl) -> void {
+        Node self = Node.VarDecl(decl)
+        Type* ty = this.concrete_type_of(self)
+        String ident = this.str(decl.identifier)
+        bool has_init = !is_none(decl.init)
+        if this.lay.is_float128(ty) {
+            u32 s = this.fn.add_frame_slot(16, 16, false)
+            this.declare_local(ident.cstr(), s, 16, false, LK_AGG_VALUE, true, ty)
+            if has_init { this.todo("selF128 (initializer)") }
+            return
+        }
+        if this.lay.is_int128(ty) {
+            u32 s = this.fn.add_frame_slot(16, 16, false)
+            this.declare_local(ident.cstr(), s, 16, ty.is_signed, LK_AGG_VALUE, false, ty)
+            if has_init { this.todo("selI128 (initializer)") }
+            return
+        }
+        if this.lay.is_slice_type(ty) {
+            u32 s = this.fn.add_frame_slot(16, 8, false)
+            this.declare_local(ident.cstr(), s, 8, false, LK_AGG_VALUE, false, ty)
+            if has_init { this.todo("emitSliceInitInto") }
+            return
+        }
+        if !is_null(ty) && (ty.kind == KArray || ty.kind == KStruct || ty.kind == KClass || ty.kind == KTuple) {
+            u64 sz = this.lay.size_of(ty)
+            u64 al = this.lay.align_of(ty)
+            u64 ssz = sz
+            if ssz == 0 { ssz = 8 }
+            u64 sal = al
+            if sal == 0 { sal = 8 }
+            u32 s = this.fn.add_frame_slot(ssz, sal, false)
+            this.declare_local(ident.cstr(), s, 8, false, LK_AGG_VALUE, false, ty)
+            if has_init {
+                u32 dst = this.vreg()
+                this.emit(inst2(OLeaSlot, def_vreg(dst), slot(s)))
+                if !this.emit_aggregate_prvalue_in_place(decl.init, dst) {
+                    if this.failed { return }
+                    ElemAddr src = this.compute_lvalue_addr(decl.init)
+                    if this.failed { return }
+                    this.emit_struct_copy(ElemAddr{ base: dst, disp: 0 }, src, sz)
+                }
+                if this.failed { return }
+            }
+            this.maybe_register_cleanup(ty, s)
+            return
+        }
+        if !is_null(ty) && ty.kind == KAny {
+            u64 sz = this.lay.size_of(ty)
+            u64 al = this.lay.align_of(ty)
+            u32 s = this.fn.add_frame_slot(sz, al, false)
+            this.declare_local(ident.cstr(), s, 8, false, LK_AGG_VALUE, false, ty)
+            if has_init {
+                u32 dst = this.vreg()
+                this.emit(inst2(OLeaSlot, def_vreg(dst), slot(s)))
+                ElemAddr src = this.compute_lvalue_addr(decl.init)
+                if this.failed { return }
+                this.emit_struct_copy(ElemAddr{ base: dst, disp: 0 }, src, sz)
+            }
+            return
+        }
+        if !is_null(ty) && !this.lay.is_float_type(ty) && !this.lay.is_integer_like(ty) && ty.kind != KPointer &&
+           ty.kind != KText && ty.kind != KFunction && ty.kind != KAny && ty.kind != KObject &&
+           ty.kind != KClosure {
+            String m = concat_text("selector: unsupported variable type for '", ident.cstr())
+            m.push('\'')
+            this.fail(m.cstr())
+            return
+        }
+        if this.lay.is_float_type(ty) {
+            u8 fw = this.lay.float_width_of(ty)
+            u32 s = this.fn.add_frame_slot(8, 8, false)
+            this.declare_local(ident.cstr(), s, fw, false, LK_SCALAR, true, ty)
+            if has_init {
+                u32 v = this.sel_expr(decl.init)
+                if this.failed { return }
+                v = this.coerce_to_float(v, this.concrete_type_of(decl.init), ty)
+                this.emit_fw(inst2(OFStore, slot(s), use_vreg(v)), fw)
+            }
+            return
+        }
+        u8 w = cast<u8>(this.lay.width_of(ty))
+        bool sgn = this.lay.is_signed_of(ty)
+        u32 s = this.fn.add_frame_slot(8, 8, false)
+        this.declare_local(ident.cstr(), s, w, sgn, LK_SCALAR, false, ty)
+        if has_init {
+            u32 v = this.sel_expr(decl.init)
+            if this.failed { return }
+            this.emit_wide(inst2(OStore, slot(s), use_vreg(v)), w, sgn)
+        }
+    }
+
+    fun jcc(u32 target, Cond c) -> void {
+        MInst* j = inst1(OJcc, lbl(target))
+        j.cond = c
+        this.emit(j)
+    }
+
+    fun jmp(u32 target) -> void {
+        this.emit(inst1(OJmp, lbl(target)))
+    }
+
+    fun sel_if(IfN* s) -> void {
+        Cond t = CEQ
+        if !this.sel_condition(s.cond, &t) { return }
+        Cond f = invert_cond(t)
+        bool has_else = s.else_body.len() > 0
+        u32 then_b = this.fn.add_block("")
+        u32 else_b = 0
+        if has_else { else_b = this.fn.add_block("") }
+        u32 join_b = this.fn.add_block("")
+        // Explicit jumps both ways: nested constructs append blocks, so the
+        // then block is often not the next one in layout.
+        if has_else {
+            this.jcc(else_b, f)
+        } else {
+            this.jcc(join_b, f)
+        }
+        this.jmp(then_b)
+        this.cur_block = then_b
+        this.sel_block(&s.then_body)
+        if !this.failed { this.jmp(join_b) }
+        if has_else {
+            this.cur_block = else_b
+            this.sel_block(&s.else_body)
+            if !this.failed { this.jmp(join_b) }
+        }
+        this.cur_block = join_b
+    }
+
+    fun sel_while(CondBodyN* s) -> void {
+        // The body and exit blocks come after the condition's own blocks.
+        u32 header_b = this.fn.add_block("")
+        this.jmp(header_b)
+        this.cur_block = header_b
+        Cond t = CEQ
+        if !this.sel_condition(s.cond, &t) { return }
+        Cond f = invert_cond(t)
+        u32 body_b = this.fn.add_block("")
+        u32 exit_b = this.fn.add_block("")
+        this.jcc(exit_b, f)
+        this.jmp(body_b)
+        this.cur_block = body_b
+        this.loop_stack.push(LoopTargets{ break_block: exit_b, continue_block: header_b,
+                                          cleanup_depth: this.cleanups.len() })
+        this.sel_block(&s.body)
+        this.loop_stack.pop()
+        if !this.failed { this.jmp(header_b) }
+        this.cur_block = exit_b
+    }
+
+    fun sel_infinite_loop(BodyN* s) -> void {
+        u32 body_b = this.fn.add_block("")
+        u32 exit_b = this.fn.add_block("")
+        this.jmp(body_b)
+        this.cur_block = body_b
+        this.loop_stack.push(LoopTargets{ break_block: exit_b, continue_block: body_b,
+                                          cleanup_depth: this.cleanups.len() })
+        this.sel_block(&s.body)
+        this.loop_stack.pop()
+        if !this.failed { this.jmp(body_b) }
+        this.cur_block = exit_b
+    }
+
+    fun sel_when(CondBodyN* s) -> void {
+        Cond t = CEQ
+        if !this.sel_condition(s.cond, &t) { return }
+        Cond f = invert_cond(t)
+        u32 then_b = this.fn.add_block("")
+        u32 join_b = this.fn.add_block("")
+        this.jcc(join_b, f)
+        this.jmp(then_b)
+        this.cur_block = then_b
+        this.sel_block(&s.body)
+        if !this.failed { this.jmp(join_b) }
+        this.cur_block = join_b
+    }
+
+    // `break` (is_break) or `skip`.
+    fun sel_break(bool is_break) -> void {
+        if this.loop_stack.len() == 0 {
+            if is_break {
+                this.fail("selector: 'break' outside of a loop")
+            } else {
+                this.fail("selector: 'skip' outside of a loop")
+            }
+            return
+        }
+        LoopTargets top = this.loop_stack.get(this.loop_stack.len() - 1)
+        this.emit_cleanups_to(top.cleanup_depth, false, NO_CLEANUP_SLOT)
+        if this.failed { return }
+        if is_break {
+            this.jmp(top.break_block)
+        } else {
+            this.jmp(top.continue_block)
+        }
+    }
+
+    // --- for and switch -----------------------------------------------------------------
+
+    fun store8(u32 s, u32 v) -> void {
+        this.emit_wide(inst2(OStore, slot(s), use_vreg(v)), 8, false)
+    }
+
+    fun load8(u32 s) -> u32 {
+        u32 r = this.vreg()
+        this.emit_wide(inst2(OLoad, def_vreg(r), slot(s)), 8, false)
+        return r
+    }
+
+    fun sel_for(ForN* s) -> void {
+        Type* vt = this.type_of(Node.For(s))
+        this.push_scope()
+        u32 header_b = this.fn.add_block("")
+        u32 body_b = this.fn.add_block("")
+        u32 cont_b = this.fn.add_block("")   // `skip`: advance, then re-test
+        u32 exit_b = this.fn.add_block("")
+        String var_name = this.str(s.var_name)
+
+        if s.is_range {
+            u8 w = cast<u8>(this.lay.width_of(vt))
+            bool sgn = this.lay.is_signed_of(vt)
+            u32 i_slot = this.fn.add_frame_slot(8, 8, false)
+            u32 end_slot = this.fn.add_frame_slot(8, 8, false)
+            this.declare_local(var_name.cstr(), i_slot, w, sgn, LK_SCALAR, false, vt)
+            u32 sv = this.sel_expr(s.range_start)
+            if this.failed {
+                this.pop_scope()
+                return
+            }
+            this.emit_wide(inst2(OStore, slot(i_slot), use_vreg(sv)), w, sgn)
+            u32 ev = this.sel_expr(s.range_end)
+            if this.failed {
+                this.pop_scope()
+                return
+            }
+            this.store8(end_slot, ev)
+            this.jmp(header_b)
+
+            this.cur_block = header_b
+            u32 i_cur = this.vreg()
+            this.emit_wide(inst2(OLoad, def_vreg(i_cur), slot(i_slot)), w, sgn)
+            u32 e_cur = this.load8(end_slot)
+            this.emit(inst2(OCmp, use_vreg(i_cur), use_vreg(e_cur)))
+            if sgn {
+                this.jcc(exit_b, CGE)
+            } else {
+                this.jcc(exit_b, CUGE)
+            }
+            this.jmp(body_b)
+
+            this.cur_block = body_b
+            this.loop_stack.push(LoopTargets{ break_block: exit_b, continue_block: cont_b,
+                                              cleanup_depth: this.cleanups.len() })
+            this.sel_block(&s.body)
+            this.loop_stack.pop()
+            if !this.failed { this.jmp(cont_b) }
+
+            this.cur_block = cont_b
+            u32 i_n = this.vreg()
+            this.emit_wide(inst2(OLoad, def_vreg(i_n), slot(i_slot)), w, sgn)
+            u32 one = this.vreg()
+            this.emit(inst2(OMovRI, def_vreg(one), immediate(1)))
+            this.emit(inst2(OAdd, usedef_vreg(i_n), use_vreg(one)))
+            this.emit_wide(inst2(OStore, slot(i_slot), use_vreg(i_n)), w, sgn)
+            this.jmp(header_b)
+
+            this.cur_block = exit_b
+            this.pop_scope()
+            return
+        }
+
+        // Over a slice, fixed array or text: indices 0..len, the variable a copy
+        // of each element.
+        Type* src_ty = this.concrete_type_of(s.iterable)
+        Type* elem_ty = vt
+        u64 elem_size = 1
+        if !is_null(elem_ty) { elem_size = this.lay.size_of(elem_ty) }
+        if elem_size == 0 { elem_size = 1 }
+        u32 base_ptr = NO_VREG
+        u32 len_v = NO_VREG
+        if this.lay.is_slice_type(src_ty) {
+            ElemAddr hdr = this.compute_lvalue_addr(s.iterable)
+            if this.failed {
+                this.pop_scope()
+                return
+            }
+            u32 ha = this.materialize_addr(hdr)
+            base_ptr = this.vreg()
+            this.emit_wide(inst3(OLoadInd, def_vreg(base_ptr), use_vreg(ha), immediate(0)), 8, false)
+            len_v = this.load_half(ha, 8)
+        } else if !is_null(src_ty) && src_ty.kind == KArray {
+            ElemAddr arr = this.compute_lvalue_addr(s.iterable)
+            if this.failed {
+                this.pop_scope()
+                return
+            }
+            base_ptr = this.materialize_addr(arr)
+            len_v = this.vreg()
+            i64 n = 0
+            if src_ty.array_length > 0 { n = src_ty.array_length }
+            this.emit(inst2(OMovRI, def_vreg(len_v), immediate(n)))
+        } else if !is_null(src_ty) && src_ty.kind == KText {
+            base_ptr = this.sel_expr(s.iterable)
+            if this.failed {
+                this.pop_scope()
+                return
+            }
+            len_v = this.emit_strlen_of(base_ptr)
+        } else {
+            this.fail("selector: cannot iterate this value in a for-in loop")
+            this.pop_scope()
+            return
+        }
+
+        u32 base_slot = this.fn.add_frame_slot(8, 8, false)
+        u32 len_slot = this.fn.add_frame_slot(8, 8, false)
+        u32 idx_slot = this.fn.add_frame_slot(8, 8, false)
+        this.store8(base_slot, base_ptr)
+        this.store8(len_slot, len_v)
+        u32 z = this.vreg()
+        this.emit(inst2(OMovRI, def_vreg(z), immediate(0)))
+        this.store8(idx_slot, z)
+
+        bool elem_agg = this.lay.is_aggregate_type(elem_ty)
+        bool elem_float = this.lay.is_float_type(elem_ty)
+        u64 vsize = 8
+        u64 valign = 8
+        if elem_agg {
+            vsize = elem_size
+            valign = this.lay.align_of(elem_ty)
+            if valign == 0 { valign = 8 }
+        }
+        u32 vslot = this.fn.add_frame_slot(vsize, valign, false)
+        if elem_agg {
+            this.declare_local(var_name.cstr(), vslot, 8, false, LK_AGG_VALUE, false, elem_ty)
+        } else if elem_float {
+            this.declare_local(var_name.cstr(), vslot, this.lay.float_width_of(elem_ty), false, LK_SCALAR, true, elem_ty)
+        } else {
+            this.declare_local(var_name.cstr(), vslot, cast<u8>(this.lay.width_of(elem_ty)),
+                               this.lay.is_signed_of(elem_ty), LK_SCALAR, false, elem_ty)
+        }
+        this.jmp(header_b)
+
+        this.cur_block = header_b
+        u32 idx_cur = this.load8(idx_slot)
+        u32 len_cur = this.load8(len_slot)
+        this.emit(inst2(OCmp, use_vreg(idx_cur), use_vreg(len_cur)))
+        this.jcc(exit_b, CUGE)
+        this.jmp(body_b)
+
+        this.cur_block = body_b
+        u32 base_cur = this.load8(base_slot)
+        u32 idx_addr = this.load8(idx_slot)
+        u32 elem_addr = this.emit_scaled_addr(base_cur, idx_addr, elem_size, 0)
+        if elem_agg {
+            u32 va = this.vreg()
+            this.emit(inst2(OLeaSlot, def_vreg(va), slot(vslot)))
+            this.emit_struct_copy(ElemAddr{ base: va, disp: 0 }, ElemAddr{ base: elem_addr, disp: 0 }, elem_size)
+        } else if elem_float {
+            u8 fw = this.lay.float_width_of(elem_ty)
+            u32 v = this.xmm_vreg()
+            this.emit_fw(inst3(OFLoadInd, def_vreg(v), use_vreg(elem_addr), immediate(0)), fw)
+            this.emit_fw(inst2(OFStore, slot(vslot), use_vreg(v)), fw)
+        } else {
+            u8 w = cast<u8>(this.lay.width_of(elem_ty))
+            bool sgn = this.lay.is_signed_of(elem_ty)
+            u32 v = this.vreg()
+            this.emit_wide(inst3(OLoadInd, def_vreg(v), use_vreg(elem_addr), immediate(0)), w, sgn)
+            this.emit_wide(inst2(OStore, slot(vslot), use_vreg(v)), w, sgn)
+        }
+        this.loop_stack.push(LoopTargets{ break_block: exit_b, continue_block: cont_b,
+                                          cleanup_depth: this.cleanups.len() })
+        this.sel_block(&s.body)
+        this.loop_stack.pop()
+        if !this.failed { this.jmp(cont_b) }
+
+        this.cur_block = cont_b
+        u32 idx_n = this.load8(idx_slot)
+        u32 one = this.vreg()
+        this.emit(inst2(OMovRI, def_vreg(one), immediate(1)))
+        this.emit(inst2(OAdd, usedef_vreg(idx_n), use_vreg(one)))
+        this.store8(idx_slot, idx_n)
+        this.jmp(header_b)
+
+        this.cur_block = exit_b
+        this.pop_scope()
+    }
+
+    // strlen into a counter slot (whose stores keep the default sign flag).
+    fun emit_strlen_of(u32 ptr) -> u32 {
+        u32 i_slot = this.fn.add_frame_slot(8, 8, false)
+        u32 zero = this.vreg()
+        this.emit(inst2(OMovRI, def_vreg(zero), immediate(0)))
+        this.emit_wide(inst2(OStore, slot(i_slot), use_vreg(zero)), 8, true)
+        u32 header_b = this.fn.add_block("")
+        u32 body_b = this.fn.add_block("")
+        u32 exit_b = this.fn.add_block("")
+        this.jmp(header_b)
+
+        this.cur_block = header_b
+        u32 i_val = this.load8(i_slot)
+        u32 addr = this.vreg()
+        MInst* lea = new MInst(OLeaIndex)
+        lea.add(def_vreg(addr))
+        lea.add(use_vreg(ptr))
+        lea.add(use_vreg(i_val))
+        lea.add(immediate(0))
+        lea.scale = 1
+        this.emit(lea)
+        u32 ch = this.vreg()
+        this.emit_wide(inst3(OLoadInd, def_vreg(ch), use_vreg(addr), immediate(0)), 1, false)
+        u32 zc = this.vreg()
+        this.emit(inst2(OMovRI, def_vreg(zc), immediate(0)))
+        this.emit(inst2(OCmp, use_vreg(ch), use_vreg(zc)))
+        this.jcc(exit_b, CEQ)
+        this.jmp(body_b)
+
+        this.cur_block = body_b
+        u32 i_val2 = this.load8(i_slot)
+        u32 one = this.vreg()
+        this.emit(inst2(OMovRI, def_vreg(one), immediate(1)))
+        this.emit(inst2(OAdd, usedef_vreg(i_val2), use_vreg(one)))
+        this.emit_wide(inst2(OStore, slot(i_slot), use_vreg(i_val2)), 8, true)
+        this.jmp(header_b)
+
+        this.cur_block = exit_b
+        return this.load8(i_slot)
+    }
+
+    fun arm_patterns(Arm* arm) -> Vector<String> {
+        Vector<String> patterns = Vector<String>()
+        patterns.push(this.str(arm.variant))
+        for k in 0..arm.alternatives.len() { patterns.push(this.str(arm.alternatives.get(k))) }
+        return patterns
+    }
+
+    fun sel_switch(SwitchN* s) -> void {
+        Type* subj_ty = this.concrete_type_of(s.subject)
+        SumTypeInfo* st = no_sum_info()
+        if !is_null(subj_ty) && subj_ty.kind == KStruct { st = this.lay.sum_type_by_name(subj_ty.name.cstr()) }
+        if is_no_sum_info(st) && !is_null(subj_ty) && subj_ty.kind == KEnum {
+            this.sel_enum_switch(s, subj_ty)
+            return
+        }
+        if is_no_sum_info(st) {
+            this.fail("selector: switch subject is not a tagged-union value")
+            return
+        }
+        // The subject's address, spilled across the arms; the tag at +0.
+        ElemAddr subj = this.compute_lvalue_addr(s.subject)
+        if this.failed { return }
+        u32 base = this.materialize_addr(subj)
+        u32 base_slot = this.fn.add_frame_slot(8, 8, false)
+        this.store8(base_slot, base)
+        u32 join_b = this.fn.add_block("")
+        Vector<u32> bodies = Vector<u32>()
+        for i in 0..s.arms.len() { bodies.push(this.fn.add_block("")) }
+
+        i64 default_idx = 0 - 1
+        for ai in 0..s.arms.len() {
+            Arm* arm = s.arms.get(ai)
+            if arm.is_default {
+                default_idx = ai
+                skip
+            }
+            Vector<String> patterns = this.arm_patterns(arm)
+            for pi in 0..patterns.len() {
+                String* pattern = patterns.get_ptr(pi)
+                i64 tag = 0
+                bool found = false
+                for vi in 0..st.variants.len() {
+                    SumVariant* v = st.variants.get(vi)
+                    if v.name.equals(pattern.cstr()) {
+                        tag = v.tag
+                        found = true
+                        break
+                    }
+                }
+                if !found {
+                    String m = concat_text("selector: unknown variant '", pattern.cstr())
+                    m.append("' in match")
+                    this.fail(m.cstr())
+                    return
+                }
+                u32 b = this.load8(base_slot)
+                u32 tag_v = this.vreg()
+                this.emit_wide(inst3(OLoadInd, def_vreg(tag_v), use_vreg(b), immediate(0)), 8, false)
+                u32 want = this.vreg()
+                this.emit(inst2(OMovRI, def_vreg(want), immediate(tag)))
+                this.emit(inst2(OCmp, use_vreg(tag_v), use_vreg(want)))
+                u32 miss_b = this.fn.add_block("")
+                this.jcc(bodies.get(ai), CEQ)
+                this.jmp(miss_b)
+                this.cur_block = miss_b
+            }
+        }
+        if default_idx >= 0 {
+            this.jmp(bodies.get(default_idx))
+        } else {
+            this.jmp(join_b)
+        }
+
+        for ai in 0..s.arms.len() {
+            this.cur_block = bodies.get(ai)
+            Arm* arm = s.arms.get(ai)
+            this.push_scope()
+            if !arm.is_default && arm.bindings.len() > 0 {
+                SumVariant* v = no_variant_ptr()
+                for vi in 0..st.variants.len() {
+                    SumVariant* cand = st.variants.get(vi)
+                    if this.a.eq(arm.variant, cand.name.cstr()) {
+                        v = cand
+                        break
+                    }
+                }
+                if !is_no_variant_ptr(v) {
+                    Vector<i64> offsets = Vector<i64>()
+                    this.lay.sum_variant_field_offsets(v, &offsets)
+                    u32 b = this.load8(base_slot)
+                    i64 bi = 0
+                    while bi < arm.bindings.len() && bi < offsets.len() {
+                        Type* ft = v.payload.get(bi)
+                        i64 off = offsets.get(bi)
+                        String bname = this.str(arm.bindings.get(bi))
+                        if this.lay.is_aggregate_type(ft) {
+                            u64 sz = this.lay.size_of(ft)
+                            u64 al = this.lay.align_of(ft)
+                            u64 ssz = sz
+                            if ssz == 0 { ssz = 8 }
+                            u64 sal = 8
+                            if al > 8 { sal = al }
+                            u32 aslot = this.fn.add_frame_slot(ssz, sal, false)
+                            u32 dst = this.vreg()
+                            this.emit(inst2(OLeaSlot, def_vreg(dst), slot(aslot)))
+                            this.emit_struct_copy(ElemAddr{ base: dst, disp: 0 }, ElemAddr{ base: b, disp: off }, sz)
+                            this.declare_local(bname.cstr(), aslot, 8, false, LK_AGG_VALUE, false, ft)
+                            bi++
+                            skip
+                        }
+                        u32 bslot = this.fn.add_frame_slot(8, 8, false)
+                        if this.lay.is_float_type(ft) {
+                            u8 fw = this.lay.float_width_of(ft)
+                            u32 fv = this.xmm_vreg()
+                            this.emit_fw(inst3(OFLoadInd, def_vreg(fv), use_vreg(b), immediate(off)), fw)
+                            this.emit_fw(inst2(OFStore, slot(bslot), use_vreg(fv)), fw)
+                            this.declare_local(bname.cstr(), bslot, fw, false, LK_SCALAR, true, ft)
+                        } else {
+                            u8 w = cast<u8>(this.lay.width_of(ft))
+                            bool sgn = this.lay.is_signed_of(ft)
+                            u32 val = this.vreg()
+                            this.emit_wide(inst3(OLoadInd, def_vreg(val), use_vreg(b), immediate(off)), w, sgn)
+                            this.emit_wide(inst2(OStore, slot(bslot), use_vreg(val)), w, sgn)
+                            this.declare_local(bname.cstr(), bslot, w, sgn, LK_SCALAR, false, ft)
+                        }
+                        bi++
+                    }
+                }
+            }
+            this.sel_block(&arm.body)
+            this.pop_scope()
+            if this.failed { return }
+            this.jmp(join_b)
+        }
+        this.cur_block = join_b
+    }
+
+    fun sel_enum_switch(SwitchN* s, Type* subj_ty) -> void {
+        EnumInfo* en = no_enum_info()
+        for i in 0..this.sema.enums.len() {
+            EnumInfo* e = this.sema.enums.get(i)
+            if e.name.equals(subj_ty.name.cstr()) {
+                en = e
+                break
+            }
+        }
+        if is_no_enum_info(en) {
+            String m = concat_text("selector: unknown enum '", subj_ty.name.cstr())
+            m.append("' in switch")
+            this.fail(m.cstr())
+            return
+        }
+        u32 subj = this.sel_expr(s.subject)
+        if this.failed { return }
+        u32 subj_slot = this.fn.add_frame_slot(8, 8, false)
+        this.store8(subj_slot, subj)
+        u32 join_b = this.fn.add_block("")
+        Vector<u32> bodies = Vector<u32>()
+        for i in 0..s.arms.len() { bodies.push(this.fn.add_block("")) }
+        i64 default_idx = 0 - 1
+        for ai in 0..s.arms.len() {
+            Arm* arm = s.arms.get(ai)
+            if arm.is_default {
+                default_idx = ai
+                skip
+            }
+            Vector<String> patterns = this.arm_patterns(arm)
+            for pi in 0..patterns.len() {
+                String* pattern = patterns.get_ptr(pi)
+                i64 at = en.variants.find(pattern.cstr())
+                if at < 0 {
+                    String m = concat_text("selector: unknown variant '", pattern.cstr())
+                    m.append("' in switch")
+                    this.fail(m.cstr())
+                    return
+                }
+                u32 v = this.load8(subj_slot)
+                u32 want = this.vreg()
+                this.emit(inst2(OMovRI, def_vreg(want), immediate(en.variants.value(at))))
+                this.emit(inst2(OCmp, use_vreg(v), use_vreg(want)))
+                u32 miss_b = this.fn.add_block("")
+                this.jcc(bodies.get(ai), CEQ)
+                this.jmp(miss_b)
+                this.cur_block = miss_b
+            }
+        }
+        if default_idx >= 0 {
+            this.jmp(bodies.get(default_idx))
+        } else {
+            this.jmp(join_b)
+        }
+        for ai in 0..s.arms.len() {
+            this.cur_block = bodies.get(ai)
+            Arm* arm = s.arms.get(ai)
+            this.push_scope()
+            this.sel_block(&arm.body)
+            this.pop_scope()
+            if this.failed { return }
+            this.jmp(join_b)
+        }
+        this.cur_block = join_b
+    }
+
+    // --- conditions and comparisons ---------------------------------------------------
+
+    // Flags for `cond` (the condition true when `out` holds). Temporaries it
+    // created are destroyed before the branch: the flag is kept as a value
+    // across their destructors and tested again.
+    fun sel_condition(Node cond, Cond* out) -> bool {
+        i64 before = this.temporary_cleanups.len()
+        if !this.sel_condition_raw(cond, out) { return false }
+        if this.temporary_cleanups.len() == before { return true }
+        u32 flag = this.vreg()
+        MInst* set = inst1(OSetCC, def_vreg(flag))
+        unsafe { set.cond = ~out }
+        this.emit(set)
+        i64 i = this.temporary_cleanups.len()
+        while i > before {
+            this.emit_cleanup(this.temporary_cleanups.get(i - 1))
+            if this.failed { return false }
+            i--
+        }
+        while this.temporary_cleanups.len() > before { this.temporary_cleanups.pop() }
+        u32 zero = this.vreg()
+        this.emit(inst2(OMovRI, def_vreg(zero), immediate(0)))
+        this.emit(inst2(OCmp, use_vreg(flag), use_vreg(zero)))
+        unsafe { ~out = CNE }
+        return true
+    }
+
+    fun sel_condition_raw(Node cond, Cond* out) -> bool {
+        if is_none(cond) {
+            this.fail("selector: empty condition")
+            return false
+        }
+        Node l = Node.NoNode
+        Node r = Node.NoNode
+        String op = String()
+        if this.as_comparison(cond, &l, &r, &op) {
+            // An overloaded comparison is a call: the value path below.
+            ClassInfo* ci = this.lay.class_info_for(this.concrete_type_of(l))
+            if is_no_class_info(ci) || !ci.operator_mangled.has(op.cstr()) {
+                return this.emit_compare(l, r, &op, out)
+            }
+        }
+        u32 v = this.sel_expr(cond)
+        if this.failed { return false }
+        u32 zero = this.vreg()
+        this.emit(inst2(OMovRI, def_vreg(zero), immediate(0)))
+        this.emit(inst2(OCmp, use_vreg(v), use_vreg(zero)))
+        unsafe { ~out = CNE }
+        return true
+    }
+
+    fun as_comparison(Node e, Node* l, Node* r, String* op) -> bool {
+        switch e {
+            Equality(c) => {
+                unsafe {
+                    ~l = c.lhs
+                    ~r = c.rhs
+                }
+                op.append(this.a.copy(c.op).cstr())
+                return true
+            }
+            Binary(b) => {
+                String bop = this.str(b.op)
+                if bop.equals("<") || bop.equals("<=") || bop.equals(">") || bop.equals(">=") {
+                    unsafe {
+                        ~l = b.lhs
+                        ~r = b.rhs
+                    }
+                    op.append(bop.cstr())
+                    return true
+                }
+                return false
+            }
+            _ => return false
+        }
+        return false
+    }
+
+    fun set_cond(Cond* out, Cond c) -> void {
+        unsafe { ~out = c }
+    }
+
+    fun emit_compare(Node l, Node r, String* op, Cond* out) -> bool {
+        Type* lt = this.concrete_type_of(l)
+        Type* rt = this.concrete_type_of(r)
+        if this.lay.is_float128(lt) || this.lay.is_float128(rt) {
+            this.fail("selector: f128 comparisons are not supported yet")
+            return false
+        }
+        if this.lay.is_float_type(lt) || this.lay.is_float_type(rt) {
+            u32 lv = this.sel_expr(l)
+            u32 rv = this.sel_expr(r)
+            if this.failed { return false }
+            // Compare in the wider float type.
+            Type* common = lt
+            if !this.lay.is_float_type(lt) ||
+               (this.lay.is_float_type(rt) && this.lay.float_compute_width_of(rt) > this.lay.float_compute_width_of(lt)) {
+                common = rt
+            }
+            lv = this.coerce_to_float(lv, lt, common)
+            rv = this.coerce_to_float(rv, rt, common)
+            u8 fw = this.lay.float_compute_width_of(common)
+            this.emit_fw(inst2(OFCmp, use_vreg(lv), use_vreg(rv)), fw)
+            // ucomisd sets ZF=PF=CF=1 when unordered: fold in the parity flag.
+            Cond rel = CEQ
+            bool invert_parity = op.equals("!=")
+            if op.equals("==") || op.equals("!=") {
+                rel = CEQ
+            } else if op.equals("<") {
+                rel = CULT
+            } else if op.equals("<=") {
+                rel = CULE
+            } else if op.equals(">") {
+                rel = CUGT
+            } else if op.equals(">=") {
+                rel = CUGE
+            } else {
+                this.fail("selector: unsupported float comparison")
+                return false
+            }
+            u32 parity = this.vreg()
+            MInst* sp = inst1(OSetCC, def_vreg(parity))
+            if invert_parity {
+                sp.cond = CP
+            } else {
+                sp.cond = CNP
+            }
+            this.emit(sp)
+            u32 bits = this.vreg()
+            MInst* sb = inst1(OSetCC, def_vreg(bits))
+            if invert_parity {
+                sb.cond = CNE
+            } else {
+                sb.cond = rel
+            }
+            this.emit(sb)
+            u32 res = this.vreg()
+            this.emit(inst2(OMovRR, def_vreg(res), use_vreg(parity)))
+            if invert_parity {
+                this.emit(inst2(OOr, usedef_vreg(res), use_vreg(bits)))
+            } else {
+                this.emit(inst2(OAnd, usedef_vreg(res), use_vreg(bits)))
+            }
+            u32 zero = this.vreg()
+            this.emit(inst2(OMovRI, def_vreg(zero), immediate(0)))
+            this.emit(inst2(OCmp, use_vreg(res), use_vreg(zero)))
+            this.set_cond(out, CNE)
+            return true
+        }
+        if this.lay.is_int128(lt) || this.lay.is_int128(rt) {
+            this.todo("selI128Compare")
+            return false
+        }
+        if (op.equals("==") || op.equals("!=")) && !is_null(lt) && !is_null(rt) && lt.kind == KText &&
+           rt.kind == KText {
+            this.todo("text equality (emitRuntimeCall __ins_streq)")
+            return false
+        }
+        u32 lv = this.sel_expr(l)
+        u32 rv = this.sel_expr(r)
+        if this.failed { return false }
+        this.emit(inst2(OCmp, use_vreg(lv), use_vreg(rv)))
+        // Unsigned when both sides are, or one is and the other is a bare
+        // integer literal.
+        bool l_lit = false
+        bool r_lit = false
+        switch l {
+            Int(x) => l_lit = true
+            _ => {}
+        }
+        switch r {
+            Int(x) => r_lit = true
+            _ => {}
+        }
+        bool ls = this.lay.is_signed_of(lt)
+        bool rs = this.lay.is_signed_of(rt)
+        bool uns = (!ls && !rs) || (!ls && r_lit) || (!rs && l_lit)
+        if op.equals("==") {
+            this.set_cond(out, CEQ)
+        } else if op.equals("!=") {
+            this.set_cond(out, CNE)
+        } else if op.equals("<") {
+            if uns { this.set_cond(out, CULT) } else { this.set_cond(out, CLT) }
+        } else if op.equals("<=") {
+            if uns { this.set_cond(out, CULE) } else { this.set_cond(out, CLE) }
+        } else if op.equals(">") {
+            if uns { this.set_cond(out, CUGT) } else { this.set_cond(out, CGT) }
+        } else if op.equals(">=") {
+            if uns { this.set_cond(out, CUGE) } else { this.set_cond(out, CGE) }
+        } else {
+            this.fail("selector: unsupported comparison")
+            return false
+        }
+        return true
+    }
+
+    // A comparison as a 0/1 value.
+    fun sel_comparison_value(Node l, Node r, String* op) -> u32 {
+        ClassInfo* ci = this.lay.class_info_for(this.concrete_type_of(l))
+        if !is_no_class_info(ci) && ci.operator_mangled.has(op.cstr()) {
+            this.todo("selClassOperator (comparison)")
+            return NO_VREG
+        }
+        Cond c = CEQ
+        if !this.emit_compare(l, r, op, &c) { return NO_VREG }
+        u32 res = this.vreg()
+        MInst* set = inst1(OSetCC, def_vreg(res))
+        set.cond = c
+        this.emit(set)
+        return res
+    }
+
+    // --- scalar operators -------------------------------------------------------------
+
+    fun emit_fw_s(MInst* i, u8 fw, bool signed) -> void {
+        i.width = fw
+        i.is_signed = signed
+        this.emit(i)
+    }
+
+    fun ext(u32 v, u8 w, bool signed) -> void {
+        this.emit_wide(inst1(OExt, usedef_vreg(v)), w, signed)
+    }
+
+    fun sel_float_literal(FloatN* lit) -> u32 {
+        Type* lt = this.concrete_type_of(Node.Float(lit))
+        if this.lay.is_float16(lt) {
+            this.todo("f16 literal (halfRoundF32)")
+            return NO_VREG
+        }
+        u8 fw = this.lay.float_width_of(lt)
+        i64 bits = 0
+        if fw == 4 {
+            f32 f = cast<f32>(lit.value)
+            unsafe {
+                u32* pu = cast<u32*>(&f)
+                bits = cast<i64>(cast<u64>(~pu))
+            }
+        } else {
+            f64 d = lit.value
+            unsafe {
+                i64* pd = cast<i64*>(&d)
+                bits = ~pd
+            }
+        }
+        u32 v = this.xmm_vreg()
+        this.emit_fw(inst2(OFConst, def_vreg(v), immediate(bits)), fw)
+        return v
+    }
+
+    fun sel_float_binary(String* op, Node l, Node r, u8 fw) -> u32 {
+        u32 lv = this.sel_expr(l)
+        u32 rv = this.sel_expr(r)
+        if this.failed { return NO_VREG }
+        if op.equals("%") {
+            // a - trunc(a / b) * b, the truncation through an i64.
+            u32 q = this.xmm_vreg()
+            this.emit_fw(inst2(OFMovRR, def_vreg(q), use_vreg(lv)), fw)
+            this.emit_fw(inst2(OFDiv, usedef_vreg(q), use_vreg(rv)), fw)
+            u32 qi = this.vreg()
+            this.emit_fw(inst2(OCvtF2I, def_vreg(qi), use_vreg(q)), fw)
+            u32 t = this.xmm_vreg()
+            this.emit_fw(inst2(OCvtI2F, def_vreg(t), use_vreg(qi)), fw)
+            this.emit_fw(inst2(OFMul, usedef_vreg(t), use_vreg(rv)), fw)
+            u32 res = this.xmm_vreg()
+            this.emit_fw(inst2(OFMovRR, def_vreg(res), use_vreg(lv)), fw)
+            this.emit_fw(inst2(OFSub, usedef_vreg(res), use_vreg(t)), fw)
+            return res
+        }
+        Op fop = OFAdd
+        if op.equals("+") {
+            fop = OFAdd
+        } else if op.equals("-") {
+            fop = OFSub
+        } else if op.equals("*") {
+            fop = OFMul
+        } else if op.equals("/") {
+            fop = OFDiv
+        } else {
+            String m = concat_text("selector: unsupported float operator '", op.cstr())
+            m.push('\'')
+            this.fail(m.cstr())
+            return NO_VREG
+        }
+        u32 res = this.xmm_vreg()
+        this.emit_fw(inst2(OFMovRR, def_vreg(res), use_vreg(lv)), fw)
+        this.emit_fw(inst2(fop, usedef_vreg(res), use_vreg(rv)), fw)
+        return res
+    }
+
+    fun sel_shift(BinaryN* sh) -> u32 {
+        u32 lv = this.sel_expr(sh.lhs)
+        u32 amount = this.sel_expr(sh.rhs)
+        if this.failed { return NO_VREG }
+        Type* rt = this.concrete_type_of(Node.Shift(sh))
+        bool signed = this.lay.is_signed_of(rt)
+        u8 w = cast<u8>(this.lay.width_of(rt))
+        String op = this.str(sh.op)
+        Op mop = OShl
+        if op.equals("<<") {
+            mop = OShl
+        } else if op.equals(">>") {
+            mop = OShr
+        } else {
+            String m = concat_text("selector: unsupported shift operator '", op.cstr())
+            m.push('\'')
+            this.fail(m.cstr())
+            return NO_VREG
+        }
+        u32 res = this.vreg()
+        this.emit(inst2(OMovRR, def_vreg(res), use_vreg(lv)))
+        MInst* si = inst2(mop, usedef_vreg(res), use_vreg(amount))
+        si.is_signed = signed               // >>: sar if signed, else shr
+        si.clobbers.push(RCX)               // the count is parked in CL
+        this.emit(si)
+        if w < 8 { this.ext(res, w, signed) }
+        return res
+    }
+
+    fun sel_unary(UnaryN* un) -> u32 {
+        u32 ov = this.sel_expr(un.operand)
+        if this.failed { return NO_VREG }
+        Type* rt = this.concrete_type_of(Node.Unary(un))
+        String op = this.str(un.op)
+        if this.lay.is_float_type(rt) {
+            if op.equals("+") { return ov }
+            if op.equals("-") {
+                u8 fw = this.lay.float_compute_width_of(rt)
+                u32 res = this.xmm_vreg()
+                this.emit_fw(inst2(OFMovRR, def_vreg(res), use_vreg(ov)), fw)
+                this.emit_fw(inst1(OFNeg, usedef_vreg(res)), fw)
+                return res
+            }
+            String m = concat_text("selector: unsupported float unary operator '", op.cstr())
+            m.push('\'')
+            this.fail(m.cstr())
+            return NO_VREG
+        }
+        bool signed = this.lay.is_signed_of(rt)
+        u8 w = cast<u8>(this.lay.width_of(rt))
+        if op.equals("!") {
+            u32 zero = this.vreg()
+            this.emit(inst2(OMovRI, def_vreg(zero), immediate(0)))
+            this.emit(inst2(OCmp, use_vreg(ov), use_vreg(zero)))
+            u32 res = this.vreg()
+            MInst* set = inst1(OSetCC, def_vreg(res))
+            set.cond = CEQ
+            this.emit(set)
+            return res
+        }
+        u32 res = this.vreg()
+        this.emit(inst2(OMovRR, def_vreg(res), use_vreg(ov)))
+        if op.equals("-") {
+            this.emit(inst1(ONeg, usedef_vreg(res)))
+        } else if op.equals("~") {
+            this.emit(inst1(ONot, usedef_vreg(res)))
+        } else if op.equals("+") {
+            // nothing
+        } else {
+            String m = concat_text("selector: unsupported unary operator '", op.cstr())
+            m.push('\'')
+            this.fail(m.cstr())
+            return NO_VREG
+        }
+        if w < 8 { this.ext(res, w, signed) }
+        return res
+    }
+
+    // (v != 0) as 0/1.
+    fun boolify(u32 v) -> u32 {
+        u32 zero = this.vreg()
+        this.emit(inst2(OMovRI, def_vreg(zero), immediate(0)))
+        this.emit(inst2(OCmp, use_vreg(v), use_vreg(zero)))
+        u32 res = this.vreg()
+        MInst* set = inst1(OSetCC, def_vreg(res))
+        set.cond = CNE
+        this.emit(set)
+        return res
+    }
+
+    // Short-circuit through a 1-byte result slot.
+    fun sel_logical(BinaryN* lo) -> u32 {
+        String op = this.str(lo.op)
+        bool is_and = op.equals("&&")
+        if !is_and && !op.equals("||") {
+            String m = concat_text("selector: unsupported logical operator '", op.cstr())
+            m.push('\'')
+            this.fail(m.cstr())
+            return NO_VREG
+        }
+        u32 result_slot = this.fn.add_frame_slot(8, 8, false)
+        u32 lhs = this.sel_expr(lo.lhs)
+        if this.failed { return NO_VREG }
+        u32 def = this.vreg()
+        i64 seed = 1
+        if is_and { seed = 0 }
+        this.emit(inst2(OMovRI, def_vreg(def), immediate(seed)))
+        this.emit_wide(inst2(OStore, slot(result_slot), use_vreg(def)), 1, false)
+        u32 zero = this.vreg()
+        this.emit(inst2(OMovRI, def_vreg(zero), immediate(0)))
+        this.emit(inst2(OCmp, use_vreg(lhs), use_vreg(zero)))
+        u32 rhs_b = this.fn.add_block("")
+        u32 done_b = this.fn.add_block("")
+        if is_and {
+            this.jcc(done_b, CEQ)
+        } else {
+            this.jcc(done_b, CNE)
+        }
+        this.jmp(rhs_b)
+        this.cur_block = rhs_b
+        u32 rhs = this.sel_expr(lo.rhs)
+        if this.failed { return NO_VREG }
+        u32 rb = this.boolify(rhs)
+        this.emit_wide(inst2(OStore, slot(result_slot), use_vreg(rb)), 1, false)
+        this.jmp(done_b)
+        this.cur_block = done_b
+        u32 res = this.vreg()
+        this.emit_wide(inst2(OLoad, def_vreg(res), slot(result_slot)), 1, false)
+        return res
+    }
+
+    // f16 lives in XMM as f32: round a value that becomes f16 to half
+    // precision (pack, then expand).
+    fun narrow_to_half_if_needed(u32 v, Type* to) -> u32 {
+        if !this.lay.is_float16(to) { return v }
+        u32 h = this.xmm_vreg()
+        this.emit_fw(inst2(OCvtF32ToF16, def_vreg(h), use_vreg(v)), 4)
+        u32 r = this.xmm_vreg()
+        this.emit_fw(inst2(OCvtF16ToF32, def_vreg(r), use_vreg(h)), 4)
+        return r
+    }
+
+    fun ptrish(Type* t) -> bool {
+        return !is_null(t) && (t.is_pointer_like() || t.kind == KFunction || t.kind == KClosure ||
+                               t.kind == KObject)
+    }
+
+    fun sel_cast(CastN* c) -> u32 {
+        Type* from = this.concrete_type_of(c.expr)
+        Type* to = this.concrete_type_of(Node.Cast(c))
+        if this.lay.is_int128(from) && !this.lay.is_int128(to) {
+            // The low word of the 16-byte value.
+            u32 addr = this.sel_expr(c.expr)
+            if this.failed { return NO_VREG }
+            u32 lo = this.load_half(addr, 0)
+            if this.lay.is_float_type(to) {
+                u32 res = this.xmm_vreg()
+                this.emit_fw_s(inst2(OCvtI2F, def_vreg(res), use_vreg(lo)), this.lay.float_compute_width_of(to),
+                               this.lay.is_signed_of(from))
+                return this.narrow_to_half_if_needed(res, to)
+            }
+            u8 w = cast<u8>(this.lay.width_of(to))
+            if w < 8 { this.ext(lo, w, this.lay.is_signed_of(to)) }
+            return lo
+        }
+        if this.lay.is_float128(from) || this.lay.is_float128(to) {
+            this.fail("selector: f128 conversions are not supported yet")
+            return NO_VREG
+        }
+        u32 v = this.sel_expr(c.expr)
+        if this.failed { return NO_VREG }
+        bool to_float = this.lay.is_float_type(to)
+        bool from_float = this.lay.is_float_type(from)
+        if to_float || from_float {
+            if to_float && from_float {
+                u8 fw_to = this.lay.float_compute_width_of(to)
+                u8 fw_from = this.lay.float_compute_width_of(from)
+                if fw_to == fw_from { return this.narrow_to_half_if_needed(v, to) }
+                u32 res = this.xmm_vreg()
+                this.emit_fw(inst2(OCvtF2F, def_vreg(res), use_vreg(v)), fw_to)
+                return this.narrow_to_half_if_needed(res, to)
+            }
+            if to_float {
+                u32 res = this.xmm_vreg()
+                this.emit_fw_s(inst2(OCvtI2F, def_vreg(res), use_vreg(v)), this.lay.float_compute_width_of(to),
+                               this.lay.is_signed_of(from))
+                return this.narrow_to_half_if_needed(res, to)
+            }
+            if !this.lay.is_integer_like(to) && !(!is_null(to) && to.is_pointer_like()) {
+                this.fail("selector: unsupported cast from float (only to integer/pointer)")
+                return NO_VREG
+            }
+            u32 res = this.vreg()
+            u64 dst_w = this.lay.width_of(to)
+            // Only a u64 result needs the unsigned conversion.
+            bool unsigned_result = this.lay.is_integer_like(to) && dst_w == 8 && !this.lay.is_signed_of(to)
+            this.emit_fw_s(inst2(OCvtF2I, def_vreg(res), use_vreg(v)), this.lay.float_compute_width_of(from),
+                           !unsigned_result)
+            if dst_w < 8 && this.lay.is_integer_like(to) {
+                this.ext(res, cast<u8>(dst_w), this.lay.is_signed_of(to))
+            }
+            return res
+        }
+        // Pointers, integers and function values all keep their 64 bits.
+        if this.ptrish(to) || this.ptrish(from) { return v }
+        if !this.lay.is_integer_like(to) || !this.lay.is_integer_like(from) {
+            this.fail("selector: unsupported cast (only integer/pointer casts supported)")
+            return NO_VREG
+        }
+        u64 dst_w = this.lay.width_of(to)
+        u64 src_w = this.lay.width_of(from)
+        if dst_w == src_w { return v }
+        u32 res = this.vreg()
+        this.emit(inst2(OMovRR, def_vreg(res), use_vreg(v)))
+        if dst_w < src_w {
+            this.ext(res, cast<u8>(dst_w), this.lay.is_signed_of(to))
+        } else {
+            this.ext(res, cast<u8>(src_w), this.lay.is_signed_of(from))
+        }
+        return res
+    }
+
+    // --- lvalues, members, pointers ---------------------------------------------------
+
+    fun no_addr() -> ElemAddr {
+        return ElemAddr{ base: NO_VREG, disp: 0 }
+    }
+
+    fun class_has_operator(Node l, text op) -> bool {
+        ClassInfo* ci = this.lay.class_info_for(this.concrete_type_of(l))
+        return !is_no_class_info(ci) && ci.operator_mangled.has(op)
+    }
+
+    // The address of an lvalue as base + disp, folded so `a[i].f`, `p.f`, `*p`
+    // need one memory operand.
+    fun compute_lvalue_addr(Node n) -> ElemAddr {
+        switch n {
+            NoNode => {
+                this.fail("selector: null lvalue")
+                return this.no_addr()
+            }
+            Member(m) => {
+                if m.computed {
+                    if this.class_has_operator(m.object, "[]") {
+                        this.todo("selClassOperator ([] as lvalue)")
+                        return this.no_addr()
+                    }
+                    return this.compute_element_addr(m)
+                }
+                SumTypeInfo* st = no_sum_info()
+                SumVariant* v = no_variant_ptr()
+                if this.resolve_sum_variant(m, &st, &v) && !is_no_variant_ptr(v) {
+                    this.todo("materializeSumConstruct (unit variant lvalue)")
+                    return this.no_addr()
+                }
+                String field = String()
+                switch m.property {
+                    Ident(p) => field = this.str(p.name)
+                    _ => {}
+                }
+                Type* obj = this.concrete_type_of(m.object)
+                if !is_null(obj) && obj.kind == KPointer && !is_null(obj.element) {
+                    // A pointer: its value is the aggregate's address.
+                    i64 off = 0
+                    Type* ft = no_type()
+                    if !this.lay.field_offset_of(obj.element, &field, &off, &ft) {
+                        String msg = concat_text("selector: unknown field '", field.cstr())
+                        msg.push('\'')
+                        this.fail(msg.cstr())
+                        return this.no_addr()
+                    }
+                    u32 base = this.sel_expr(m.object)
+                    if this.failed { return this.no_addr() }
+                    return ElemAddr{ base: base, disp: off }
+                }
+                i64 off = 0
+                Type* ft = no_type()
+                if !this.lay.field_offset_of(obj, &field, &off, &ft) {
+                    String msg = concat_text("selector: unknown field '", field.cstr())
+                    msg.push('\'')
+                    this.fail(msg.cstr())
+                    return this.no_addr()
+                }
+                ElemAddr aggr = this.compute_lvalue_addr(m.object)
+                if this.failed { return this.no_addr() }
+                return ElemAddr{ base: aggr.base, disp: aggr.disp + off }
+            }
+            Deref(d) => {
+                u32 base = this.sel_expr(d.operand)
+                if this.failed { return this.no_addr() }
+                return ElemAddr{ base: base, disp: 0 }
+            }
+            Ident(id) => {
+                String name = this.str(id.name)
+                LocalInfo* li = this.lookup_local(name.cstr())
+                if is_no_local(li) {
+                    GlobalInfo* g = this.lookup_global(name.cstr())
+                    if !is_no_global(g) { return ElemAddr{ base: this.global_addr(g), disp: 0 } }
+                    // `&func`: the function's address (and its link directives).
+                    FunctionInfo* fi = this.lookup_fn(&this.by_name_or_mangled, name.cstr())
+                    if !is_no_info(fi) {
+                        String sy = symbol_of(fi)
+                        u32 a = this.vreg()
+                        this.emit(inst2(OLea, def_vreg(a), sym(keep_text(&sy))))
+                        this.import_dll_for(sy.cstr())
+                        return ElemAddr{ base: a, disp: 0 }
+                    }
+                    String msg = concat_text("selector: unknown lvalue '", name.cstr())
+                    msg.push('\'')
+                    this.fail(msg.cstr())
+                    return this.no_addr()
+                }
+                if li.kind == LK_AGG_PTR {
+                    u32 v = this.vreg()
+                    this.emit_wide(inst2(OLoad, def_vreg(v), slot(li.slot)), 8, false)
+                    return ElemAddr{ base: v, disp: 0 }
+                }
+                u32 v = this.vreg()
+                this.emit(inst2(OLeaSlot, def_vreg(v), slot(li.slot)))
+                return ElemAddr{ base: v, disp: 0 }
+            }
+            Call(c) => {
+                u32 addr = this.sel_call(c)
+                if this.failed { return this.no_addr() }
+                return ElemAddr{ base: addr, disp: 0 }
+            }
+            StructLit(x) => return this.materialize_literal(n)
+            Tuple(x) => return this.materialize_literal(n)
+            StrLit(x) => this.todo("materializeSliceValue (string)")
+            Builtin(x) => this.todo("computeLValueAddr: builtin")
+            Array(x) => return this.materialize_literal(n)
+            Slice(x) => this.todo("materializeSliceExpr")
+            New(x) => {
+                if this.lay.is_slice_type(this.concrete_type_of(n)) {
+                    this.todo("materializeNewSlice")
+                    return this.no_addr()
+                }
+                this.fail("selector: scalar new is a pointer, not an aggregate lvalue")
+            }
+            Binary(b) => {
+                String op = this.str(b.op)
+                if this.class_has_operator(b.lhs, op.cstr()) {
+                    this.todo("selClassOperator (lvalue)")
+                    return this.no_addr()
+                }
+                this.fail("selector: expression is not an addressable lvalue")
+            }
+            Equality(b) => {
+                String op = this.str(b.op)
+                if this.class_has_operator(b.lhs, op.cstr()) {
+                    this.todo("selClassOperator (lvalue)")
+                    return this.no_addr()
+                }
+                this.fail("selector: expression is not an addressable lvalue")
+            }
+            _ => this.fail("selector: expression is not an addressable lvalue")
+        }
+        return this.no_addr()
+    }
+
+    fun element_size_of(Type* t) -> u64 {
+        if is_null(t) { return 1 }
+        if t.kind == KText { return 1 }
+        if !is_null(t.element) { return this.lay.size_of(t.element) }
+        return 1
+    }
+
+    // base + idx * size + disp: one LeaIndex for a SIB scale, else explicit.
+    fun emit_scaled_addr(u32 base, u32 idx, u64 elem_size, i64 disp) -> u32 {
+        if elem_size == 1 || elem_size == 2 || elem_size == 4 || elem_size == 8 {
+            u32 addr = this.vreg()
+            MInst* lea = new MInst(OLeaIndex)
+            lea.add(def_vreg(addr))
+            lea.add(use_vreg(base))
+            lea.add(use_vreg(idx))
+            lea.add(immediate(disp))
+            lea.scale = cast<u8>(elem_size)
+            this.emit(lea)
+            return addr
+        }
+        u32 sz = this.vreg()
+        this.emit(inst2(OMovRI, def_vreg(sz), immediate(cast<i64>(elem_size))))
+        u32 scaled = this.vreg()
+        this.emit(inst2(OMovRR, def_vreg(scaled), use_vreg(idx)))
+        this.emit(inst2(OIMul, usedef_vreg(scaled), use_vreg(sz)))
+        u32 addr = this.vreg()
+        this.emit(inst2(OMovRR, def_vreg(addr), use_vreg(base)))
+        this.emit(inst2(OAdd, usedef_vreg(addr), use_vreg(scaled)))
+        if disp != 0 {
+            u32 dv = this.vreg()
+            this.emit(inst2(OMovRI, def_vreg(dv), immediate(disp)))
+            this.emit(inst2(OAdd, usedef_vreg(addr), use_vreg(dv)))
+        }
+        return addr
+    }
+
+    // if a <trap_cond> b: ud2.
+    fun emit_bounds_trap(u32 a, u32 b, Cond trap_cond) -> void {
+        u32 trap_b = this.fn.add_block("")
+        u32 ok_b = this.fn.add_block("")
+        this.emit(inst2(OCmp, use_vreg(a), use_vreg(b)))
+        this.jcc(trap_b, trap_cond)
+        this.jmp(ok_b)
+        this.cur_block = trap_b
+        this.emit(inst1(OAsmFixed, immediate(4)))
+        this.jmp(ok_b)
+        this.cur_block = ok_b
+    }
+
+    fun compute_element_addr(MemberN* m) -> ElemAddr {
+        Type* base_ty = this.concrete_type_of(m.object)
+        u64 elem_size = this.element_size_of(base_ty)
+        u32 base = NO_VREG
+        i64 base_disp = 0
+        u32 len_v = NO_VREG
+        i64 static_len = 0 - 1
+        if this.lay.is_slice_type(base_ty) {
+            ElemAddr hdr = this.compute_lvalue_addr(m.object)
+            if this.failed { return this.no_addr() }
+            u32 header = this.materialize_addr(hdr)
+            base = this.vreg()
+            this.emit_wide(inst3(OLoadInd, def_vreg(base), use_vreg(header), immediate(0)), 8, false)
+            if this.bounds_check { len_v = this.load_half(header, 8) }
+        } else if !is_null(base_ty) && base_ty.is_pointer_like() {
+            base = this.sel_expr(m.object)
+            if this.failed { return this.no_addr() }
+        } else {
+            ElemAddr ba = this.compute_lvalue_addr(m.object)
+            if this.failed { return this.no_addr() }
+            base = ba.base
+            base_disp = ba.disp
+            if !is_null(base_ty) && base_ty.kind == KArray {
+                static_len = 0
+                if base_ty.array_length > 0 { static_len = base_ty.array_length }
+            }
+        }
+        bool checkable = this.bounds_check && (len_v != NO_VREG || static_len >= 0)
+        bool const_idx = false
+        i64 const_val = 0
+        switch m.property {
+            Int(lit) => {
+                const_idx = true
+                const_val = cast<i64>(lit.value)
+            }
+            _ => {}
+        }
+        u32 idx_checked = NO_VREG
+        if checkable {
+            if const_idx {
+                if static_len >= 0 {
+                    if const_val < 0 || const_val >= static_len {
+                        String msg = text_string("selector: index ")
+                        msg.append_int(const_val)
+                        msg.append(" is out of bounds for array of length ")
+                        msg.append_int(static_len)
+                        this.fail(msg.cstr())
+                        return this.no_addr()
+                    }
+                } else {
+                    u32 iv = this.vreg()
+                    this.emit(inst2(OMovRI, def_vreg(iv), immediate(const_val)))
+                    this.emit_bounds_trap(iv, len_v, CUGE)
+                }
+            } else {
+                idx_checked = this.sel_expr(m.property)
+                if this.failed { return this.no_addr() }
+                u32 len_reg = len_v
+                if len_reg == NO_VREG {
+                    len_reg = this.vreg()
+                    this.emit(inst2(OMovRI, def_vreg(len_reg), immediate(static_len)))
+                }
+                this.emit_bounds_trap(idx_checked, len_reg, CUGE)
+            }
+        }
+        if const_idx {
+            return ElemAddr{ base: base, disp: base_disp + const_val * cast<i64>(elem_size) }
+        }
+        u32 idx = idx_checked
+        if idx == NO_VREG { idx = this.sel_expr(m.property) }
+        if this.failed { return this.no_addr() }
+        return ElemAddr{ base: this.emit_scaled_addr(base, idx, elem_size, base_disp), disp: 0 }
+    }
+
+    // A load of `addr` as a value of type `t`.
+    fun load_at(ElemAddr a, Type* t) -> u32 {
+        if this.lay.is_float_type(t) {
+            u32 v = this.xmm_vreg()
+            this.emit_fw(inst3(OFLoadInd, def_vreg(v), use_vreg(a.base), immediate(a.disp)),
+                         this.lay.float_width_of(t))
+            return v
+        }
+        u32 v = this.vreg()
+        this.emit_wide(inst3(OLoadInd, def_vreg(v), use_vreg(a.base), immediate(a.disp)),
+                       cast<u8>(this.lay.width_of(t)), this.lay.is_signed_of(t))
+        return v
+    }
+
+    fun store_at(ElemAddr a, Type* t, u32 v) -> void {
+        if this.lay.is_float_type(t) {
+            this.emit_fw(inst3(OFStoreInd, use_vreg(a.base), immediate(a.disp), use_vreg(v)),
+                         this.lay.float_width_of(t))
+            return
+        }
+        this.emit_wide(inst3(OStoreInd, use_vreg(a.base), immediate(a.disp), use_vreg(v)),
+                       cast<u8>(this.lay.width_of(t)), this.lay.is_signed_of(t))
+    }
+
+    fun sel_member_load(MemberN* m) -> u32 {
+        Type* rt = this.concrete_type_of(Node.Member(m))
+        if !m.computed {
+            switch m.property {
+                Ident(p) => {
+                    String field = this.str(p.name)
+                    Type* obj = this.concrete_type_of(m.object)
+                    if !is_null(obj) && obj.kind == KArray {
+                        if field.equals("ptr") {
+                            ElemAddr a = this.compute_lvalue_addr(m.object)
+                            if this.failed { return NO_VREG }
+                            return this.materialize_addr(a)
+                        }
+                        if field.equals("len") {
+                            u32 v = this.vreg()
+                            this.emit(inst2(OMovRI, def_vreg(v), immediate(obj.array_length)))
+                            return v
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        ElemAddr a = this.compute_lvalue_addr(Node.Member(m))
+        if this.failed { return NO_VREG }
+        return this.load_at(a, rt)
+    }
+
+    fun sel_member(MemberN* m) -> u32 {
+        Node self = Node.Member(m)
+        if m.computed && this.class_has_operator(m.object, "[]") {
+            this.todo("selClassOperator ([])")
+            return NO_VREG
+        }
+        // `X.insize` / `X.inalign`: from the layout rules that place fields.
+        u64 addr = node_addr(self)
+        if this.sema.insize_types.has(addr) {
+            u32 v = this.vreg()
+            Type* t = this.sema.table_type(&this.sema.insize_types, addr)
+            this.emit(inst2(OMovRI, def_vreg(v), immediate(cast<i64>(this.lay.size_of(t)))))
+            return v
+        }
+        if this.sema.inalign_types.has(addr) {
+            u32 v = this.vreg()
+            Type* t = this.sema.table_type(&this.sema.inalign_types, addr)
+            this.emit(inst2(OMovRI, def_vreg(v), immediate(cast<i64>(this.lay.align_of(t)))))
+            return v
+        }
+        // `module.GLOBAL`.
+        if !m.computed {
+            switch m.object {
+                Ident(q) => {
+                    switch m.property {
+                        Ident(p) => {
+                            String qual = this.str(q.name)
+                            if is_no_local(this.lookup_local(qual.cstr())) && is_no_global(this.lookup_global(qual.cstr())) {
+                                String gname = this.str(p.name)
+                                GlobalInfo* g = this.lookup_global(gname.cstr())
+                                if !is_no_global(g) {
+                                    Type* gt = g.ty
+                                    u32 ga = this.global_addr(g)
+                                    if !is_null(gt) && (gt.kind == KStruct || gt.kind == KClass || gt.kind == KArray) {
+                                        return ga
+                                    }
+                                    return this.load_at(ElemAddr{ base: ga, disp: 0 }, gt)
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+        SumTypeInfo* st = no_sum_info()
+        SumVariant* v = no_variant_ptr()
+        if this.resolve_sum_variant(m, &st, &v) && !is_no_variant_ptr(v) {
+            this.todo("materializeSumConstruct (unit variant)")
+            return NO_VREG
+        }
+        Type* obj = this.concrete_type_of(m.object)
+        if !is_null(obj) && obj.kind == KObject {
+            this.todo("object field access")
+            return NO_VREG
+        }
+        return this.sel_member_load(m)
+    }
+
+    fun sel_deref(OperandN* d) -> u32 {
+        u32 base = this.sel_expr(d.operand)
+        if this.failed { return NO_VREG }
+        Type* rt = this.concrete_type_of(Node.Deref(d))
+        return this.load_at(ElemAddr{ base: base, disp: 0 }, rt)
+    }
+
+    fun sel_address_of(OperandN* a) -> u32 {
+        if is_none(a.operand) {
+            this.fail("selector: address-of requires an operand")
+            return NO_VREG
+        }
+        ElemAddr e = this.compute_lvalue_addr(a.operand)
+        if this.failed { return NO_VREG }
+        return this.materialize_addr(e)
+    }
+
+    fun sel_pointer_arith(String* op, Node l, Node r, Type* ptr_ty) -> u32 {
+        Type* lt = this.concrete_type_of(l)
+        bool lhs_ptr = !is_null(lt) && lt.is_pointer_like()
+        Node ptr_node = r
+        Node idx_node = l
+        if lhs_ptr {
+            ptr_node = l
+            idx_node = r
+        }
+        u32 ptr = this.sel_expr(ptr_node)
+        u32 idx = this.sel_expr(idx_node)
+        if this.failed { return NO_VREG }
+        u64 elem_size = this.element_size_of(ptr_ty)
+        if op.equals("-") {
+            u32 neg = this.vreg()
+            this.emit(inst2(OMovRR, def_vreg(neg), use_vreg(idx)))
+            this.emit(inst1(ONeg, usedef_vreg(neg)))
+            idx = neg
+        }
+        return this.emit_scaled_addr(ptr, idx, elem_size, 0)
+    }
+
+    // --- assignment ---------------------------------------------------------------------
+
+    fun sel_assign(AssignN* a) -> void {
+        if is_none(a.target) {
+            this.fail("selector: assignment without a target")
+            return
+        }
+        Type* tgt = this.concrete_type_of(a.target)
+        if this.lay.is_slice_type(tgt) {
+            this.todo("slice assignment (emitSliceInitInto)")
+            return
+        }
+        if !is_null(tgt) && (tgt.kind == KStruct || tgt.kind == KClass) {
+            this.sel_aggregate_assign(a, tgt)
+            return
+        }
+        bool f128_target = this.lay.is_float128(tgt)
+        bool i128_target = this.lay.is_int128(tgt)
+        switch a.target {
+            Ident(id) => {
+                String name = this.str(id.name)
+                LocalInfo* li = this.lookup_local(name.cstr())
+                if !is_no_local(li) && li.kind == LK_AGG_VALUE && li.width == 16 {
+                    if li.is_float { f128_target = true }
+                    i128_target = true
+                }
+            }
+            _ => {}
+        }
+        if f128_target {
+            this.todo("selF128 (assignment)")
+            return
+        }
+        if i128_target {
+            this.todo("selI128 (assignment)")
+            return
+        }
+        switch a.target {
+            Deref(d) => {
+                u32 base = this.sel_expr(d.operand)
+                if this.failed { return }
+                u32 v = this.sel_expr(a.value)
+                if this.failed { return }
+                this.store_at(ElemAddr{ base: base, disp: 0 }, this.concrete_type_of(a.target), v)
+                return
+            }
+            Member(m) => {
+                Type* base_ty = this.concrete_type_of(m.object)
+                if !is_null(base_ty) && base_ty.kind == KObject {
+                    this.todo("object field assignment")
+                    return
+                }
+                Type* elem_ty = this.concrete_type_of(a.target)
+                ElemAddr ea = this.compute_lvalue_addr(a.target)
+                if this.failed { return }
+                u32 v = this.sel_expr(a.value)
+                if this.failed { return }
+                this.store_at(ea, elem_ty, v)
+                return
+            }
+            Ident(id) => {}
+            _ => {
+                this.fail("selector: only simple variable or *pointer assignment is supported")
+                return
+            }
+        }
+        String name = String()
+        switch a.target {
+            Ident(id) => name = this.str(id.name)
+            _ => {}
+        }
+        LocalInfo* li = this.lookup_local(name.cstr())
+        if is_no_local(li) {
+            GlobalInfo* g = this.lookup_global(name.cstr())
+            if !is_no_global(g) {
+                Type* gt = g.ty
+                if !is_null(gt) && (gt.kind == KStruct || gt.kind == KClass || gt.kind == KArray) {
+                    String msg = concat_text("selector: whole-aggregate assignment to global '", name.cstr())
+                    msg.append("' is not supported")
+                    this.fail(msg.cstr())
+                    return
+                }
+                u32 ga = this.global_addr(g)
+                u32 v = this.sel_expr(a.value)
+                if this.failed { return }
+                this.store_at(ElemAddr{ base: ga, disp: 0 }, gt, v)
+                return
+            }
+            String msg = concat_text("selector: assignment to unknown local '", name.cstr())
+            msg.push('\'')
+            this.fail(msg.cstr())
+            return
+        }
+        if li.kind != LK_SCALAR {
+            String msg = concat_text("selector: whole-aggregate assignment to '", name.cstr())
+            msg.append("' is not supported")
+            this.fail(msg.cstr())
+            return
+        }
+        u32 v = this.sel_expr(a.value)
+        if this.failed { return }
+        if li.is_float {
+            v = this.coerce_to_float(v, this.concrete_type_of(a.value), li.ty)
+            this.emit_fw(inst2(OFStore, slot(li.slot), use_vreg(v)), li.width)
+            return
+        }
+        this.emit_wide(inst2(OStore, slot(li.slot), use_vreg(v)), li.width, li.is_signed)
+    }
+
+    // --- aggregates built in place ------------------------------------------------------
+
+    fun is_aggregate_literal(Node e) -> bool {
+        switch e {
+            StructLit(x) => return true
+            Tuple(x) => return true
+            Array(x) => return true
+            _ => return false
+        }
+        return false
+    }
+
+    fun is_aggregate_prvalue_temp(Node e) -> bool {
+        switch e {
+            Call(x) => return true
+            StructLit(x) => return true
+            Tuple(x) => return true
+            Array(x) => return true
+            _ => return false
+        }
+        return false
+    }
+
+    // Builds `init` straight into `dest` when it is a fresh value (a literal,
+    // a constructor or a call returning in memory, an overloaded operator).
+    // False when the caller must copy from an lvalue instead.
+    fun emit_aggregate_prvalue_in_place(Node init, u32 dest) -> bool {
+        switch init {
+            Builtin(b) => {
+                if this.a.eq(b.name, "clone") && !is_none(b.lowered) {
+                    return this.emit_aggregate_prvalue_in_place(b.lowered, dest)
+                }
+                return false
+            }
+            _ => {}
+        }
+        if !is_none(init) && this.emit_aggregate_literal_into(init, dest) { return true }
+        if this.try_emit_constructor_in_place(init, dest) { return true }
+        switch init {
+            Call(c) => {
+                Type* rty = this.concrete_type_of(init)
+                if !is_null(rty) && (rty.kind == KStruct || rty.kind == KClass || rty.kind == KTuple) &&
+                   this.lay.classify_aggregate(rty).in_memory {
+                    this.pending_agg_result_dest = dest
+                    this.sel_expr(init)
+                    this.pending_agg_result_dest = NO_VREG
+                    return true
+                }
+            }
+            _ => {}
+        }
+        // An overloaded operator returning an in-memory aggregate.
+        Node lhs = Node.NoNode
+        String op = String()
+        switch init {
+            Binary(b) => {
+                lhs = b.lhs
+                op = this.str(b.op)
+            }
+            Equality(b) => {
+                lhs = b.lhs
+                op = this.str(b.op)
+            }
+            Member(m) => {
+                if m.computed {
+                    lhs = m.object
+                    op = text_string("[]")
+                }
+            }
+            _ => {}
+        }
+        if !is_none(lhs) {
+            ClassInfo* ci = this.lay.class_info_for(this.concrete_type_of(lhs))
+            Type* rty = this.concrete_type_of(init)
+            if !is_no_class_info(ci) && ci.operator_mangled.has(op.cstr()) && this.lay.is_aggregate_type(rty) &&
+               this.lay.classify_aggregate(rty).in_memory {
+                this.pending_agg_result_dest = dest
+                this.sel_expr(init)
+                this.pending_agg_result_dest = NO_VREG
+                return true
+            }
+        }
+        return false
+    }
+
+    fun try_emit_constructor_in_place(Node init, u32 dest) -> bool {
+        switch init {
+            Call(c) => {
+                ClassInfo* ci = this.resolve_constructor_call(c)
+                if is_no_class_info(ci) { return false }
+                u64 sz = this.lay.size_of(this.concrete_type_of(init))
+                if sz == 0 { sz = 8 }
+                this.emit_constructor_into(dest, ci, &c.args, sz)
+                return true
+            }
+            _ => {}
+        }
+        return false
+    }
+
+    fun sel_constructor_call(CallN* call, ClassInfo* ci) -> u32 {
+        // Elision goes through try_emit_constructor_in_place, not the pending
+        // destination: drop it.
+        this.pending_agg_result_dest = NO_VREG
+        Type* call_ty = this.concrete_type_of(Node.Call(call))
+        u64 sz = this.lay.size_of(call_ty)
+        u64 al = this.lay.align_of(call_ty)
+        if sz == 0 { sz = 8 }
+        if al == 0 { al = 8 }
+        u32 tmp = this.fn.add_frame_slot(sz, al, false)
+        u32 obj = this.vreg()
+        this.emit(inst2(OLeaSlot, def_vreg(obj), slot(tmp)))
+        if !this.emit_constructor_into(obj, ci, &call.args, sz) { return NO_VREG }
+        this.register_temporary_cleanup(call_ty, tmp)
+        return obj
+    }
+
+    fun emit_constructor_into(u32 this_addr, ClassInfo* ci, Vector<Node>* arguments, u64 obj_size) -> bool {
+        if ci.ctor_mangled.len() > 0 {
+            Vector<u32> args = Vector<u32>()
+            Vector<bool> is_float = Vector<bool>()
+            Vector<u8> fws = Vector<u8>()
+            args.push(this_addr)
+            is_float.push(false)
+            fws.push(8)
+            for ai in 0..arguments.len() {
+                Node arg = arguments.get(ai)
+                Type* aty = this.concrete_type_of(arg)
+                if this.lay.is_float128(aty) {
+                    this.fail("selector: f128 call ABI is not supported yet")
+                    return false
+                }
+                Type* expected = no_type()
+                if ai < ci.ctor_params.len() { expected = ci.ctor_params.get(ai) }
+                if this.lay.is_slice_type(aty) || this.lay.is_slice_type(expected) {
+                    this.todo("appendSliceArgValue (constructor)")
+                    return false
+                }
+                if !is_null(aty) && (aty.kind == KStruct || aty.kind == KClass) {
+                    ElemAddr aa = this.compute_lvalue_addr(arg)
+                    if this.failed { return false }
+                    this.append_aggregate_arg_values(aty, aa, &args, &is_float, &fws, arg)
+                    if this.failed { return false }
+                    skip
+                }
+                if this.lay.is_int128(aty) || this.lay.is_int128(expected) {
+                    this.todo("appendInt128ArgValue (constructor)")
+                    return false
+                }
+                bool f = this.lay.is_float_type(aty)
+                u32 av = this.sel_arg(arg)
+                if this.failed { return false }
+                if this.lay.is_float16(aty) {
+                    u32 h = this.xmm_vreg()
+                    this.emit_fw(inst2(OCvtF32ToF16, def_vreg(h), use_vreg(av)), 4)
+                    av = h
+                }
+                args.push(av)
+                is_float.push(f)
+                if this.lay.is_float16(aty) {
+                    fws.push(4)
+                } else if f {
+                    fws.push(this.lay.float_width_of(aty))
+                } else {
+                    fws.push(8)
+                }
+                if this.failed { return false }
+            }
+            this.emit_direct_call(&ci.ctor_mangled, &args, &is_float, &fws, no_type(), NO_VREG)
+            return !this.failed
+        }
+        if arguments.len() > 0 {
+            String m = concat_text("selector: class '", ci.name.cstr())
+            m.append("' has no constructor but ")
+            m.append_int(arguments.len())
+            m.append(" argument(s) were passed")
+            this.fail(m.cstr())
+            return false
+        }
+        // No constructor: zero the storage.
+        u32 zero = this.vreg()
+        this.emit(inst2(OMovRI, def_vreg(zero), immediate(0)))
+        u64 off = 0
+        while off + 8 <= obj_size {
+            this.emit_wide(inst3(OStoreInd, use_vreg(this_addr), immediate(cast<i64>(off)), use_vreg(zero)), 8, false)
+            off = off + 8
+        }
+        off = (obj_size / 8) * 8
+        while off < obj_size {
+            this.emit_wide(inst3(OStoreInd, use_vreg(this_addr), immediate(cast<i64>(off)), use_vreg(zero)), 1, false)
+            off++
+        }
+        return true
+    }
+
+    // One field or element of a literal, at dest + off.
+    fun store_literal_part(u32 dest, Type* field_ty, Node value, i64 off) -> bool {
+        if this.lay.is_slice_type(field_ty) {
+            this.todo("emitSliceInitInto (literal field)")
+            return false
+        }
+        if !is_null(field_ty) && (field_ty.kind == KStruct || field_ty.kind == KClass || field_ty.kind == KTuple ||
+                                  field_ty.kind == KArray) {
+            u32 dst = this.materialize_addr(ElemAddr{ base: dest, disp: off })
+            if this.failed { return false }
+            if !this.emit_aggregate_prvalue_in_place(value, dst) {
+                if this.failed { return false }
+                ElemAddr src = this.compute_lvalue_addr(value)
+                if this.failed { return false }
+                this.emit_struct_copy(ElemAddr{ base: dst, disp: 0 }, src, this.lay.size_of(field_ty))
+            }
+            return !this.failed
+        }
+        if this.lay.is_int128(field_ty) {
+            this.todo("selI128OperandAddr (literal field)")
+            return false
+        }
+        u32 v = this.sel_expr(value)
+        if this.failed { return false }
+        Type* expr_ty = this.concrete_type_of(value)
+        if this.lay.is_float_type(field_ty) {
+            u8 fw = this.lay.float_width_of(field_ty)
+            if !is_null(expr_ty) && this.lay.is_float_type(expr_ty) && this.lay.float_width_of(expr_ty) != fw {
+                u32 fv = this.xmm_vreg()
+                this.emit_fw(inst2(OCvtF2F, def_vreg(fv), use_vreg(v)), fw)
+                v = fv
+            } else if !is_null(expr_ty) && !this.lay.is_float_type(expr_ty) && (expr_ty.kind == KInt || expr_ty.kind == KBool) {
+                u32 fv = this.xmm_vreg()
+                this.emit_fw(inst2(OCvtI2F, def_vreg(fv), use_vreg(v)), fw)
+                v = fv
+            }
+            this.emit_fw(inst3(OFStoreInd, use_vreg(dest), immediate(off), use_vreg(v)), fw)
+            return true
+        }
+        if !is_null(expr_ty) && this.lay.is_integer_like(expr_ty) && this.lay.is_integer_like(field_ty) &&
+           this.lay.width_of(expr_ty) < this.lay.width_of(field_ty) {
+            this.ext(v, cast<u8>(this.lay.width_of(expr_ty)), this.lay.is_signed_of(expr_ty))
+        }
+        this.emit_wide(inst3(OStoreInd, use_vreg(dest), immediate(off), use_vreg(v)),
+                       cast<u8>(this.lay.width_of(field_ty)), this.lay.is_signed_of(field_ty))
+        return true
+    }
+
+    // A struct, tuple or array literal into `dest`. False when `lit` is none
+    // of them; true otherwise (even on a failure, which is reported).
+    fun emit_aggregate_literal_into(Node lit, u32 dest) -> bool {
+        if !this.is_aggregate_literal(lit) { return false }
+        Type* ty = this.concrete_type_of(lit)
+        switch lit {
+            StructLit(sl) => {
+                if is_null(ty) || (ty.kind != KStruct && ty.kind != KClass) {
+                    this.fail("selector: struct literal has no aggregate type")
+                    return true
+                }
+                for i in 0..sl.fields.len() {
+                    FieldValue fv = sl.fields.get(i)
+                    String fname = this.str(fv.name)
+                    i64 off = 0
+                    Type* fty = no_type()
+                    if !this.lay.field_offset_of(ty, &fname, &off, &fty) {
+                        String m = concat_text("selector: unknown field '", fname.cstr())
+                        m.append("' in a struct literal")
+                        this.fail(m.cstr())
+                        return true
+                    }
+                    if !this.store_literal_part(dest, fty, fv.value, off) { return true }
+                }
+                return true
+            }
+            Tuple(t) => {
+                if is_null(ty) || ty.kind != KTuple {
+                    this.fail("selector: tuple literal has no tuple type")
+                    return true
+                }
+                u64 off = 0
+                i64 i = 0
+                while i < t.elements.len() && i < ty.params.len() {
+                    Type* et = ty.params.get(i)
+                    off = align_up(off, this.lay.align_of(et))
+                    if !this.store_literal_part(dest, et, t.elements.get(i), cast<i64>(off)) { return true }
+                    off = off + this.lay.size_of(et)
+                    i++
+                }
+                return true
+            }
+            Array(al) => {
+                if is_null(ty) || ty.kind != KArray {
+                    this.fail("selector: array literal has no array type")
+                    return true
+                }
+                u64 stride = 1
+                if !is_null(ty.element) { stride = this.lay.size_of(ty.element) }
+                i64 off = 0
+                for i in 0..al.elements.len() {
+                    if !this.store_literal_part(dest, ty.element, al.elements.get(i), off) { return true }
+                    off = off + cast<i64>(stride)
+                }
+                return true
+            }
+            _ => {}
+        }
+        return true
+    }
+
+    // A literal used as an addressable value: built in a fresh temporary
+    // (destroyed after the statement when it needs destroying).
+    fun materialize_literal(Node lit) -> ElemAddr {
+        Type* ty = this.concrete_type_of(lit)
+        u64 sz = this.lay.size_of(ty)
+        u64 al = this.lay.align_of(ty)
+        bool is_array = false
+        switch lit {
+            StructLit(x) => {
+                if is_null(ty) || (ty.kind != KStruct && ty.kind != KClass) {
+                    this.fail("selector: struct literal has no aggregate type")
+                    return this.no_addr()
+                }
+            }
+            Tuple(x) => {
+                if is_null(ty) || ty.kind != KTuple {
+                    this.fail("selector: tuple literal has no tuple type")
+                    return this.no_addr()
+                }
+            }
+            _ => {
+                if is_null(ty) || ty.kind != KArray {
+                    this.fail("selector: array literal has no array type")
+                    return this.no_addr()
+                }
+                is_array = true
+            }
+        }
+        if is_array {
+            u64 stride = 1
+            if !is_null(ty.element) { stride = this.lay.size_of(ty.element) }
+            if sz == 0 {
+                sz = stride
+                if sz == 0 { sz = 8 }
+            }
+        } else if sz == 0 {
+            sz = 8
+        }
+        if al == 0 { al = 8 }
+        u32 s = this.fn.add_frame_slot(sz, al, false)
+        u32 base = this.vreg()
+        this.emit(inst2(OLeaSlot, def_vreg(base), slot(s)))
+        this.emit_aggregate_literal_into(lit, base)
+        if this.failed { return this.no_addr() }
+        this.register_temporary_cleanup(ty, s)
+        return ElemAddr{ base: base, disp: 0 }
+    }
+
+    // A by-value aggregate argument at `addr`: a hidden pointer (to a copy,
+    // unless it is borrowed or a fresh temporary) or its eightbytes.
+    fun append_aggregate_arg_values(Type* ty, ElemAddr addr, Vector<u32>* args, Vector<bool>* is_float,
+                                    Vector<u8>* fws, Node arg_node) -> void {
+        AggregateAbi* cls = this.lay.classify_aggregate(ty)
+        if cls.in_memory {
+            ElemAddr pass = addr
+            bool borrowed = !is_null(ty) && (ty.kind == KClass || this.lay.has_nontrivial_destructor(ty, 0))
+            if !borrowed && !this.is_aggregate_prvalue_temp(arg_node) {
+                u64 sz = this.lay.size_of(ty)
+                u64 al = this.lay.align_of(ty)
+                if sz == 0 { sz = 8 }
+                if al == 0 { al = 8 }
+                u32 tmp = this.fn.add_frame_slot(sz, al, false)
+                u32 copy = this.vreg()
+                this.emit(inst2(OLeaSlot, def_vreg(copy), slot(tmp)))
+                this.emit_struct_copy(ElemAddr{ base: copy, disp: 0 }, addr, this.lay.size_of(ty))
+                if this.failed { return }
+                this.register_temporary_cleanup(ty, tmp)
+                pass = ElemAddr{ base: copy, disp: 0 }
+            }
+            args.push(this.materialize_addr(pass))
+            is_float.push(false)
+            fws.push(8)
+            return
+        }
+        u32 base = this.materialize_addr(addr)
+        i64 group_start = args.len()
+        for e in 0..cls.eightbytes.len() {
+            AbiEightbyte eb = cls.eightbytes.get(e)
+            i64 off = e * 8
+            if eb.is_sse {
+                u8 fw = 8
+                if eb.bytes <= 4 { fw = 4 }
+                u32 v = this.xmm_vreg()
+                this.emit_fw(inst3(OFLoadInd, def_vreg(v), use_vreg(base), immediate(off)), fw)
+                args.push(v)
+                is_float.push(true)
+                fws.push(fw)
+            } else {
+                u8 w = cast<u8>(eb.bytes)
+                if w != 1 && w != 2 && w != 4 && w != 8 {
+                    if eb.bytes > 4 {
+                        w = 8
+                    } else if eb.bytes > 2 {
+                        w = 4
+                    } else if eb.bytes > 1 {
+                        w = 2
+                    } else {
+                        w = 1
+                    }
+                }
+                u32 v = this.vreg()
+                this.emit_wide(inst3(OLoadInd, def_vreg(v), use_vreg(base), immediate(off)), w, false)
+                args.push(v)
+                is_float.push(false)
+                fws.push(8)
+            }
+        }
+        if args.len() > group_start + 1 {
+            this.arg_group_len.set(cast<u64>(args.get(group_start)) + 1, args.len() - group_start)
+        }
+    }
+
+    fun rooted_at_this(Node e) -> bool {
+        Node cur = e
+        loop {
+            bool stepped = false
+            switch cur {
+                Member(m) => {
+                    cur = m.object
+                    stepped = true
+                }
+                _ => {}
+            }
+            if !stepped { break }
+        }
+        switch cur {
+            Ident(id) => return this.a.eq(id.name, "this")
+            _ => {}
+        }
+        return false
+    }
+
+    fun sel_aggregate_assign(AssignN* a, Type* tgt) -> void {
+        ElemAddr dst = this.compute_lvalue_addr(a.target)
+        if this.failed { return }
+        u32 dst_addr = this.materialize_addr(dst)
+        if this.failed { return }
+        // A value that needs destroying: build the new one in a temporary (the
+        // right side may read the target), destroy the old, move the new in.
+        if this.lay.has_nontrivial_destructor(tgt, 0) && !a.initializes &&
+           !(this.in_constructor && this.rooted_at_this(a.target)) {
+            u64 size = this.lay.size_of(tgt)
+            u64 sz = size
+            if sz < 1 { sz = 1 }
+            u64 al = this.lay.align_of(tgt)
+            if al < 8 { al = 8 }
+            u32 tmp_slot = this.fn.add_frame_slot(sz, al, false)
+            u32 tmp = this.vreg()
+            this.emit(inst2(OLeaSlot, def_vreg(tmp), slot(tmp_slot)))
+            if !this.emit_aggregate_prvalue_in_place(a.value, tmp) {
+                if this.failed { return }
+                ElemAddr src = this.compute_lvalue_addr(a.value)
+                if this.failed { return }
+                this.emit_struct_copy(ElemAddr{ base: tmp, disp: 0 }, src, size)
+            }
+            if this.failed { return }
+            this.emit_destroy_at(tgt, dst_addr)
+            if this.failed { return }
+            u32 src_addr = this.vreg()
+            this.emit(inst2(OLeaSlot, def_vreg(src_addr), slot(tmp_slot)))
+            this.emit_struct_copy(ElemAddr{ base: dst_addr, disp: 0 }, ElemAddr{ base: src_addr, disp: 0 }, size)
+            return
+        }
+        // Built straight into the target, or copied from the right side's
+        // lvalue. A literal of a type that owns nothing goes through a
+        // temporary, as it may read the target.
+        bool via_temp = this.is_aggregate_literal(a.value) && !this.lay.has_nontrivial_destructor(tgt, 0)
+        if via_temp || !this.emit_aggregate_prvalue_in_place(a.value, dst_addr) {
+            if this.failed { return }
+            ElemAddr src = this.compute_lvalue_addr(a.value)
+            if this.failed { return }
+            this.emit_struct_copy(ElemAddr{ base: dst_addr, disp: 0 }, src, this.lay.size_of(tgt))
+        }
+    }
+
+    // `return s` of an aggregate the ABI returns in registers.
+    fun sel_return_in_registers(ReturnN* ret) -> void {
+        ElemAddr src = this.compute_lvalue_addr(ret.value)
+        if this.failed { return }
+        u32 base = this.materialize_addr(src)
+        Vector<bool> sse = Vector<bool>()
+        Vector<u8> widths = Vector<u8>()
+        Vector<u32> values = Vector<u32>()
+        AggregateAbi* cls = this.sret_ret_cls
+        for e in 0..cls.eightbytes.len() {
+            AbiEightbyte eb = cls.eightbytes.get(e)
+            i64 off = e * 8
+            if eb.is_sse {
+                u8 fw = 8
+                if eb.bytes <= 4 { fw = 4 }
+                u32 v = this.xmm_vreg()
+                this.emit_fw(inst3(OFLoadInd, def_vreg(v), use_vreg(base), immediate(off)), fw)
+                sse.push(true)
+                widths.push(fw)
+                values.push(v)
+            } else {
+                u8 w = 1
+                if eb.bytes > 4 {
+                    w = 8
+                } else if eb.bytes > 2 {
+                    w = 4
+                } else if eb.bytes > 1 {
+                    w = 2
+                }
+                u32 v = this.vreg()
+                this.emit_wide(inst3(OLoadInd, def_vreg(v), use_vreg(base), immediate(off)), w, false)
+                sse.push(false)
+                widths.push(w)
+                values.push(v)
+            }
+        }
+        if this.failed { return }
+        this.emit_function_exit_cleanups(NO_CLEANUP_SLOT)
+        if this.failed { return }
+        i64 int_idx = 0
+        i64 sse_idx = 0
+        for i in 0..values.len() {
+            if sse.get(i) {
+                this.emit_fw(inst2(OFMovRR, def_phys_xmm(cast<u8>(sse_idx)), use_vreg(values.get(i))), widths.get(i))
+                sse_idx++
+            } else {
+                u8 reg = RAX
+                if int_idx == 1 { reg = RDX }
+                int_idx++
+                this.emit(inst2(OMovRR, def_phys(reg), use_vreg(values.get(i))))
+            }
+        }
+        this.emit(new MInst(ORet))
+    }
+
+    // `return s` through the caller's hidden result pointer (built in place
+    // when it is a fresh value; a named local is moved out).
+    fun sel_return_through_pointer(ReturnN* ret) -> void {
+        u32 dst = this.vreg()
+        this.emit_wide(inst2(OLoad, def_vreg(dst), slot(this.sret_slot)), 8, false)
+        u32 moved = NO_CLEANUP_SLOT
+        if !this.emit_aggregate_prvalue_in_place(ret.value, dst) {
+            ElemAddr src = this.compute_lvalue_addr(ret.value)
+            if this.failed { return }
+            this.emit_struct_copy(ElemAddr{ base: dst, disp: 0 }, src, this.lay.size_of(this.return_type))
+            moved = this.movable_return_local_slot(ret.value)
+        }
+        if this.failed { return }
+        u32 r2 = this.vreg()
+        this.emit_wide(inst2(OLoad, def_vreg(r2), slot(this.sret_slot)), 8, false)
+        this.emit_function_exit_cleanups(moved)
+        if this.failed { return }
+        this.emit(inst2(OMovRR, def_phys(this.abi.int_return_reg), use_vreg(r2)))
+        this.emit(new MInst(ORet))
+    }
+
+    // The ABI return registers into `dest`: INTEGER eightbytes from RAX then
+    // RDX, SSE ones from XMM0 then XMM1.
+    fun reassemble_result(AggregateAbi* cls, u32 dest) -> void {
+        i64 int_idx = 0
+        i64 sse_idx = 0
+        for e in 0..cls.eightbytes.len() {
+            AbiEightbyte eb = cls.eightbytes.get(e)
+            i64 off = e * 8
+            if eb.is_sse {
+                u8 fw = 8
+                if eb.bytes <= 4 { fw = 4 }
+                u32 v = this.xmm_vreg()
+                this.emit_fw(inst2(OFMovRR, def_vreg(v), use_phys_xmm(cast<u8>(sse_idx))), fw)
+                sse_idx++
+                this.emit_fw(inst3(OFStoreInd, use_vreg(dest), immediate(off), use_vreg(v)), fw)
+            } else {
+                u8 w = 1
+                if eb.bytes > 4 {
+                    w = 8
+                } else if eb.bytes > 2 {
+                    w = 4
+                } else if eb.bytes > 1 {
+                    w = 2
+                }
+                u32 v = this.vreg()
+                u8 reg = RAX
+                if int_idx == 1 { reg = RDX }
+                int_idx++
+                this.emit(inst2(OMovRR, def_vreg(v), use_phys(reg)))
+                this.emit_wide(inst3(OStoreInd, use_vreg(dest), immediate(off), use_vreg(v)), w, false)
+            }
+        }
+    }
+
+    // `obj.method(args)`: `this` is the object's address (or its pointer
+    // value), after the hidden result pointer when there is one.
+    fun sel_method_call(CallN* call, MemberN* member, ClassInfo* ci, Type* obj_ty, String* method_name) -> u32 {
+        // Committed to a method call: take any pending elision destination.
+        u32 elide_dest = this.pending_agg_result_dest
+        this.pending_agg_result_dest = NO_VREG
+        i64 at = ci.method_mangled.find(method_name.cstr())
+        if at < 0 {
+            String m = concat_text("selector: class '", ci.name.cstr())
+            m.append("' has no method '")
+            m.append(method_name.cstr())
+            m.push('\'')
+            this.fail(m.cstr())
+            return NO_VREG
+        }
+        String mangled = ci.method_mangled.value(at)
+        FunctionInfo* info = this.lookup_fn(&this.by_mangled, mangled.cstr())
+
+        u32 this_ptr = NO_VREG
+        if !is_null(obj_ty) && obj_ty.kind == KPointer {
+            this_ptr = this.sel_expr(member.object)
+        } else {
+            ElemAddr addr = this.compute_lvalue_addr(member.object)
+            if this.failed { return NO_VREG }
+            this_ptr = this.materialize_addr(addr)
+        }
+        if this.failed { return NO_VREG }
+
+        Type* call_ty = this.concrete_type_of(Node.Call(call))
+        bool sret_call = this.lay.is_aggregate_type(call_ty) || (!is_null(call_ty) && call_ty.kind == KAny)
+        Vector<u32> args = Vector<u32>()
+        Vector<bool> is_float = Vector<bool>()
+        Vector<u8> fws = Vector<u8>()
+        u32 sret_temp = NO_VREG
+        AggregateAbi* ret_cls = new AggregateAbi()
+        bool ret_in_regs = false
+        if sret_call {
+            ret_cls = this.lay.classify_aggregate(call_ty)
+            if elide_dest != NO_VREG {
+                sret_temp = elide_dest
+            } else {
+                u64 sz = this.lay.size_of(call_ty)
+                u64 al = this.lay.align_of(call_ty)
+                if sz == 0 { sz = 8 }
+                if al == 0 { al = 8 }
+                u32 tmp = this.fn.add_frame_slot(sz, al, false)
+                sret_temp = this.vreg()
+                this.emit(inst2(OLeaSlot, def_vreg(sret_temp), slot(tmp)))
+                this.register_temporary_cleanup(call_ty, tmp)
+            }
+            if ret_cls.in_memory {
+                args.push(sret_temp)
+                is_float.push(false)
+                fws.push(8)
+            } else {
+                ret_in_regs = true
+            }
+        }
+        args.push(this_ptr)
+        is_float.push(false)
+        fws.push(8)
+        for ai in 0..call.args.len() {
+            Node arg = call.args.get(ai)
+            Type* aty = this.concrete_type_of(arg)
+            if this.lay.is_float128(aty) {
+                this.fail("selector: f128 call ABI is not supported yet")
+                return NO_VREG
+            }
+            // param_types[0] is `this`.
+            Type* expected = no_type()
+            if !is_no_info(info) && ai + 1 < info.param_types.len() { expected = info.param_types.get(ai + 1) }
+            if this.lay.is_slice_type(aty) || this.lay.is_slice_type(expected) {
+                this.todo("appendSliceArgValue (method)")
+                return NO_VREG
+            }
+            if !is_null(aty) && (aty.kind == KStruct || aty.kind == KClass) {
+                ElemAddr aa = this.compute_lvalue_addr(arg)
+                if this.failed { return NO_VREG }
+                this.append_aggregate_arg_values(aty, aa, &args, &is_float, &fws, arg)
+                if this.failed { return NO_VREG }
+                skip
+            }
+            if this.lay.is_int128(aty) || this.lay.is_int128(expected) {
+                this.todo("appendInt128ArgValue (method)")
+                return NO_VREG
+            }
+            bool f = this.lay.is_float_type(aty)
+            u32 av = this.sel_arg(arg)
+            if this.failed { return NO_VREG }
+            if this.lay.is_float16(aty) {
+                u32 h = this.xmm_vreg()
+                this.emit_fw(inst2(OCvtF32ToF16, def_vreg(h), use_vreg(av)), 4)
+                av = h
+            }
+            args.push(av)
+            is_float.push(f)
+            if this.lay.is_float16(aty) {
+                fws.push(4)
+            } else if f {
+                fws.push(this.lay.float_width_of(aty))
+            } else {
+                fws.push(8)
+            }
+        }
+        if ret_in_regs {
+            return this.emit_direct_call_full(&mangled, &args, &is_float, &fws, call_ty, NO_VREG, ret_cls, sret_temp)
+        }
+        return this.emit_direct_call_full(&mangled, &args, &is_float, &fws, call_ty, sret_temp,
+                                          no_aggregate_abi(), NO_VREG)
+    }
+
+    // --- calls ------------------------------------------------------------------------
+
+    // Where each argument goes (selCall / emitDirectCall): a GP or XMM
+    // argument register, or a stack slot. Win64 shares one positional cursor.
+    // `dest` 0 GP, 1 XMM, 2 stack; `reg` or `stack` index.
+    fun place_args(Vector<u32>* args, Vector<bool>* is_float, Vector<u8>* dest, Vector<i64>* where) -> i64 {
+        u64 n_args = cast<u64>(this.abi.int_arg_regs.len())
+        u64 n_xmm = cast<u64>(this.abi.xmm_arg_regs.len())
+        bool shared = this.abi.shared_arg_reg_index
+        for i in 0..args.len() {
+            dest.push(2)
+            where.push(0)
+        }
+        u64 gp = 0
+        u64 xmm = 0
+        i64 stack = 0
+        i64 i = 0
+        while i < args.len() {
+            // A multi-value group that does not fit goes on the stack whole.
+            i64 group = this.arg_group_len.get(cast<u64>(args.get(i)) + 1, 0)
+            if group > 0 && i + group <= args.len() {
+                u64 need_gp = 0
+                u64 need_xmm = 0
+                for k in 0..group {
+                    if is_float.get(i + k) {
+                        need_xmm++
+                    } else {
+                        need_gp++
+                    }
+                }
+                bool fits = false
+                if shared {
+                    fits = gp + need_gp + need_xmm <= n_args
+                } else {
+                    fits = (need_gp == 0 || gp + need_gp <= n_args) && (need_xmm == 0 || xmm + need_xmm <= n_xmm)
+                }
+                if !fits {
+                    for k in 0..group {
+                        dest.set(i + k, 2)
+                        where.set(i + k, stack)
+                        stack++
+                    }
+                    i = i + group
+                    skip
+                }
+            }
+            if is_float.get(i) {
+                u64 xidx = xmm
+                if shared { xidx = gp }
+                if xidx < n_xmm {
+                    dest.set(i, 1)
+                    where.set(i, cast<i64>(xidx))
+                    if shared {
+                        gp++
+                    } else {
+                        xmm++
+                    }
+                } else {
+                    dest.set(i, 2)
+                    where.set(i, stack)
+                    stack++
+                    if shared { gp++ }
+                }
+            } else {
+                if gp < n_args {
+                    dest.set(i, 0)
+                    where.set(i, cast<i64>(gp))
+                    gp++
+                    if shared { xmm++ }
+                } else {
+                    dest.set(i, 2)
+                    where.set(i, stack)
+                    stack++
+                }
+            }
+            i++
+        }
+        return stack
+    }
+
+    // Outgoing space, stack arguments, then the argument registers.
+    fun marshal_args(Vector<u32>* args, Vector<bool>* is_float, Vector<u8>* fws) -> void {
+        Vector<u8> dest = Vector<u8>()
+        Vector<i64> where = Vector<i64>()
+        i64 stack_args = this.place_args(args, is_float, &dest, &where)
+        i64 shadow = cast<i64>(this.abi.shadow_space)
+        if stack_args > 0 {
+            this.fn.note_outgoing_arg_bytes(shadow + 8 * stack_args)
+        } else if shadow > 0 {
+            this.fn.note_outgoing_arg_bytes(shadow)
+        }
+        for i in 0..args.len() {
+            if dest.get(i) != 2 { skip }
+            i64 off = shadow + 8 * where.get(i)
+            if is_float.get(i) {
+                this.emit_fw(inst2(OFStoreOutgoing, immediate(off), use_vreg(args.get(i))), fws.get(i))
+            } else {
+                this.emit(inst2(OStoreOutgoing, immediate(off), use_vreg(args.get(i))))
+            }
+        }
+        for i in 0..args.len() {
+            if dest.get(i) == 0 {
+                this.emit(inst2(OMovRR, def_phys(this.abi.int_arg_regs.get(where.get(i))), use_vreg(args.get(i))))
+            } else if dest.get(i) == 1 {
+                this.emit_fw(inst2(OFMovRR, def_phys_xmm(this.abi.xmm_arg_regs.get(where.get(i))),
+                                   use_vreg(args.get(i))), fws.get(i))
+            }
+        }
+    }
+
+    fun add_clobbers(MInst* call) -> void {
+        for i in 0..this.abi.caller_saved.len() { call.clobbers.push(this.abi.caller_saved.get(i)) }
+    }
+
+    // A call's scalar result: XMM for a float (an f16 widened to f32), else the
+    // integer return register; an i128 is reassembled from RAX:RDX into a temp
+    // whose address is the value.
+    fun call_result(Type* t) -> u32 {
+        if this.lay.is_int128(t) {
+            u32 lo = this.vreg()
+            this.emit(inst2(OMovRR, def_vreg(lo), use_phys(RAX)))
+            u32 hi = this.vreg()
+            this.emit(inst2(OMovRR, def_vreg(hi), use_phys(RDX)))
+            u32 s = this.fn.add_frame_slot(16, 16, false)
+            u32 addr = this.vreg()
+            this.emit(inst2(OLeaSlot, def_vreg(addr), slot(s)))
+            this.store_half(addr, 0, lo)
+            this.store_half(addr, 8, hi)
+            return addr
+        }
+        if this.lay.is_float_type(t) {
+            u32 res = this.xmm_vreg()
+            if this.lay.is_float16(t) {
+                this.emit_fw(inst2(OCvtF16ToF32, def_vreg(res), use_phys_xmm(this.abi.xmm_return_reg)), 4)
+            } else {
+                this.emit_fw(inst2(OFMovRR, def_vreg(res), use_phys_xmm(this.abi.xmm_return_reg)),
+                             this.lay.float_width_of(t))
+            }
+            return res
+        }
+        u32 res = this.vreg()
+        this.emit(inst2(OMovRR, def_vreg(res), use_phys(this.abi.int_return_reg)))
+        return res
+    }
+
+    // emitDirectCall without the register-aggregate result (retCls null).
+    fun emit_direct_call(String* symbol, Vector<u32>* args, Vector<bool>* is_float, Vector<u8>* fws,
+                         Type* result_ty, u32 sret_result) -> u32 {
+        return this.emit_direct_call_full(symbol, args, is_float, fws, result_ty, sret_result,
+                                          no_aggregate_abi(), NO_VREG)
+    }
+
+    // emitDirectCall: a register-classified aggregate result (`ret_cls`) is
+    // written back from the return registers into `reassemble`.
+    fun emit_direct_call_full(String* symbol, Vector<u32>* args, Vector<bool>* is_float, Vector<u8>* fws,
+                              Type* result_ty, u32 sret_result, AggregateAbi* ret_cls, u32 reassemble) -> u32 {
+        this.marshal_args(args, is_float, fws)
+        String dll = this.import_dll_for(symbol.cstr())
+        MInst* call = new MInst(OCall)
+        call.add(sym(keep_text(symbol)))
+        if dll.len() > 0 {
+            call.op = OCallImport
+            call.add(sym(keep_text(&dll)))
+        }
+        this.add_clobbers(call)
+        this.emit(call)
+        if sret_result != NO_VREG { return sret_result }
+        if !is_no_aggregate_abi(ret_cls) && !ret_cls.in_memory && reassemble != NO_VREG {
+            this.reassemble_result(ret_cls, reassemble)
+            return reassemble
+        }
+        // emitDirectCall checks i128 before float; call_result does too.
+        return this.call_result(result_ty)
+    }
+
+    // `E.Variant(...)` (or `m::E.Variant`): the sum type and variant.
+    fun resolve_sum_variant(MemberN* m, SumTypeInfo** st_out, SumVariant** v_out) -> bool {
+        unsafe {
+            ~st_out = no_sum_info()
+            ~v_out = cast<SumVariant*>(0)
+        }
+        if m.computed || is_none(m.object) { return false }
+        String type_name = String()
+        switch m.object {
+            Ident(id) => type_name = this.str(id.name)
+            Member(inner) => {
+                if inner.is_scope {
+                    switch inner.property {
+                        Ident(p) => type_name = this.str(p.name)
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+        if type_name.len() == 0 { return false }
+        SumTypeInfo* st = this.lay.sum_type_by_name(type_name.cstr())
+        if is_no_sum_info(st) { return false }
+        unsafe { ~st_out = st }
+        switch m.property {
+            Ident(p) => {
+                for i in 0..st.variants.len() {
+                    SumVariant* v = st.variants.get(i)
+                    if this.a.eq(p.name, v.name.cstr()) {
+                        unsafe { ~v_out = v }
+                        break
+                    }
+                }
+            }
+            _ => {}
+        }
+        return true
+    }
+
+    // resolveConstructorCall: the class `T(...)` constructs, or null.
+    fun resolve_constructor_call(CallN* call) -> ClassInfo* {
+        String name = String()
+        switch call.callee {
+            Ident(id) => name = this.str(id.name)
+            _ => return no_class_info()
+        }
+        Node self = Node.Call(call)
+        Type* call_ty = this.concrete_type_of(self)
+        String target = this.sema.call_target(node_addr(self))
+        if this.sema.call_targets.has(node_addr(self)) {
+            ClassInfo* resolved = this.lay.class_info_for(call_ty)
+            if !is_no_class_info(resolved) && resolved.ctor_mangled.len() > 0 &&
+               target.equals(resolved.ctor_mangled.cstr()) {
+                return resolved
+            }
+        }
+        for i in 0..this.sema.classes.len() {
+            ClassInfo* c = this.sema.classes.get(i)
+            if c.name.equals(name.cstr()) { return c }
+        }
+        return no_class_info()
+    }
+
+    // A call argument's value: a struct or class goes by its address.
+    fun sel_arg(Node arg) -> u32 {
+        Type* t = this.concrete_type_of(arg)
+        if !is_null(t) && (t.kind == KStruct || t.kind == KClass) {
+            ElemAddr a = this.compute_lvalue_addr(arg)
+            if this.failed { return NO_VREG }
+            return this.materialize_addr(a)
+        }
+        u64 saved = this.interp_call_arg
+        this.interp_call_arg = node_addr(arg)
+        u32 v = this.sel_expr(arg)
+        this.interp_call_arg = saved
+        return v
+    }
+
+    fun sel_call(CallN* call) -> u32 {
+        Node self = Node.Call(call)
+        bool ident_callee = false
+        String callee_name = String()
+        switch call.callee {
+            Ident(id) => {
+                ident_callee = true
+                callee_name = this.str(id.name)
+            }
+            _ => {}
+        }
+        if ident_callee {
+            String* cn = &callee_name
+            if cn.equals("volatileLoad") || cn.equals("volatileStore") || cn.equals("atomicLoad") ||
+               cn.equals("atomicStore") || cn.equals("atomicFence") || cn.equals("atomicFetchAdd") ||
+               cn.equals("atomicCompareExchange") || cn.equals("asm") {
+                this.todo("selIntrinsicCall")
+                return NO_VREG
+            }
+        }
+        switch call.callee {
+            Member(m) => {
+                SumTypeInfo* st = no_sum_info()
+                SumVariant* v = no_variant_ptr()
+                if this.resolve_sum_variant(m, &st, &v) && !is_no_variant_ptr(v) {
+                    this.todo("materializeSumConstruct")
+                    return NO_VREG
+                }
+            }
+            _ => {}
+        }
+        ClassInfo* ctor_class = this.resolve_constructor_call(call)
+        if !is_no_class_info(ctor_class) {
+            return this.sel_constructor_call(call, ctor_class)
+        }
+        // A method call: a non-computed `obj.name(...)` on a class.
+        switch call.callee {
+            Member(m) => {
+                if !m.computed {
+                    switch m.property {
+                        Ident(p) => {
+                            Type* obj_ty = this.concrete_type_of(m.object)
+                            ClassInfo* ci = this.lay.class_info_for(obj_ty)
+                            if !is_no_class_info(ci) {
+                                String mname = this.str(p.name)
+                                return this.sel_method_call(call, m, ci, obj_ty, &mname)
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        // A free function. Take any pending elision destination now.
+        u32 elide_dest = this.pending_agg_result_dest
+        this.pending_agg_result_dest = NO_VREG
+
+        bool is_fncall = ident_callee && callee_name.equals("fnCall")
+        // A function-typed local (a lambda in `auto f`, a closure, a pointer to
+        // a function) is called through its value.
+        bool is_fnvar = false
+        u32 closure_env = NO_VREG
+        if !is_fncall && ident_callee {
+            LocalInfo* li = this.lookup_local(callee_name.cstr())
+            if !is_no_local(li) && !is_null(li.ty) {
+                Type* vt = li.ty
+                if vt.kind == KClosure { vt = vt.element }
+                if vt.kind == KPointer && !is_null(vt.element) && vt.element.kind == KFunction {
+                    vt = vt.element
+                }
+                if vt.kind == KFunction {
+                    is_fnvar = true
+                    if li.ty.kind == KClosure {
+                        closure_env = this.sel_expr(call.callee)
+                        if this.failed { return NO_VREG }
+                    }
+                }
+            }
+        }
+        bool indirect = is_fncall || is_fnvar
+        u32 target_slot = 0
+        if indirect {
+            u32 target_v = NO_VREG
+            if is_fncall {
+                if call.args.len() == 0 {
+                    this.fail("selector: fnCall requires a target address")
+                    return NO_VREG
+                }
+                target_v = this.sel_expr(call.args.get(0))
+            } else {
+                target_v = this.sel_expr(call.callee)
+            }
+            if this.failed { return NO_VREG }
+            if closure_env != NO_VREG {
+                // A closure: its code pointer is at [env + 0].
+                u32 fn_ptr = this.vreg()
+                this.emit_wide(inst3(OLoadInd, def_vreg(fn_ptr), use_vreg(closure_env), immediate(0)), 8, false)
+                target_v = fn_ptr
+            }
+            target_slot = this.fn.add_frame_slot(8, 8, false)
+            this.emit_wide(inst2(OStore, slot(target_slot), use_vreg(target_v)), 8, false)
+        }
+
+        // The callee: sema's recorded target, else the function of that name.
+        String target = String()
+        if !indirect {
+            if this.sema.call_targets.has(node_addr(self)) {
+                target = this.sema.call_target(node_addr(self))
+            } else if ident_callee {
+                target = callee_name.clone()
+                FunctionInfo* fi = this.lookup_fn(&this.mangled_by_name, callee_name.cstr())
+                if !is_no_info(fi) { target = fi.mangled.clone() }
+            } else {
+                this.fail("selector: unresolved call target")
+                return NO_VREG
+            }
+        }
+
+        Type* call_ty = this.concrete_type_of(self)
+        bool sret_call = this.lay.is_aggregate_type(call_ty) || (!is_null(call_ty) && call_ty.kind == KAny)
+        u32 sret_temp = NO_VREG
+        AggregateAbi* ret_cls = new AggregateAbi()
+        bool ret_in_regs = false
+
+        // The callee's parameter types, for contextual slice arguments.
+        Vector<Type*>* callee_params = no_type_vector()
+        if !indirect && target.len() > 0 {
+            FunctionInfo* fi = this.lookup_fn(&this.by_symbol, target.cstr())
+            if !is_no_info(fi) {
+                callee_params = &fi.param_types
+            } else {
+                for i in 0..this.sema.instantiations.len() {
+                    GenericInstantiation* gi = this.sema.instantiations.get(i)
+                    if gi.mangled.equals(target.cstr()) {
+                        callee_params = &gi.param_types
+                        break
+                    }
+                }
+            }
+        }
+
+        Vector<u32> args = Vector<u32>()
+        Vector<bool> is_float = Vector<bool>()
+        Vector<u8> fws = Vector<u8>()
+        if sret_call {
+            if (call_ty.kind == KStruct || call_ty.kind == KClass) && is_no_struct_info(this.lay.struct_info_for(call_ty)) {
+                this.fail("selector: unknown struct return type for call")
+                return NO_VREG
+            }
+            ret_cls = this.lay.classify_aggregate(call_ty)
+            if elide_dest != NO_VREG {
+                sret_temp = elide_dest
+            } else {
+                u64 sz = this.lay.size_of(call_ty)
+                u64 al = this.lay.align_of(call_ty)
+                if sz == 0 { sz = 8 }
+                if al == 0 { al = 8 }
+                u32 tmp = this.fn.add_frame_slot(sz, al, false)
+                sret_temp = this.vreg()
+                this.emit(inst2(OLeaSlot, def_vreg(sret_temp), slot(tmp)))
+                this.register_temporary_cleanup(call_ty, tmp)
+            }
+            if ret_cls.in_memory {
+                args.push(sret_temp)
+                is_float.push(false)
+                fws.push(8)
+            } else {
+                ret_in_regs = true
+            }
+        }
+        if closure_env != NO_VREG {
+            args.push(closure_env)
+            is_float.push(false)
+            fws.push(8)
+        }
+        for ai in 0..call.args.len() {
+            if is_fncall && ai == 0 { skip }
+            Node arg = call.args.get(ai)
+            Type* aty = this.concrete_type_of(arg)
+            if this.lay.is_float128(aty) {
+                this.fail("selector: f128 call ABI is not supported yet")
+                return NO_VREG
+            }
+            Type* expected = no_type()
+            if !is_null_type_vector(callee_params) && ai < callee_params.len() { expected = callee_params.get(ai) }
+            if this.lay.is_slice_type(aty) || this.lay.is_slice_type(expected) {
+                this.todo("appendSliceArgValue")
+                return NO_VREG
+            }
+            if !is_null(aty) && (aty.kind == KStruct || aty.kind == KClass) {
+                ElemAddr aa = this.compute_lvalue_addr(arg)
+                if this.failed { return NO_VREG }
+                this.append_aggregate_arg_values(aty, aa, &args, &is_float, &fws, arg)
+                if this.failed { return NO_VREG }
+                skip
+            }
+            if this.lay.is_int128(aty) || this.lay.is_int128(expected) {
+                this.todo("appendInt128ArgValue")
+                return NO_VREG
+            }
+            // A float parameter takes the argument in its own precision.
+            Type* pty = aty
+            if !is_null(expected) && this.lay.is_float_type(expected) && !this.lay.is_float128(expected) {
+                pty = expected
+            }
+            bool f = this.lay.is_float_type(pty)
+            u32 av = this.sel_arg(arg)
+            if this.failed { return NO_VREG }
+            if pty != aty { av = this.coerce_to_float(av, aty, pty) }
+            if this.lay.is_float16(pty) {
+                u32 h = this.xmm_vreg()
+                this.emit_fw(inst2(OCvtF32ToF16, def_vreg(h), use_vreg(av)), 4)
+                av = h
+            }
+            args.push(av)
+            is_float.push(f)
+            if this.lay.is_float16(pty) {
+                fws.push(4)
+            } else if f {
+                fws.push(this.lay.float_width_of(pty))
+            } else {
+                fws.push(8)
+            }
+            if this.failed { return NO_VREG }
+        }
+
+        this.marshal_args(&args, &is_float, &fws)
+
+        MInst* ci = new MInst(OCall)
+        if indirect {
+            ci.op = OCallIndirect
+            ci.add(slot(target_slot))
+            // The signature, for wasm's call_indirect: a result flag, then one
+            // flag per argument (1: an XMM argument).
+            bool has_result = !is_null(call_ty) && !call_ty.is_void()
+            i64 hr = 0
+            if has_result { hr = 1 }
+            ci.add(immediate(hr))
+            for i in 0..args.len() {
+                i64 fl = 0
+                if is_float.get(i) { fl = 1 }
+                ci.add(immediate(fl))
+            }
+        } else {
+            String dll = this.import_dll_for(target.cstr())
+            ci.add(sym(keep_text(&target)))
+            if dll.len() > 0 {
+                ci.op = OCallImport
+                ci.add(sym(keep_text(&dll)))
+            }
+        }
+        this.add_clobbers(ci)
+        this.emit(ci)
+
+        if sret_call {
+            if ret_in_regs { this.reassemble_result(ret_cls, sret_temp) }
+            return sret_temp
+        }
+        if this.lay.is_float128(call_ty) {
+            this.fail("selector: f128 return ABI is not supported yet")
+            return NO_VREG
+        }
+        // selCall checks float before i128 (emitDirectCall the other way);
+        // the two never overlap.
+        return this.call_result(call_ty)
+    }
+
+    // --- expressions ----------------------------------------------------------------
+
+    fun sel_expr(Node expr) -> u32 {
+        if is_none(expr) {
+            this.fail("selector: null expression")
+            return NO_VREG
+        }
+        Type* ct = this.concrete_type_of(expr)
+        if this.lay.is_float128(ct) {
+            this.todo("selF128")
+            return NO_VREG
+        }
+        if this.lay.is_int128(ct) {
+            this.todo("selI128")
+            return NO_VREG
+        }
+        switch expr {
+            Int(lit) => {
+                u32 v = this.vreg()
+                this.emit(inst2(OMovRI, def_vreg(v), immediate(cast<i64>(lit.value))))
+                return v
+            }
+            Bool(lit) => {
+                u32 v = this.vreg()
+                i64 b = 0
+                if lit.value { b = 1 }
+                this.emit(inst2(OMovRI, def_vreg(v), immediate(b)))
+                return v
+            }
+            Ident(id) => return this.sel_identifier(id)
+            Call(c) => return this.sel_call(c)
+            Float(f) => return this.sel_float_literal(f)
+            Shift(sh) => return this.sel_shift(sh)
+            Unary(u) => return this.sel_unary(u)
+            Logical(lo) => return this.sel_logical(lo)
+            Cast(c) => return this.sel_cast(c)
+            AddrOf(o) => return this.sel_address_of(o)
+            Deref(o) => return this.sel_deref(o)
+            Member(m) => return this.sel_member(m)
+            Array(al) => {
+                // An array literal as a value: its storage's address.
+                ElemAddr ea = this.materialize_literal(expr)
+                if this.failed { return NO_VREG }
+                return this.materialize_addr(ea)
+            }
+            Binary(b) => {
+                String op = this.str(b.op)
+                if op.equals("<") || op.equals("<=") || op.equals(">") || op.equals(">=") {
+                    return this.sel_comparison_value(b.lhs, b.rhs, &op)
+                }
+                return this.sel_binary(&op, b.lhs, b.rhs, this.concrete_type_of(expr))
+            }
+            Equality(e) => {
+                String op = this.str(e.op)
+                return this.sel_comparison_value(e.lhs, e.rhs, &op)
+            }
+            _ => {}
+        }
+        String what = text_string("selExpr: ")
+        what.append(node_kind(expr))
+        this.todo(what.cstr())
+        return NO_VREG
+    }
+
+    fun sel_identifier(IdentN* id) -> u32 {
+        String name = this.str(id.name)
+        LocalInfo* li = this.lookup_local(name.cstr())
+        if is_no_local(li) {
+            // A module-level global: through its RIP-relative address.
+            GlobalInfo* g = this.lookup_global(name.cstr())
+            if !is_no_global(g) {
+                Type* gt = g.ty
+                u32 addr = this.global_addr(g)
+                if this.lay.is_float_type(gt) {
+                    u32 v = this.xmm_vreg()
+                    this.emit_fw(inst3(OFLoadInd, def_vreg(v), use_vreg(addr), immediate(0)),
+                                 this.lay.float_width_of(gt))
+                    return v
+                }
+                if !is_null(gt) && (gt.kind == KStruct || gt.kind == KClass || gt.kind == KArray) {
+                    String m = concat_text("selector: cannot use aggregate global '", name.cstr())
+                    m.append("' as a scalar value")
+                    this.fail(m.cstr())
+                    return NO_VREG
+                }
+                u32 v = this.vreg()
+                this.emit_wide(inst3(OLoadInd, def_vreg(v), use_vreg(addr), immediate(0)),
+                               cast<u8>(this.lay.width_of(gt)), this.lay.is_signed_of(gt))
+                return v
+            }
+            for i in 0..this.sema.enums.len() {
+                EnumInfo* e = this.sema.enums.get(i)
+                i64 at = e.variants.find(name.cstr())
+                if at >= 0 {
+                    u32 v = this.vreg()
+                    this.emit(inst2(OMovRI, def_vreg(v), immediate(e.variants.value(at))))
+                    return v
+                }
+            }
+            // A function used as a value: its entry point.
+            FunctionInfo* fi = this.lookup_fn(&this.by_name_or_mangled, name.cstr())
+            if !is_no_info(fi) {
+                String s = symbol_of(fi)
+                u32 v = this.vreg()
+                this.emit(inst2(OLea, def_vreg(v), sym(keep_text(&s))))
+                this.import_dll_for(s.cstr())
+                return v
+            }
+            String m = concat_text("selector: unknown identifier '", name.cstr())
+            m.push('\'')
+            this.fail(m.cstr())
+            return NO_VREG
+        }
+        if li.kind != LK_SCALAR {
+            String m = concat_text("selector: cannot use aggregate '", name.cstr())
+            m.append("' as a scalar value")
+            this.fail(m.cstr())
+            return NO_VREG
+        }
+        if li.is_float {
+            u32 v = this.xmm_vreg()
+            this.emit_fw(inst2(OFLoad, def_vreg(v), slot(li.slot)), li.width)
+            return v
+        }
+        u32 v = this.vreg()
+        this.emit_wide(inst2(OLoad, def_vreg(v), slot(li.slot)), li.width, li.is_signed)
+        return v
+    }
+
+    fun sel_binary(String* op, Node l, Node r, Type* result_ty) -> u32 {
+        // An `operator` of the left operand's class.
+        ClassInfo* ci = this.lay.class_info_for(this.concrete_type_of(l))
+        if !is_no_class_info(ci) && ci.operator_mangled.has(op.cstr()) {
+            this.todo("selClassOperator")
+            return NO_VREG
+        }
+        if this.lay.is_float128(result_ty) {
+            this.todo("selF128Binary")
+            return NO_VREG
+        }
+        if this.lay.is_float_type(result_ty) {
+            u32 fr = this.sel_float_binary(op, l, r, this.lay.float_compute_width_of(result_ty))
+            if this.failed { return fr }
+            // Each f16 operation rounds its result to half precision.
+            return this.narrow_to_half_if_needed(fr, result_ty)
+        }
+        if (op.equals("+") || op.equals("-")) && !is_null(result_ty) && result_ty.is_pointer_like() {
+            return this.sel_pointer_arith(op, l, r, result_ty)
+        }
+        u32 lv = this.sel_expr(l)
+        u32 rv = this.sel_expr(r)
+        if this.failed { return NO_VREG }
+        bool res_signed = this.lay.is_signed_of(result_ty)
+        u8 w = cast<u8>(this.lay.width_of(result_ty))
+
+        if op.equals("/") || op.equals("%") {
+            u32 res = this.vreg()
+            Op dop = OMod
+            if op.equals("/") { dop = ODiv }
+            MInst* di = inst3(dop, def_vreg(res), use_vreg(lv), use_vreg(rv))
+            di.is_signed = res_signed
+            di.clobbers.push(RAX)
+            di.clobbers.push(RDX)
+            this.emit(di)
+            if w < 8 { this.emit_wide(inst1(OExt, usedef_vreg(res)), w, res_signed) }
+            return res
+        }
+
+        Op mop = OAdd
+        if op.equals("+") {
+            mop = OAdd
+        } else if op.equals("-") {
+            mop = OSub
+        } else if op.equals("*") {
+            mop = OIMul
+        } else if op.equals("&") {
+            mop = OAnd
+        } else if op.equals("|") {
+            mop = OOr
+        } else if op.equals("^") {
+            mop = OXor
+        } else {
+            String m = concat_text("selector: unsupported binary operator '", op.cstr())
+            m.push('\'')
+            this.fail(m.cstr())
+            return NO_VREG
+        }
+        // Two-address: copy the left value into a fresh result first.
+        u32 res = this.vreg()
+        this.emit(inst2(OMovRR, def_vreg(res), use_vreg(lv)))
+        this.emit(inst2(mop, usedef_vreg(res), use_vreg(rv)))
+        if w < 8 { this.emit_wide(inst1(OExt, usedef_vreg(res)), w, res_signed) }
+        return res
+    }
+}
+
+fun no_local() -> LocalInfo* {
+    unsafe { return cast<LocalInfo*>(0) }
+}
+
+fun is_no_local(LocalInfo* li) -> bool {
+    unsafe { return cast<u64>(li) == 0 }
+}
+
+fun concat_text(text a, text b) -> String {
+    String s = text_string(a)
+    s.append(b)
+    return s
+}
+
+fun no_variant_ptr() -> SumVariant* {
+    unsafe { return cast<SumVariant*>(0) }
+}
+
+fun is_no_variant_ptr(SumVariant* v) -> bool {
+    unsafe { return cast<u64>(v) == 0 }
+}
+
+fun no_type_vector() -> Vector<Type*>* {
+    unsafe { return cast<Vector<Type*>*>(0) }
+}
+
+fun is_null_type_vector(Vector<Type*>* v) -> bool {
+    unsafe { return cast<u64>(v) == 0 }
+}
+
+fun node_kind(Node n) -> text {
+    switch n {
+        NoNode => return "NoNode"
+        Program(x) => return "Program"
+        Import(x) => return "Import"
+        Function(x) => return "Function"
+        VarDecl(x) => return "VarDecl"
+        Assign(x) => return "Assign"
+        If(x) => return "If"
+        While(x) => return "While"
+        Loop(x) => return "Loop"
+        For(x) => return "For"
+        When(x) => return "When"
+        Switch(x) => return "Switch"
+        Return(x) => return "Return"
+        Break(x) => return "Break"
+        Skip(x) => return "Skip"
+        Unsafe(x) => return "Unsafe"
+        Int(x) => return "Int"
+        Float(x) => return "Float"
+        Bool(x) => return "Bool"
+        StrLit(x) => return "StrLit"
+        Ident(x) => return "Ident"
+        Unary(x) => return "Unary"
+        Binary(x) => return "Binary"
+        Equality(x) => return "Equality"
+        Logical(x) => return "Logical"
+        Shift(x) => return "Shift"
+        Call(x) => return "Call"
+        Builtin(x) => return "Builtin"
+        Cast(x) => return "Cast"
+        AddrOf(x) => return "AddrOf"
+        Deref(x) => return "Deref"
+        Member(x) => return "Member"
+        Slice(x) => return "Slice"
+        Array(x) => return "Array"
+        Object(x) => return "Object"
+        Prop(x) => return "Prop"
+        Tuple(x) => return "Tuple"
+        StructLit(x) => return "StructLit"
+        New(x) => return "New"
+        Delete(x) => return "Delete"
+        Asm(x) => return "Asm"
+        Lambda(x) => return "Lambda"
+        Struct(x) => return "Struct"
+        Enum(x) => return "Enum"
+        Class(x) => return "Class"
+        CompIf(x) => return "CompIf"
+        TypeAlias(x) => return "TypeAlias"
+        Destructure(x) => return "Destructure"
+    }
+    return "?"
+}
+
+fun no_aggregate_abi() -> AggregateAbi* {
+    unsafe { return cast<AggregateAbi*>(0) }
+}
+
+fun is_no_aggregate_abi(AggregateAbi* a) -> bool {
+    unsafe { return cast<u64>(a) == 0 }
+}
+
+fun no_enum_info() -> EnumInfo* {
+    unsafe { return cast<EnumInfo*>(0) }
+}
+
+fun is_no_enum_info(EnumInfo* e) -> bool {
+    unsafe { return cast<u64>(e) == 0 }
+}

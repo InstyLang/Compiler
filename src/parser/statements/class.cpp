@@ -61,7 +61,7 @@ std::string parseOperatorSymbol(Parser& parser) {
 }
 
 AST::NodePtr Parser::parseClassDeclaration(std::vector<AST::Attribute> attributes) {
-    const Token& start = previous();
+    const Token start = previous();
 
     auto node = std::make_shared<AST::ClassDeclaration>();
     node->attributes = std::move(attributes);

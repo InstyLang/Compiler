@@ -1,0 +1,9 @@
+module main
+
+// expect-error: E2013
+
+fun main() -> i32 {
+    i64 a = 1
+    u8* p = cast<u8*>(&a)
+    return 0
+}

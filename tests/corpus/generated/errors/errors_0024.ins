@@ -1,0 +1,9 @@
+module main
+
+// expect-error: E2008
+
+enum E { A(i64), B }
+fun main() -> i32 {
+    E e = E.A(1, 2)
+    return 0
+}

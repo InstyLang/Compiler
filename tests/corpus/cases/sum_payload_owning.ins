@@ -1,0 +1,17 @@
+module main
+
+// expect-error: E2017
+// A payload that owns resources would need per-variant destruction.
+
+import std::string
+
+struct Named {
+    String name
+}
+
+enum Sym {
+    Var(Named),
+    None
+}
+
+fun main() -> i32 { return 0 }

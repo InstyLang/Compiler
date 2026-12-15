@@ -45,7 +45,7 @@ bool Parser::atEnd() const {
 }
 
 const Token& Parser::advance() {
-    const Token& tok = current();
+    const Token tok = current();
     if (!atEnd()) {
         ++index_;
     }
@@ -133,6 +133,9 @@ std::string Parser::parseTypeName() {
         spelling += "(";
         bool firstElem = true;
         while (!atEnd() && !check(TokenType::RParen)) {
+            // A malformed list (`(i64 >`) must not loop forever: stop once an
+            // element consumes nothing.
+            const std::size_t before = index_;
             if (!firstElem) {
                 expect(TokenType::Comma, "E1118", "',' between tuple element types");
                 match(TokenType::Comma);
@@ -140,6 +143,7 @@ std::string Parser::parseTypeName() {
             }
             firstElem = false;
             spelling += parseTypeName();
+            if (index_ == before) break;
         }
         expect(TokenType::RParen, "E1119", "')' to close tuple type");
         match(TokenType::RParen);
@@ -148,7 +152,8 @@ std::string Parser::parseTypeName() {
         std::string ident = current().value;
         spelling += ident;
         advance();
-        if (ident == "func" && check(TokenType::Lt)) {
+        // `func<(A) -> R>` and `closure<(A) -> R>` share the signature syntax.
+        if ((ident == "func" || ident == "closure") && check(TokenType::Lt)) {
             spelling += "<";
             advance();
             expect(TokenType::LParen, "E1105", "'(' to open func parameter types");
@@ -156,6 +161,9 @@ std::string Parser::parseTypeName() {
             spelling += "(";
             bool firstParam = true;
             while (!atEnd() && !check(TokenType::RParen)) {
+                // `func<i64> x` (no parenthesized list): parseTypeName stops at
+                // `>` without consuming it, which used to loop forever.
+                const std::size_t before = index_;
                 if (!firstParam) {
                     expect(TokenType::Comma, "E1108", "',' between func parameter types");
                     match(TokenType::Comma);
@@ -163,6 +171,7 @@ std::string Parser::parseTypeName() {
                 }
                 firstParam = false;
                 spelling += parseTypeName();
+                if (index_ == before) break;
             }
             expect(TokenType::RParen, "E1107", "')' to close func parameter types");
             match(TokenType::RParen);

@@ -1,0 +1,20 @@
+module main
+
+// An expression continues onto the next line after a binary operator, `=`
+// (assignment and initializer) or a compound assignment at the end of a line.
+
+fun main() -> i32 {
+    i64 a = 1
+    bool ok = a == 1 &&
+        a < 5 ||
+        false
+    i64 b =
+        a +
+        2 *
+        3
+    i64 c = 4
+    c +=
+        1
+    if ok && b == 7 && c == 5 { return 42 }
+    return 1
+}

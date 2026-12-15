@@ -1,0 +1,27 @@
+module main
+
+// Fields of an imported class whose types are generic instances only the
+// other module instantiated (Vector<Item>, StringMap<i64>, Vector<String>):
+// their methods used to be "unknown function" in the importer.
+
+import inventory
+import std::string
+
+fun main() -> i32 {
+    Inventory inv = Inventory()
+    inv.items.push(Item{ id: 1, qty: 30 })
+    inv.items.push(Item{ id: 2, qty: 12 })
+    inv.by_name.put("bolts", 1)
+    String s = String()
+    s.append("nuts")
+    inv.names.push(s)
+
+    i64 total = 0
+    for i in 0..inv.items.len() {
+        total += inv.items.get(i).qty
+    }
+    if total != 42 { return 1 }
+    if inv.by_name.get_or("bolts", 0) != 1 || inv.by_name.has("screws") { return 2 }
+    if inv.names.get_ptr(0).len() != 4 { return 3 }
+    return 42
+}

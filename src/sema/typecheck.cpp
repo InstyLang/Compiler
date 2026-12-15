@@ -1,5 +1,7 @@
 #include <sema/checker.hpp>
 
+#include <algorithm>
+#include <functional>
 #include <iostream>
 #include <cctype>
 #include <memory>
@@ -11,6 +13,14 @@
 
 
 namespace Sema {
+
+std::string Checker::resolveModuleQualifier(const std::string& qualifier) const {
+    auto it = importAliases_.find(qualifier);
+    if (it == importAliases_.end()) return qualifier;
+    const std::string& path = it->second;
+    const auto last = path.rfind("::");
+    return last == std::string::npos ? path : path.substr(last + 2);
+}
 
 static bool isScopePath(const AST::ExprAST* node) {
     if (!node) return false;
@@ -55,8 +65,21 @@ bool Checker::declareLocal(const std::string& name, Types::TypeRef type,
     return true;
 }
 
+void Checker::rejectArrayByValue(Types::TypeRef type, const std::string& what,
+                                 const AST::ExprAST* at) {
+    // Neither backend passes or returns a fixed array by value; a slice does
+    // the job (an array converts to one) without copying.
+    if (!type || type->kind != Types::Kind::Array) return;
+    const std::string elem = type->element ? types_.toString(type->element) : "T";
+    emit("E2026", what + " is a fixed array (" + types_.toString(type) +
+                      "), which cannot be passed or returned by value",
+         at, "use a slice `" + elem + "[]` (an array converts to it) or a pointer `" +
+                 elem + "*`");
+}
+
 bool Checker::declareParam(const std::string& name, Types::TypeRef type,
                            const AST::ExprAST* at) {
+    rejectArrayByValue(type, "parameter '" + name + "'", at);
     if (!declareLocal(name, type, at)) return false;
     // A by-value class parameter is a read-only view of the caller's object:
     // the backend passes the object itself, not a copy. So is a struct, tuple
@@ -225,11 +248,40 @@ Types::TypeRef Checker::resolveTypeSpelling(const std::string& spelling,
 
         auto it = typeAliases_.find(trimmed);
         if (it != typeAliases_.end()) {
+            // `type A = A`, `type A = B` + `type B = A`, `type A = A*`: an alias
+            // defined in terms of itself has no meaning, and expanding it used
+            // to recurse until the compiler's stack overflowed.
+            if (std::find(aliasStack_.begin(), aliasStack_.end(), trimmed) != aliasStack_.end()) {
+                if (reportedAliasCycles_.insert(trimmed).second) {
+                    emit("E2019", "type alias '" + trimmed + "' is defined in terms of itself",
+                         at, "an alias must name an existing type; use a struct to build a recursive one");
+                }
+                return types_.errorType();
+            }
             std::string expanded = it->second;
             if (!arraySuffix.empty()) expanded += arraySuffix;
             for (size_t s = 0; s < pointerStars; ++s) expanded += "*";
             if (isVolatile) expanded = "volatile " + expanded;
-            return resolveTypeSpelling(expanded, at);
+            aliasStack_.push_back(trimmed);
+            Types::TypeRef r = resolveTypeSpelling(expanded, at);
+            aliasStack_.pop_back();
+            return r;
+        }
+    }
+
+    // `closure<(A) -> R>`: resolve the signature as a func<...> (aliases and all)
+    // and wrap it.
+    {
+        std::string trimmed = spelling;
+        while (!trimmed.empty() && trimmed.front() == ' ') trimmed.erase(trimmed.begin());
+        while (!trimmed.empty() && trimmed.back() == ' ') trimmed.pop_back();
+        if (trimmed.size() >= 10 && trimmed.compare(0, 8, "closure<") == 0 &&
+            trimmed.back() == '>') {
+            Types::TypeRef fnType = resolveTypeSpelling("func" + trimmed.substr(7), at);
+            if (fnType && fnType->kind == Types::Kind::Function) {
+                return types_.closureType(fnType);
+            }
+            return types_.errorType();
         }
     }
 
@@ -315,6 +367,29 @@ Types::TypeRef Checker::resolveTypeSpelling(const std::string& spelling,
     }
 
     {
+        // A pointer, array or slice of a generic class instance
+        // (`Vector<P>*`, `Box<T>[]`): resolve the instance, then the suffix on
+        // its concrete name. Only a spelling ending in `>` used to be
+        // recognized, so these never resolved.
+        const size_t angle = spelling.find('<');
+        const size_t lastGt = spelling.rfind('>');
+        if (angle != std::string::npos && lastGt != std::string::npos &&
+            lastGt + 1 < spelling.size()) {
+            const std::string tail = spelling.substr(lastGt + 1);
+            const bool suffixOnly =
+                tail.find_first_not_of("*[] 0123456789") == std::string::npos;
+            std::string base = spelling.substr(0, angle);
+            while (!base.empty() && base.back() == ' ') base.pop_back();
+            while (!base.empty() && base.front() == ' ') base.erase(base.begin());
+            if (suffixOnly && genericClassTemplates_.find(base) != genericClassTemplates_.end()) {
+                Types::TypeRef inst = resolveTypeSpelling(spelling.substr(0, lastGt + 1), at);
+                if (!inst || inst->isError()) return types_.errorType();
+                return resolveTypeSpelling(inst->name + tail, at);
+            }
+        }
+    }
+
+    {
         size_t angle = spelling.find('<');
         if (angle != std::string::npos && !spelling.empty() &&
             spelling.back() == '>') {
@@ -387,26 +462,28 @@ Types::TypeRef Checker::resolveTypeSpelling(const std::string& spelling,
 std::string Checker::substituteSpelling(const std::string& spelling,
                                         const std::string& paramName,
                                         const std::string& concreteSpelling) {
-    std::string prefix;
-    std::string s = spelling;
-    const std::string vol = "volatile ";
-    if (s.compare(0, vol.size(), vol) == 0) {
-        prefix = vol;
-        s = s.substr(vol.size());
+    // Every whole-word occurrence, not only a leading one: `Vector<T>*`,
+    // `(T, i64)`, `T[]`. (Only the leading token used to be replaced, so a
+    // generic function taking `Vector<T>*` compared arguments with the literal
+    // spelling `Vector<T>*`.)
+    if (paramName.empty()) return spelling;
+    auto ident = [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+    };
+    std::string out;
+    out.reserve(spelling.size());
+    std::size_t i = 0;
+    while (i < spelling.size()) {
+        if (spelling.compare(i, paramName.size(), paramName) == 0 &&
+            (i == 0 || !ident(spelling[i - 1])) &&
+            (i + paramName.size() >= spelling.size() || !ident(spelling[i + paramName.size()]))) {
+            out += concreteSpelling;
+            i += paramName.size();
+        } else {
+            out += spelling[i++];
+        }
     }
-    while (!s.empty() && s.front() == ' ') { prefix += ' '; s.erase(s.begin()); }
-
-    size_t i = 0;
-    while (i < s.size() &&
-           (std::isalnum(static_cast<unsigned char>(s[i])) || s[i] == '_')) {
-        ++i;
-    }
-    std::string token = s.substr(0, i);
-    if (token != paramName) {
-        return spelling;
-    }
-    std::string suffix = s.substr(i);
-    return prefix + concreteSpelling + suffix;
+    return out;
 }
 
 
@@ -523,6 +600,13 @@ bool Checker::isAssignable(Types::TypeRef target, Types::TypeRef value,
             AST::NodePtr elemNode = (tl && i < tl->elements.size()) ? tl->elements[i] : nullptr;
             if (!isAssignable(target->params[i], value->params[i], elemNode)) return false;
         }
+        // As for array literals below: `(40, 2)` is typed (i32, i32) from its
+        // elements; adopt the destination's type so the backend lays it out at
+        // that width. Otherwise `return (40, 2)` from a `-> (i64, i64)`
+        // function packed both values into the first element.
+        if (tl && !Types::TypeContext::equals(target, value)) {
+            record(tl, target);
+        }
         return true;
     }
     // Fixed array assignability / literal initialization: element-wise assignable
@@ -617,6 +701,7 @@ void Checker::checkFunction(const FunctionInfo& info) {
     currentFn_ = &info;
     currentReturn_ = info.returnType ? info.returnType : types_.voidType();
     inUnsafe_ = info.isUnsafe;
+    rejectArrayByValue(currentReturn_, "the return type of '" + info.name + "'", info.decl);
 
     pushScope();
     borrowedParams_.clear();
@@ -678,6 +763,7 @@ void Checker::checkInstantiationBody(const GenericInstantiation& inst) {
 
     currentFn_ = nullptr;
     currentReturn_ = inst.returnType ? inst.returnType : types_.voidType();
+    rejectArrayByValue(currentReturn_, "the return type of '" + inst.mangledName + "'", decl);
     inUnsafe_ = false;
     for (const auto& a : decl->attributes) {
         if (a.name == "unsafe" && (a.value == "on" || a.value.empty())) {
@@ -887,6 +973,7 @@ void Checker::checkGenericClassMethod(const PendingGenericMethod& pm) {
                          ? types_.voidType()
                          : resolveTypeSpelling(method.returnType, nullptr);
     currentFn_ = nullptr;
+    rejectArrayByValue(currentReturn_, "the return type of '" + method.name + "'", pm.site);
     inUnsafe_ = false;
 
     pushScope();
@@ -993,6 +1080,7 @@ void Checker::checkVarDecl(AST::VariableDeclarationExpr* node) {
     Types::TypeRef initType = nullptr;
     if (node->initialValue) {
         initType = checkExpr(node->initialValue);
+        initType = coerceToClosure(node->initialValue, declared, initType);
     }
     // Compatibility only for a direct, explicitly typed pointer declaration:
     // T* p = new T[n] means T* p = (new T[n]).ptr. Keep the allocation itself
@@ -1086,6 +1174,7 @@ void Checker::checkAssignment(AST::AssignmentExpr* node) {
     if (!node) return;
     Types::TypeRef targetType = node->target ? checkExpr(node->target) : nullptr;
     Types::TypeRef valueType = node->value ? checkExpr(node->value) : nullptr;
+    valueType = coerceToClosure(node->value, targetType, valueType);
 
     if (!isLValue(node->target)) {
         emit("E2004", "assignment target is not assignable", node,
@@ -1259,18 +1348,62 @@ void Checker::checkSwitch(AST::SwitchStatement* node) {
     Types::TypeRef subjT = node->subject ? checkExpr(node->subject) : nullptr;
     const SumTypeInfo* st =
         (subjT && !subjT->isError()) ? sumTypeByName(subjT->name) : nullptr;
-    if (subjT && !subjT->isError() && !st) {
-        emit("E2018", "switch requires a tagged-union value, got " +
+    // A C-style enum: arms name its variants (no bindings) and dispatch on value.
+    const EnumInfo* ce = nullptr;
+    if (!st && subjT && subjT->kind == Types::Kind::Enum) {
+        for (const auto& e : result_.enums) {
+            if (e.name == subjT->name) { ce = &e; break; }
+        }
+    }
+    if (subjT && !subjT->isError() && !st && !ce) {
+        emit("E2018", "switch requires an enum value, got " +
                           types_.toString(subjT),
-             node->subject.get(), "switch works on sum-type enums");
+             node->subject.get(), "switch works on sum types and C-style enums");
     }
 
     bool hasDefault = false;
     std::set<std::string> covered;
     for (auto& arm : node->arms) {
         pushScope();
+        // `A | B => ...` covers several variants and binds nothing; a payload
+        // variant may appear there without bindings.
+        const bool multi = !arm.alternatives.empty();
+        std::vector<std::string> patterns;
+        if (!arm.isDefault) {
+            patterns.push_back(arm.variant);
+            patterns.insert(patterns.end(), arm.alternatives.begin(), arm.alternatives.end());
+        }
+        if (multi && !arm.bindings.empty()) {
+            emit("E2018", "a multi-pattern switch arm cannot bind payloads", node,
+                 "give each variant its own arm to bind its fields");
+        }
         if (arm.isDefault) {
             hasDefault = true;
+        } else if (ce) {
+            for (const auto& name : patterns) {
+                if (!ce->variants.count(name)) {
+                    emit("E2018", "'" + name + "' is not a variant of '" + ce->name + "'",
+                         node, "");
+                } else if (!covered.insert(name).second) {
+                    emit("E2018", "duplicate arm for '" + name + "'", node, "");
+                }
+            }
+            if (!arm.bindings.empty() && !multi) {
+                emit("E2018", "variant '" + arm.variant + "' of C-style enum '" +
+                                  ce->name + "' has no payload to bind",
+                     node, "write `" + arm.variant + " => ...`");
+            }
+        } else if (st && multi) {
+            for (const auto& name : patterns) {
+                bool known = false;
+                for (const auto& cand : st->variants) known = known || cand.name == name;
+                if (!known) {
+                    emit("E2018", "'" + name + "' is not a variant of '" + st->name + "'",
+                         node, "");
+                } else if (!covered.insert(name).second) {
+                    emit("E2018", "duplicate arm for '" + name + "'", node, "");
+                }
+            }
         } else if (st) {
             const SumVariant* v = nullptr;
             for (const auto& cand : st->variants) {
@@ -1281,7 +1414,9 @@ void Checker::checkSwitch(AST::SwitchStatement* node) {
                                   st->name + "'",
                      node, "");
             } else {
-                covered.insert(arm.variant);
+                if (!covered.insert(arm.variant).second) {
+                    emit("E2018", "duplicate arm for '" + arm.variant + "'", node, "");
+                }
                 if (arm.bindings.size() != v->payload.size()) {
                     emit("E2018", "variant '" + arm.variant + "' binds " +
                                       std::to_string(v->payload.size()) +
@@ -1299,16 +1434,29 @@ void Checker::checkSwitch(AST::SwitchStatement* node) {
         popScope();
     }
 
-    if (!hasDefault && st) {
+    if (!hasDefault && (st || ce)) {
         std::string missing;
-        for (const auto& v : st->variants) {
-            if (!covered.count(v.name)) {
-                if (!missing.empty()) missing += ", ";
-                missing += v.name;
+        if (st) {
+            for (const auto& v : st->variants) {
+                if (!covered.count(v.name)) {
+                    if (!missing.empty()) missing += ", ";
+                    missing += v.name;
+                }
+            }
+        } else {
+            // In value order (the map is keyed by name).
+            std::vector<std::pair<long long, std::string>> order;
+            for (const auto& [n, val] : ce->variants) order.push_back({val, n});
+            std::sort(order.begin(), order.end());
+            for (const auto& [val, n] : order) {
+                if (!covered.count(n)) {
+                    if (!missing.empty()) missing += ", ";
+                    missing += n;
+                }
             }
         }
         if (!missing.empty()) {
-            emit("E2014", "non-exhaustive match on '" + st->name +
+            emit("E2014", "non-exhaustive match on '" + (st ? st->name : ce->name) +
                               "': missing " + missing,
                  node, "cover every variant, or add a `_ => ...` default arm");
         }
@@ -1350,6 +1498,7 @@ void Checker::checkReturn(AST::ReturnStatement* node) {
         return;
     }
     Types::TypeRef vt = checkExpr(node->returnValue);
+    vt = coerceToClosure(node->returnValue, currentReturn_, vt);
     if (ret->isVoid()) {
         emit("E2010", "returning a value from a void function", node,
              "remove the return value or change the return type");
@@ -1699,11 +1848,17 @@ Types::TypeRef Checker::checkBinary(AST::BinaryOperationExpr* node) {
         return record(node, types_.boolType());
     }
     if (ad->isNumeric() && bd->isNumeric()) {
-        if (ad->isInteger() && bd->isInteger() && ad->isSigned != bd->isSigned) {
-            if (isIntLiteral(node->rhs) && isAssignable(ad, bd, node->rhs)) {
+        // An integer literal takes the type of the other operand when it fits:
+        // `x + 1` computes in x's type for every integer type. (This used to
+        // happen only across signedness, so `u8 + 1` stayed u8 but `i8 + 1`
+        // became i32.)
+        if (ad->isInteger() && bd->isInteger() && !Types::TypeContext::equals(ad, bd)) {
+            const bool litR = isIntLiteral(node->rhs);
+            const bool litL = isIntLiteral(node->lhs);
+            if (litR && !litL && isAssignable(ad, bd, node->rhs)) {
                 return record(node, ad);
             }
-            if (isIntLiteral(node->lhs) && isAssignable(bd, ad, node->lhs)) {
+            if (litL && !litR && isAssignable(bd, ad, node->lhs)) {
                 return record(node, bd);
             }
         }
@@ -1727,6 +1882,17 @@ Types::TypeRef Checker::checkEquality(AST::EqualityCheckExpr* node) {
         if (!comparable) {
             emit("E2006", "operator '" + node->op + "' compares incompatible types",
                  node, types_.toString(a) + " vs " + types_.toString(b));
+        } else if (a->kind == Types::Kind::Struct || a->kind == Types::Kind::Tuple ||
+                   a->kind == Types::Kind::Array) {
+            // No aggregate equality: the backend cannot lower it (it used to
+            // fail after --check passed). Sum types are Kind::Struct too.
+            const bool sum = sumTypeByName(a->name) != nullptr;
+            emit("E2006", "operator '" + node->op + "' is not defined for " +
+                              std::string(sum ? "sum type " : "aggregate ") +
+                              types_.toString(a),
+                 node,
+                 sum ? "use `switch` to test the variant"
+                     : "compare the fields, or use a class with `operator ==`");
         }
     }
     return record(node, types_.boolType());
@@ -1762,6 +1928,202 @@ Types::TypeRef Checker::checkShift(AST::ShiftOperationExpr* node) {
     return record(node, a->isError() ? types_.errorType() : a);
 }
 
+void Checker::checkCallArguments(AST::FunctionCallExpr* node, const std::string& what,
+                                 const std::vector<Types::TypeRef>& params, size_t skip) {
+    const size_t expected = params.size() > skip ? params.size() - skip : 0;
+    if (node->arguments.size() != expected) {
+        emit("E2008", "wrong number of arguments to " + what + ": expected " +
+                          std::to_string(expected) + ", got " +
+                          std::to_string(node->arguments.size()),
+             node, "");
+        return;
+    }
+    for (size_t i = 0; i < node->arguments.size(); ++i) {
+        Types::TypeRef at = node->arguments[i] ? checkExpr(node->arguments[i])
+                                               : types_.errorType();
+        Types::TypeRef pt = params[i + skip];
+        at = coerceToClosure(node->arguments[i], pt, at);
+        if (at && pt && !at->isError() && !pt->isError() &&
+            !isAssignable(pt, at, node->arguments[i]) &&
+            !isSliceInitializer(pt, at, node->arguments[i])) {
+            emit("E2009", "argument " + std::to_string(i + 1) + " to " + what +
+                              " has type " + types_.toString(at) + ", expected " +
+                              types_.toString(pt),
+                 node->arguments[i].get(), funcValueHint(pt, at));
+        }
+    }
+}
+
+// The hint for passing `value` where `target` is expected, when the mismatch
+// is a closure meeting a plain function pointer.
+std::string Checker::funcValueHint(Types::TypeRef target, Types::TypeRef value) {
+    if (target && value && target->kind == Types::Kind::Function &&
+        value->kind == Types::Kind::Closure) {
+        return "a capturing lambda is a closure, not a plain function pointer; declare "
+               "the parameter as " + types_.toString(types_.closureType(target)) +
+               " to accept it";
+    }
+    return "";
+}
+
+Types::TypeRef Checker::coerceToClosure(AST::NodePtr& slot, Types::TypeRef expected,
+                                        Types::TypeRef actual) {
+    if (!slot || !expected || !actual || expected->kind != Types::Kind::Closure ||
+        actual->kind != Types::Kind::Function || !expected->element ||
+        !Types::TypeContext::equals(expected->element, actual)) {
+        return actual;
+    }
+    static int closureCounter = 0;
+    const std::string suffix = "_closure_" + std::to_string(closureCounter++);
+
+    // A lambda that captured nothing was lifted as a plain function. Lift a copy
+    // of it again, as a closure (its function gains an unused `__env`).
+    if (slot->nodeType() == AST::NodeType::Lambda) {
+        const auto& lam = static_cast<const AST::LambdaExpr&>(*slot);
+        auto again = std::make_shared<AST::LambdaExpr>();
+        again->function = AST::cloneFunctionDeclaration(*lam.function);
+        again->function->name = lam.function->name + suffix;
+        again->function->returnType = "auto";
+        again->name = again->function->name;
+        again->forceClosure = true;
+        again->range = lam.range;
+        AST::NodePtr replacement = again;
+        replaceNode(slot, replacement);
+        return checkExpr(slot);
+    }
+
+    // A function named directly: wrap it in a closure that forwards the
+    // arguments, `|A a0, B a1| => f(a0, a1)`.
+    if (slot->nodeType() == AST::NodeType::IdentifierExpr) {
+        const std::string fname = static_cast<const AST::IdentifierExpr&>(*slot).name;
+        if (lookupLocal(fname) != nullptr || functionTable_.find(fname) == functionTable_.end()) {
+            return actual;   // a func<...> value: its target is not known statically
+        }
+        auto fn = std::make_shared<AST::FunctionDeclaration>();
+        fn->name = "__closure_of_" + fname + suffix;
+        fn->hasBody = true;
+        fn->returnType = "auto";
+        auto call = std::make_shared<AST::FunctionCallExpr>();
+        auto callee = std::make_shared<AST::IdentifierExpr>();
+        callee->name = fname;
+        callee->range = slot->range;
+        call->callee = callee;
+        call->range = slot->range;
+        for (size_t i = 0; i < actual->params.size(); ++i) {
+            AST::Parameter p;
+            p.name = "__a" + std::to_string(i);
+            p.type = types_.toString(actual->params[i]);
+            fn->parameters.push_back(p);
+            auto arg = std::make_shared<AST::IdentifierExpr>();
+            arg->name = p.name;
+            arg->range = slot->range;
+            call->arguments.push_back(arg);
+        }
+        if (actual->returnType && !actual->returnType->isVoid()) {
+            auto ret = std::make_shared<AST::ReturnStatement>();
+            ret->returnValue = call;
+            ret->range = slot->range;
+            fn->body.push_back(ret);
+        } else {
+            fn->body.push_back(call);
+        }
+        auto lam = std::make_shared<AST::LambdaExpr>();
+        lam->function = fn;
+        lam->name = fn->name;
+        lam->forceClosure = true;
+        lam->range = slot->range;
+        AST::NodePtr replacement = lam;
+        replaceNode(slot, replacement);
+        return checkExpr(slot);
+    }
+    return actual;
+}
+
+bool Checker::inferGenericArgs(AST::FunctionCallExpr* node, AST::FunctionDeclaration* tmpl) {
+    const std::string& name = tmpl->name;
+    if (node->arguments.size() != tmpl->parameters.size()) {
+        emit("E2008", "wrong number of arguments to '" + name + "': expected " +
+                          std::to_string(tmpl->parameters.size()) + ", got " +
+                          std::to_string(node->arguments.size()),
+             node, "");
+        return false;
+    }
+    const auto& params = tmpl->genericParams;
+    auto isParam = [&](const std::string& s) {
+        return std::find(params.begin(), params.end(), s) != params.end();
+    };
+    std::map<std::string, Types::TypeRef> bound;
+    std::set<std::string> fromLiteral;   // bound only by a literal: a real type wins
+    std::string conflict;
+
+    // Matches a parameter's type spelling against an argument's type, binding
+    // the generic parameters it mentions as `T`, `T*`, `T[]` or `T[N]`. Other
+    // shapes (`Vector<T>`, tuples, func types) bind nothing.
+    std::function<void(std::string, Types::TypeRef, bool)> unify =
+        [&](std::string sp, Types::TypeRef t, bool literal) {
+            if (!t || t->isError()) return;
+            if (sp.rfind("volatile", 0) == 0) sp = sp.substr(8);
+            if (isParam(sp)) {
+                auto it = bound.find(sp);
+                if (it == bound.end() || (fromLiteral.count(sp) && !literal)) {
+                    bound[sp] = t;
+                    if (literal) fromLiteral.insert(sp);
+                    else fromLiteral.erase(sp);
+                } else if (!Types::TypeContext::equals(it->second, t) && !literal) {
+                    // Two integers of one signedness unify to the wider one, as
+                    // the call will widen the narrower argument.
+                    Types::TypeRef old = it->second;
+                    if (old->kind == Types::Kind::Int && t->kind == Types::Kind::Int &&
+                        old->isSigned == t->isSigned) {
+                        if (t->bitWidth > old->bitWidth) it->second = t;
+                    } else if (conflict.empty()) {
+                        conflict = "'" + sp + "' is both " + types_.toString(old) +
+                                   " and " + types_.toString(t);
+                    }
+                }
+                return;
+            }
+            if (sp.size() > 1 && sp.back() == '*' && t->kind == Types::Kind::Pointer) {
+                unify(sp.substr(0, sp.size() - 1), t->element, false);
+            } else if (sp.size() > 2 && sp.compare(sp.size() - 2, 2, "[]") == 0 &&
+                       (t->kind == Types::Kind::Slice || t->kind == Types::Kind::Array)) {
+                unify(sp.substr(0, sp.size() - 2), t->element, false);
+            } else if (sp.size() > 2 && sp.back() == ']' && t->kind == Types::Kind::Array) {
+                const size_t open = sp.rfind('[');
+                if (open != std::string::npos) unify(sp.substr(0, open), t->element, false);
+            }
+        };
+
+    for (size_t i = 0; i < node->arguments.size(); ++i) {
+        std::string spelling;
+        for (char c : tmpl->parameters[i].type) {
+            if (c != ' ') spelling.push_back(c);
+        }
+        const AST::NodePtr& arg = node->arguments[i];
+        const bool literal = isIntLiteral(arg) ||
+                             (arg && arg->nodeType() == AST::NodeType::FloatLiteral);
+        unify(spelling, arg ? checkExpr(arg) : nullptr, literal);
+    }
+
+    if (!conflict.empty()) {
+        emit("E2025", "cannot infer the type arguments of '" + name + "': " + conflict,
+             node, "write them explicitly, e.g. " + name + "<...>(...)");
+        return false;
+    }
+    std::vector<std::string> args;
+    for (const auto& g : params) {
+        auto it = bound.find(g);
+        if (it == bound.end()) {
+            emit("E2025", "cannot infer type argument '" + g + "' of generic function '" +
+                              name + "' from its arguments",
+                 node, "write it explicitly: " + name + "<...>(...)");
+            return false;
+        }
+        args.push_back(types_.toString(it->second));
+    }
+    node->genericArgs = std::move(args);
+    return true;
+}
 
     Types::TypeRef Checker::checkCall(AST::FunctionCallExpr* node) {
     if (!node) return types_.errorType();
@@ -1790,7 +2152,10 @@ Types::TypeRef Checker::checkShift(AST::ShiftOperationExpr* node) {
                 // A local of that name is a value, not a module: `io.flush()` on a
                 // variable `io` stays a UFCS call even if some module is `io`.
                 if (!lookupLocal(objIdent)) {
+                    // `import std::str as s`: `s` names the module outright.
+                    if (importAliases_.count(objIdent)) isModuleObject = true;
                     for (const auto& imp : moduleImports_) {
+                        if (isModuleObject) break;
                         // `import wasi::io` may be qualified by either end of its
                         // path: `io.println` or `wasi.println`.
                         const auto last = imp.rfind("::");
@@ -1832,7 +2197,7 @@ Types::TypeRef Checker::checkShift(AST::ShiftOperationExpr* node) {
                                     idCallee->name = name;
                                     idCallee->range = m->range;
                                     node->arguments.insert(node->arguments.begin(), m->object);
-                                    node->callee = idCallee;
+                                    replaceNode(node->callee, idCallee);
                                     return checkCall(node);
                                 }
                             }
@@ -1873,7 +2238,7 @@ Types::TypeRef Checker::checkShift(AST::ShiftOperationExpr* node) {
                                           st->name + "." + variant->name +
                                           "' has type " + types_.toString(at) +
                                           ", expected " + types_.toString(pt),
-                             node->arguments[i].get(), "");
+                             node->arguments[i].get(), funcValueHint(pt, at));
                     }
                 }
             }
@@ -1900,6 +2265,19 @@ Types::TypeRef Checker::checkShift(AST::ShiftOperationExpr* node) {
         for (auto& a : node->genericArgs) {
             for (const auto& [g, gt] : currentSubst_) {
                 if (gt) a = substituteSpelling(a, g, types_.toString(gt));
+            }
+        }
+    }
+
+    // A generic function called without type arguments: infer them from the
+    // arguments, then continue exactly as if they had been written.
+    if (calleeNode && calleeNode->nodeType() == AST::NodeType::IdentifierExpr &&
+        node->genericArgs.empty() && lookupLocal(name) == nullptr) {
+        auto tIt = genericTemplates_.find(name);
+        if (tIt != genericTemplates_.end() &&
+            functionTable_.find(name) == functionTable_.end()) {
+            if (!inferGenericArgs(node, tIt->second)) {
+                return record(node, types_.errorType());
             }
         }
     }
@@ -1956,13 +2334,14 @@ Types::TypeRef Checker::checkShift(AST::ShiftOperationExpr* node) {
                                             ? checkExpr(node->arguments[i])
                                             : types_.errorType();
                     Types::TypeRef pt = paramTypes[i];
+                    at = coerceToClosure(node->arguments[i], pt, at);
                     if (at && pt && !at->isError() && !pt->isError() &&
                         !isAssignable(pt, at, node->arguments[i]) &&
                         !isSliceInitializer(pt, at, node->arguments[i])) {
                         emit("E2009", "argument " + std::to_string(i + 1) + " to '" +
                                           name + "' has type " + types_.toString(at) +
                                           ", expected " + types_.toString(pt),
-                             node->arguments[i].get(), "");
+                             node->arguments[i].get(), funcValueHint(pt, at));
                     }
                 }
             }
@@ -2018,6 +2397,7 @@ Types::TypeRef Checker::checkShift(AST::ShiftOperationExpr* node) {
                                                 ? checkExpr(node->arguments[i])
                                                 : types_.errorType();
                         Types::TypeRef pt = ci.constructorParams[i];
+                        at = coerceToClosure(node->arguments[i], pt, at);
                         if (at && pt && !at->isError() && !pt->isError() &&
                             !isAssignable(pt, at, node->arguments[i]) &&
                             !isSliceInitializer(pt, at, node->arguments[i])) {
@@ -2025,7 +2405,7 @@ Types::TypeRef Checker::checkShift(AST::ShiftOperationExpr* node) {
                                               " to constructor '" + name +
                                               "' has type " + types_.toString(at) +
                                               ", expected " + types_.toString(pt),
-                                 node->arguments[i].get(), "");
+                                 node->arguments[i].get(), funcValueHint(pt, at));
                         }
                     }
                 }
@@ -2040,13 +2420,8 @@ Types::TypeRef Checker::checkShift(AST::ShiftOperationExpr* node) {
         for (const auto& ci : result_.classes) {
             if (ci.name == name) {
                 if (!ci.constructorMangled.empty()) {
-                    if (node->arguments.size() != ci.constructorParams.size()) {
-                        emit("E2008", "wrong number of arguments to constructor '" +
-                                          name + "': expected " +
-                                          std::to_string(ci.constructorParams.size()) +
-                                          ", got " + std::to_string(node->arguments.size()),
-                             node, "");
-                    }
+                    checkCallArguments(node, "constructor '" + name + "'",
+                                       ci.constructorParams, 0);
                 }
                 return record(node, types_.namedType(Types::Kind::Class, name));
             }
@@ -2080,6 +2455,9 @@ Types::TypeRef Checker::checkShift(AST::ShiftOperationExpr* node) {
                         auto it = ci.methodMangled.find(name);
                         if (it != ci.methodMangled.end()) {
                             if (const FunctionInfo* fn = findFunctionByMangled(it->second)) {
+                                // paramTypes[0] is `this`.
+                                checkCallArguments(node, "method '" + name + "'",
+                                                   fn->paramTypes, 1);
                                 return record(node, fn->returnType ? fn->returnType
                                                                    : types_.voidType());
                             }
@@ -2108,7 +2486,7 @@ Types::TypeRef Checker::checkShift(AST::ShiftOperationExpr* node) {
                                     idCallee->name = name;
                                     idCallee->range = m->range;
                                     node->arguments.insert(node->arguments.begin(), m->object);
-                                    node->callee = idCallee;
+                                    replaceNode(node->callee, idCallee);
                                     return checkCall(node);
                                 }
                             }
@@ -2167,19 +2545,42 @@ Types::TypeRef Checker::checkShift(AST::ShiftOperationExpr* node) {
         if (calleeNode && calleeNode->nodeType() == AST::NodeType::MemberAccess) {
             auto* m = static_cast<AST::MemberAccessExpr*>(calleeNode);
             if (m->object && m->object->nodeType() == AST::NodeType::IdentifierExpr) {
-                preferModule = static_cast<AST::IdentifierExpr*>(m->object.get())->name;
+                preferModule = resolveModuleQualifier(
+                    static_cast<AST::IdentifierExpr*>(m->object.get())->name);
             }
         } else if (calleeNode &&
                    calleeNode->nodeType() == AST::NodeType::IdentifierExpr) {
             preferModule = result_.moduleName;
         }
+        bool preferred = false;
         if (!preferModule.empty()) {
             const std::string wanted = Sema::mangleFunction(preferModule, name);
             for (auto cand = range.first; cand != range.second; ++cand) {
                 if (cand->second.mangledName == wanted) {
                     fn = &cand->second;
+                    preferred = true;
                     break;
                 }
+            }
+        }
+        // A bare call that no definition of this module claims, but that two
+        // imported modules both export: the first import wins, so the result
+        // depends on the order of the imports. Say so.
+        if (!preferred && calleeNode &&
+            calleeNode->nodeType() == AST::NodeType::IdentifierExpr) {
+            std::set<std::string> owners;
+            for (auto cand = range.first; cand != range.second; ++cand) {
+                const std::string& m = cand->second.mangledName.empty()
+                                           ? cand->second.name : cand->second.mangledName;
+                owners.insert(m);
+            }
+            if (owners.size() > 1 && !alreadyErrored(node)) {
+                std::string list;
+                for (const auto& o : owners) list += (list.empty() ? "" : ", ") + o;
+                emitWarning("W2002", "call to '" + name + "' is ambiguous: " + list +
+                                         " all match; using " +
+                                         (fn->mangledName.empty() ? fn->name : fn->mangledName),
+                            node, "qualify the call with its module, e.g. module." + name + "(...)");
             }
         }
     }
@@ -2194,13 +2595,14 @@ Types::TypeRef Checker::checkShift(AST::ShiftOperationExpr* node) {
             Types::TypeRef at = node->arguments[i] ? checkExpr(node->arguments[i])
                                                    : types_.errorType();
             Types::TypeRef pt = fn->paramTypes[i];
+            at = coerceToClosure(node->arguments[i], pt, at);
             if (at && pt && !at->isError() && !pt->isError() &&
                 !isAssignable(pt, at, node->arguments[i]) &&
                 !isSliceInitializer(pt, at, node->arguments[i])) {
                 emit("E2009", "argument " + std::to_string(i + 1) + " to '" + name +
                                   "' has type " + types_.toString(at) + ", expected " +
                                   types_.toString(pt),
-                     node->arguments[i].get(), "");
+                     node->arguments[i].get(), funcValueHint(pt, at));
             }
         }
     }
@@ -2388,14 +2790,14 @@ Types::TypeRef Checker::checkBuiltin(AST::BuiltinCallExpr* node) {
                             lit->fieldValues.push_back({f.first, cloneOf(member(f.first))});
                         }
                     }
-                    node->lowered = lit;
+                    replaceNode(node->lowered, lit);
                 } else if (t->kind == Types::Kind::Tuple) {
                     auto lit = std::make_shared<AST::TupleLiteral>();
                     lit->range = node->range;
                     for (size_t i = 0; i < t->params.size(); ++i) {
                         lit->elements.push_back(cloneOf(member(std::to_string(i))));
                     }
-                    node->lowered = lit;
+                    replaceNode(node->lowered, lit);
                 } else {
                     auto lit = std::make_shared<AST::ArrayLiteral>();
                     lit->range = node->range;
@@ -2411,7 +2813,7 @@ Types::TypeRef Checker::checkBuiltin(AST::BuiltinCallExpr* node) {
                         m->range = node->range;
                         lit->elements.push_back(cloneOf(m));
                     }
-                    node->lowered = lit;
+                    replaceNode(node->lowered, lit);
                 }
                 Types::TypeRef lt = checkExpr(node->lowered);
                 // An array literal is typed from its first element; it is t.
@@ -2449,7 +2851,7 @@ Types::TypeRef Checker::checkBuiltin(AST::BuiltinCallExpr* node) {
                 auto call = std::make_shared<AST::FunctionCallExpr>();
                 call->callee = member;
                 call->range = node->range;
-                node->lowered = call;
+                replaceNode(node->lowered, call);
                 checkExpr(node->lowered);
             }
             return record(node, t);
@@ -2467,7 +2869,7 @@ Types::TypeRef Checker::checkBuiltin(AST::BuiltinCallExpr* node) {
             auto deref = std::make_shared<AST::DereferenceExpr>();
             deref->operand = node->arguments.front();
             deref->range = node->range;
-            node->lowered = deref;
+            replaceNode(node->lowered, deref);
             checkExpr(node->lowered);
             return record(node, t->element);
         }
@@ -2490,7 +2892,7 @@ Types::TypeRef Checker::checkBuiltin(AST::BuiltinCallExpr* node) {
             assign->value = node->arguments[1];
             assign->initializes = true;
             assign->range = node->range;
-            node->lowered = assign;
+            replaceNode(node->lowered, assign);
             checkAssignment(assign.get());
             return record(node, types_.voidType());
         }
@@ -2523,7 +2925,17 @@ Types::TypeRef Checker::checkCast(AST::CastExpr* node) {
         return t && (t->kind == Types::Kind::Pointer || t->kind == Types::Kind::Text ||
                      t->kind == Types::Kind::Function);
     };
-    bool reinterpreting = isPtrish(from) || isPtrish(to);
+    // Closures and objects are pointers underneath: a cast that makes one from
+    // anything else (an integer, a pointer, a closure of another signature)
+    // forges it, and calling a forged closure jumps wherever its bits say.
+    auto isHandle = [](Types::TypeRef t) {
+        return t && (t->kind == Types::Kind::Closure || t->kind == Types::Kind::Object);
+    };
+    bool forgesHandle = from && from->kind != Types::Kind::Error &&
+                        (isHandle(from) || isHandle(to)) && !Types::TypeContext::equals(from, to) &&
+                        !(from && to && from->kind == Types::Kind::Object &&
+                          to->kind == Types::Kind::Object);
+    bool reinterpreting = isPtrish(from) || isPtrish(to) || forgesHandle;
     if (reinterpreting && !inUnsafe_) {
         emit("E2013", "cast<" + node->targetType + "> requires an unsafe context", node,
              "pointer casts must be inside `unsafe { ... }` or an unsafe(on) function");
@@ -2816,6 +3228,13 @@ void transformCaptureList(AST::NodeList& body,
 
 Types::TypeRef Checker::checkLambda(AST::LambdaExpr* node) {
     if (!node || !node->function) return record(node, types_.errorType());
+    // Lifting rewrites the function (a capturing lambda gains an `__env`
+    // parameter and its body reads captures through it), so a lambda is lifted
+    // once; checking it again (call arguments are checked twice) reuses that.
+    {
+        auto seen = result_.exprTypes.find(node);
+        if (seen != result_.exprTypes.end() && seen->second) return seen->second;
+    }
     AST::FunctionDeclaration* fn = node->function.get();
 
     std::vector<Types::TypeRef> paramTypes;
@@ -2866,8 +3285,10 @@ Types::TypeRef Checker::checkLambda(AST::LambdaExpr* node) {
     Types::TypeRef envStructType = nullptr;
     Types::TypeRef envPtrType = nullptr;
 
-    if (!node->captures.empty()) {
-        // Create an environment struct for the captured variables
+    node->isClosure = !node->captures.empty() || node->forceClosure;
+    if (node->isClosure) {
+        // Create an environment struct for the captured variables (only the
+        // code pointer when a forced closure captures nothing)
         static int envCounter = 0;
         std::string envName = "__closure_env_" + std::to_string(envCounter++);
         node->envStructName = envName;
@@ -2957,7 +3378,7 @@ Types::TypeRef Checker::checkLambda(AST::LambdaExpr* node) {
         result_.functions.push_back(std::move(info));
     }
 
-    return record(node, node->captures.empty()
+    return record(node, !node->isClosure
                              ? types_.functionType(paramTypes, ret)
                              : types_.closureType(types_.functionType(
                                    std::vector<Types::TypeRef>(paramTypes.begin() + 1, paramTypes.end()),
@@ -3142,13 +3563,34 @@ Types::TypeRef Checker::checkMember(AST::MemberAccessExpr* node) {
     }
     if (objType && (objType->kind == Types::Kind::Struct ||
                     objType->kind == Types::Kind::Class)) {
+        bool knownLayout = false;
         for (const auto& s : result_.structs) {
             if (s.name == objType->name) {
+                knownLayout = true;
                 for (const auto& f : s.fields) {
                     if (f.first == member) {
                         return record(node, f.second ? f.second : types_.errorType());
                     }
                 }
+            }
+        }
+        // Not a field. A method or a free function reached through UFCS
+        // (`obj.f` as a callee) is resolved by the call; anything else is a
+        // misspelt field, which used to compile and fail only in the backend
+        // ("selector: unknown field").
+        if (knownLayout && !node->computed && !member.empty()) {
+            bool callable = functionTable_.count(member) != 0;
+            for (const auto& ci : result_.classes) {
+                if (ci.name == objType->name &&
+                    (ci.methodMangled.count(member) || ci.operatorMangled.count(member))) {
+                    callable = true;
+                }
+            }
+            if (!callable) {
+                emit("E2007", std::string(objType->kind == Types::Kind::Class ? "class" : "struct") +
+                                  " '" + objType->name + "' has no field '" + member + "'",
+                     node, "");
+                return record(node, types_.errorType());
             }
         }
     }
@@ -3170,6 +3612,20 @@ Types::TypeRef Checker::checkMember(AST::MemberAccessExpr* node) {
     }
     if (objType && objType->kind == Types::Kind::Object && !node->computed) {
         return record(node, types_.objectType());
+    }
+    // A scalar has no members (`text` has no `.len`: that is str.len). This
+    // used to type as an error without saying so, and the backend then failed
+    // with "unknown field". A free function of that name is a UFCS callee.
+    if (objType && !objType->isError() && !node->computed && !member.empty() &&
+        (objType->kind == Types::Kind::Int || objType->kind == Types::Kind::Float ||
+         objType->kind == Types::Kind::Bool || objType->kind == Types::Kind::Text ||
+         objType->kind == Types::Kind::Enum) &&
+        functionTable_.count(member) == 0) {
+        emit("E2007", "a value of type " + types_.toString(objType) + " has no member '" +
+                          member + "'",
+             node, objType->kind == Types::Kind::Text && member == "len"
+                       ? "text is a pointer; use str.len (std::str) for its length"
+                       : "");
     }
     return record(node, types_.errorType());
 }

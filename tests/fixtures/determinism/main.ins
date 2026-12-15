@@ -1,0 +1,10 @@
+import helper
+import std::io
+import std::string
+import std::vec
+
+fun main() -> i32 {
+    Vector<String> v = helper.names()
+    io.println(v.get_ptr(0).cstr())
+    return cast<i32>(v.len())
+}

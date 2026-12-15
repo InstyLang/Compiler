@@ -1,0 +1,94 @@
+module main
+
+// Generated: std::string String edits and queries and std::str helpers,
+// checked against Python's str; run-time vs compile-time @hash.
+
+import std::string
+import std::str
+
+fun main() -> i32 {
+    String s = String()
+    if true {
+        String t = s.substring(0, 2)
+        if !t.equals("") { return 1 }
+        if t.len() != 0 { return 2 }
+    }
+    if s.len() != 0 { return 3 }
+    s.append("")
+    s.append(" 1b")
+    if s.find("") != 0 { return 4 }
+    if s.contains("") != true { return 5 }
+    if s.hash() != @hash(" 1b") { return 6 }
+    if s.hash() != @hash(" 1b") { return 7 }
+    if s.byte_at(1) != 49 { return 8 }
+    if s.len() != 3 { return 9 }
+    s.append("b0xa1x")
+    s.push(120)
+    if s.hash() != @hash(" 1bb0xa1xx") { return 10 }
+    if s.byte_at(7) != 49 { return 11 }
+    if s.find("a0") != (0 - 1) { return 12 }
+    if s.contains("a0") != false { return 13 }
+    if s.hash() != @hash(" 1bb0xa1xx") { return 14 }
+    if true {
+        String c = s.clone()
+        c.append(" ")
+        if !c.equals(" 1bb0xa1xx ") { return 15 }
+    }
+    if !s.equals(" 1bb0xa1xx") { return 16 }
+    s.append("bz1-")
+    s.append("y19")
+    s.append("cza1b")
+    s.append_int((0 - 9223372036854775807 - 1))
+    s.push(98)
+    s.push(121)
+    s.append_int((0 - 45))
+    if !s.equals(" 1bb0xa1xxbz1-y19cza1b-9223372036854775808by-45") { return 17 }
+    if true {
+        String c = s.clone()
+        c.append("1xy")
+        if !c.equals(" 1bb0xa1xxbz1-y19cza1b-9223372036854775808by-451xy") { return 18 }
+    }
+    if !s.equals(" 1bb0xa1xxbz1-y19cza1b-9223372036854775808by-45") { return 19 }
+    s.clear()
+    if s.hash() != @hash("") { return 20 }
+    if true {
+        String c = s.clone()
+        c.append("acy")
+        if !c.equals("acy") { return 21 }
+    }
+    if !s.equals("") { return 22 }
+    s.append_int(123456789)
+    s.append("ac yc")
+    s.push(98)
+    if true {
+        String t = s.substring(16, 10)
+        if !t.equals("") { return 23 }
+        if t.len() != 0 { return 24 }
+    }
+    s.append("a-bcab")
+    text t = s.cstr()
+    if str.len(t) != 21 { return 25 }
+    if str.cmp(t, "0-bbc0xx") != 1 { return 26 }
+    if str.eq(t, "0-bbc0xx") != false { return 27 }
+    if str.index_of(t, 97) != 9 { return 28 }
+    if str.last_index_of(t, 97) != 19 { return 29 }
+    if str.count_byte(t, 97) != 3 { return 30 }
+    if str.index_of(t, 98) != 14 { return 31 }
+    if str.last_index_of(t, 98) != 20 { return 32 }
+    if str.count_byte(t, 98) != 3 { return 33 }
+    if str.index_of(t, 32) != 11 { return 34 }
+    if str.last_index_of(t, 32) != 11 { return 35 }
+    if str.count_byte(t, 32) != 1 { return 36 }
+    if str.index_of(t, 122) != (0 - 1) { return 37 }
+    if str.last_index_of(t, 122) != (0 - 1) { return 38 }
+    if str.count_byte(t, 122) != 0 { return 39 }
+    if str.index_of(t, 45) != 16 { return 40 }
+    if str.last_index_of(t, 45) != 16 { return 1 }
+    if str.count_byte(t, 45) != 1 { return 2 }
+    if "<${t}>" != "<123456789ac ycba-bcab>" { return 3 }
+    if str.to_i64("-873873280188") != (0 - 873873280188) { return 4 }
+    if str.to_i64("42") != 42 { return 5 }
+    if str.to_i64("1") != 1 { return 6 }
+    if str.to_i64("1") != 1 { return 7 }
+    return 42
+}

@@ -1,0 +1,46 @@
+module main
+
+// String literals inside `${...}`: plain, holding braces, quotes and escapes,
+// char literals, and an interpolated string nested in an interpolation.
+
+import std::str
+import std::string
+
+fun tag(text s) -> text {
+    return s
+}
+
+fun count(text s) -> i64 {
+    return str.len(s)
+}
+
+fun same(text a, text b) -> bool {
+    return str.eq(a, b)
+}
+
+fun main() -> i32 {
+    text a = "<${tag("x")}>"
+    if !same(a, "<x>") { return 1 }
+
+    text b = "[${tag("{}")}]"                    // braces inside the inner literal
+    if !same(b, "[{}]") { return 2 }
+
+    text c = "${count("a\"b")}"                  // an escaped quote inside
+    if !same(c, "3") { return 3 }
+
+    text d = "${count("tab\there")}"             // escapes reach the inner literal
+    if !same(d, "8") { return 4 }
+
+    u8 brace = '}'
+    text e = "${brace == '}'}"                   // a char literal holding '}'
+    if !same(e, "true") { return 5 }
+
+    i64 n = 7
+    text f = "outer ${tag("inner $n")} end"     // interpolation in the inner literal
+    if !same(f, "outer inner 7 end") { return 6 }
+
+    text g = "${n + 1} and ${tag("two")}"
+    if !same(g, "8 and two") { return 7 }
+
+    return 42
+}

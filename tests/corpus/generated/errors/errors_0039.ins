@@ -1,0 +1,13 @@
+module main
+
+// expect-error: E2024
+
+class Buf {
+    i64 n
+    destructor() -> void { }
+}
+fun main() -> i32 {
+    Buf[2] bufs
+    for b in bufs { }
+    return 0
+}

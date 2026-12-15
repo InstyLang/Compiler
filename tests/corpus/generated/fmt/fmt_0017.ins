@@ -1,0 +1,110 @@
+module main
+
+// Generated: string interpolation of every integer width, bool,
+// f64 (%.6f), u8 bytes, text and expressions.
+
+fun main() -> i32 {
+    u8 v0 = 98
+    if "($v0)" != "(b)" { return 1 }
+    i64 a1 = (0 - 56)
+    i64 b1 = 62
+    if "s=${a1 + b1} p=${a1 * b1}" != "s=6 p=-3472" { return 2 }
+    f64 v2 = 1335862553.9296987
+    if "$v2" != "1335862553.929699" { return 3 }
+    i32 a3 = (0 - 2147483647 - 1)
+    bool b3 = false
+    u64 c3 = 0xffffffffffffff00
+    if "$a3,$b3,$c3" != "-2147483648,false,18446744073709551360" { return 4 }
+    bool v4 = false
+    if "[$v4]" != "[false]" { return 5 }
+    i32 a5 = (0 - 145)
+    bool b5 = true
+    u64 c5 = 0x8290f09299bc024b
+    if "$a5,$b5,$c5" != "-145,true,9408284134012093003" { return 6 }
+    u8 v6 = 46
+    if "($v6)" != "(.)" { return 7 }
+    u64 h7 = 0x0000000000002a5c
+    i16 v7 = cast<i16>(h7)
+    if "<$v7>" != "<10844>" { return 8 }
+    f64 v8 = -2.3599882960741463e+18
+    if "$v8" != "-2359988296074146304.000000" { return 9 }
+    bool v9 = false
+    if "[$v9]" != "[false]" { return 10 }
+    bool v10 = false
+    if "[$v10]" != "[false]" { return 11 }
+    bool v11 = true
+    if "[$v11]" != "[true]" { return 12 }
+    u8 v12 = 104
+    if "($v12)" != "(h)" { return 13 }
+    i64 a13 = 231
+    i64 b13 = (0 - 871)
+    if "s=${a13 + b13} p=${a13 * b13}" != "s=-640 p=-201201" { return 14 }
+    f64 v14 = 3.665030562721103e-07
+    if "$v14" != "0.000000" { return 15 }
+    u64 h15 = 0x0000000027b469c0
+    u32 v15 = cast<u32>(h15)
+    if "<$v15>" != "<666134976>" { return 16 }
+    u64 h16 = 0x95579da69ad8bff0
+    i64 v16 = cast<i64>(h16)
+    if "<$v16>" != "<-7685500900196433936>" { return 17 }
+    u8 v17 = 69
+    if "($v17)" != "(E)" { return 18 }
+    i32 a18 = (0 - 1045973465)
+    bool b18 = true
+    u64 c18 = 0xfffffffffffffffe
+    if "$a18,$b18,$c18" != "-1045973465,true,18446744073709551614" { return 19 }
+    u64 h19 = 0x00000000fffffffe
+    u32 v19 = cast<u32>(h19)
+    if "<$v19>" != "<4294967294>" { return 20 }
+    u64 h20 = 0x0000000000000060
+    i8 v20 = cast<i8>(h20)
+    if "<$v20>" != "<96>" { return 21 }
+    i64 a21 = (0 - 237)
+    i64 b21 = (0 - 673)
+    if "s=${a21 + b21} p=${a21 * b21}" != "s=-910 p=159501" { return 22 }
+    i64 a22 = (0 - 185)
+    i64 b22 = (0 - 475)
+    if "s=${a22 + b22} p=${a22 * b22}" != "s=-660 p=87875" { return 23 }
+    text v23 = "1zb _cy1z"
+    if "{$v23}" != "{1zb _cy1z}" { return 24 }
+    text v24 = "xbx"
+    if "{$v24}" != "{xbx}" { return 25 }
+    text v25 = "z9zyc--9"
+    if "{$v25}" != "{z9zyc--9}" { return 26 }
+    f64 v26 = -8.253917683399661e-07
+    if "$v26" != "-0.000001" { return 27 }
+    u64 h27 = 0x1bc8b20e4730d5b7
+    i64 v27 = cast<i64>(h27)
+    if "<$v27>" != "<2002045808759854519>" { return 28 }
+    f64 v28 = -57714557772.46271
+    if "$v28" != "-57714557772.462708" { return 29 }
+    u64 h29 = 0xffffffffa01b8783
+    i32 v29 = cast<i32>(h29)
+    if "<$v29>" != "<-1608808573>" { return 30 }
+    text v30 = "y9b90bxbb9 "
+    if "{$v30}" != "{y9b90bxbb9 }" { return 31 }
+    text v31 = "_9"
+    if "{$v31}" != "{_9}" { return 32 }
+    u64 h32 = 0x0000000000001f3e
+    i16 v32 = cast<i16>(h32)
+    if "<$v32>" != "<7998>" { return 33 }
+    text v33 = "a-0"
+    if "{$v33}" != "{a-0}" { return 34 }
+    i32 a34 = 1207584515
+    bool b34 = true
+    u64 c34 = 0xffffffffffffff55
+    if "$a34,$b34,$c34" != "1207584515,true,18446744073709551445" { return 35 }
+    text v35 = "bxx 9_z_c "
+    if "{$v35}" != "{bxx 9_z_c }" { return 36 }
+    u64 h36 = 0x000000000000fbef
+    u16 v36 = cast<u16>(h36)
+    if "<$v36>" != "<64495>" { return 37 }
+    u64 h37 = 0x000000009d3e9b62
+    u32 v37 = cast<u32>(h37)
+    if "<$v37>" != "<2638125922>" { return 38 }
+    bool v38 = false
+    if "[$v38]" != "[false]" { return 39 }
+    text v39 = ""
+    if "{$v39}" != "{}" { return 40 }
+    return 42
+}

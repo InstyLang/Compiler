@@ -1,0 +1,2611 @@
+// Insty stage1: parser.
+//
+// Tokens to the syntax tree (ast.ins), ported function by function from the C++
+// parser (src/parser/), so that `--dump-ast` output is identical, error
+// recovery included. Two parts of the C++ parser are not ported because they do
+// not shape the tree: the symbol table (scopes_, used by the LSP) and the
+// predeclaration pass that fills it.
+//
+// Like the C++ parser this one rewrites its token vector in one place: a `>>`
+// that closes two generic argument lists is split into two `>` tokens.
+
+module parser
+
+import std::parse
+import std::string
+import std::vec
+import ast
+import ast_clone
+import lexer
+
+// Whether `Name {` may start a struct literal. Off while parsing an `if`/
+// `while`/`for`/`switch` header (where `{` opens the body), back on inside
+// parentheses. Shared with the parsers of interpolation fragments, as the C++
+// global is.
+bool allow_struct_literal = true
+
+fun eof_token() -> Token {
+    return Token{ kind: TEndOfFile, start: 0, end: 0, line: 1, column: 1, vstart: 0, vlen: 0 }
+}
+
+fun tstr(Token t) -> Str {
+    return Str{ off: t.vstart, len: t.vlen }
+}
+
+fun rng(Token s, Token e) -> Range {
+    Range r = Range{ so: s.start, eo: e.end, sl: s.line, sc: s.column, el: e.line, ec: e.column }
+    if r.eo < r.so {
+        r.eo = r.so
+    }
+    return r
+}
+
+// --- literal values ------------------------------------------------------------
+
+// C++ parseIntegerValue: strtoull (base 16 after 0x, else 10) of the digits with
+// `_` removed, saturating on overflow, stopping at the first other character.
+fun parse_integer_value(Arena* a, Str raw) -> i64 {
+    String clean = String()
+    for i in 0..raw.len {
+        u8 c = a.at(raw.off + i)
+        if c != '_' { clean.push(c) }
+    }
+    i64 i = 0
+    u64 base = 10
+    if clean.len() > 2 && clean.byte_at(0) == '0' &&
+        (clean.byte_at(1) == 'x' || clean.byte_at(1) == 'X') {
+        base = 16
+        i = 2
+    }
+    u64 acc = 0
+    bool over = false
+    while i < clean.len() {
+        u8 c = clean.byte_at(i)
+        u64 d = 99
+        if c >= '0' && c <= '9' {
+            d = cast<u64>(c - '0')
+        } else if base == 16 && c >= 'a' && c <= 'f' {
+            d = cast<u64>(c - 'a') + 10
+        } else if base == 16 && c >= 'A' && c <= 'F' {
+            d = cast<u64>(c - 'A') + 10
+        }
+        if d >= base { break }
+        if !over {
+            u64 max = cast<u64>(0 - 1)
+            if acc > (max - d) / base {
+                over = true
+            } else {
+                acc = acc * base + d
+            }
+        }
+        i++
+    }
+    if over { return 0 - 1 }               // ULLONG_MAX as long long
+    return cast<i64>(acc)
+}
+
+// C++ parseInteger128: the full 128-bit value, clamping to all ones on overflow.
+fun parse_integer128(Arena* a, Str raw) -> u128 {
+    String clean = String()
+    for i in 0..raw.len {
+        u8 c = a.at(raw.off + i)
+        if c != '_' { clean.push(c) }
+    }
+    i64 i = 0
+    u128 base = 10
+    if clean.len() > 2 && clean.byte_at(0) == '0' &&
+        (clean.byte_at(1) == 'x' || clean.byte_at(1) == 'X') {
+        base = 16
+        i = 2
+    }
+    u128 limit = 0
+    limit = limit - 1
+    u128 acc = 0
+    while i < clean.len() {
+        u8 c = clean.byte_at(i)
+        u128 d = 99
+        if c >= '0' && c <= '9' {
+            d = cast<u128>(c - '0')
+        } else if base == 16 && c >= 'a' && c <= 'f' {
+            d = cast<u128>(c - 'a') + 10
+        } else if base == 16 && c >= 'A' && c <= 'F' {
+            d = cast<u128>(c - 'A') + 10
+        } else {
+            break
+        }
+        if d >= base { break }
+        if acc > (limit - d) / base {
+            acc = limit
+        } else {
+            acc = acc * base + d
+        }
+        i++
+    }
+    return acc
+}
+
+fun parse_float(Arena* a, Str raw) -> f64 {
+    String clean = String()
+    for i in 0..raw.len {
+        u8 c = a.at(raw.off + i)
+        if c != '_' { clean.push(c) }
+    }
+    return parse.f64(clean.cstr())
+}
+
+export fun is_primitive(Arena* a, Str s) -> bool {
+    return a.eq(s, "void") || a.eq(s, "bool") || a.eq(s, "text") || a.eq(s, "i8") ||
+        a.eq(s, "i16") || a.eq(s, "i32") || a.eq(s, "i64") || a.eq(s, "i128") ||
+        a.eq(s, "u8") || a.eq(s, "u16") || a.eq(s, "u32") || a.eq(s, "u64") ||
+        a.eq(s, "u128") || a.eq(s, "f16") || a.eq(s, "f32") || a.eq(s, "f64") ||
+        a.eq(s, "f128") || a.eq(s, "any") || a.eq(s, "object")
+}
+
+// --- the parser ---------------------------------------------------------------
+
+export class Parser {
+    Lexed* lx
+    Arena* arena
+    i64 index
+    bool panic
+    i64 lambda_counter
+    Vector<Diag>* diags
+
+    constructor(Lexed* lx, Vector<Diag>* diags) {
+        this.lx = lx
+        this.arena = lx.arena
+        this.index = 0
+        this.panic = false
+        this.lambda_counter = 0
+        this.diags = diags
+    }
+
+    // --- tokens ---
+
+    fun count() -> i64 {
+        return this.lx.tokens.len()
+    }
+
+    fun current() -> Token {
+        if this.index >= this.count() { return eof_token() }
+        return this.lx.tokens.get(this.index)
+    }
+
+    fun peek(i64 ahead) -> Token {
+        i64 i = this.index + ahead
+        if i >= this.count() { return eof_token() }
+        return this.lx.tokens.get(i)
+    }
+
+    fun previous() -> Token {
+        if this.index == 0 || this.count() == 0 { return eof_token() }
+        i64 i = this.index - 1
+        if i >= this.count() { return this.lx.tokens.get(this.count() - 1) }
+        return this.lx.tokens.get(i)
+    }
+
+    fun at_end() -> bool {
+        return this.index >= this.count() || this.current().kind == TEndOfFile
+    }
+
+    fun advance() -> Token {
+        Token t = this.current()
+        if !this.at_end() { this.index++ }
+        return t
+    }
+
+    fun check(TK k) -> bool {
+        return this.current().kind == k
+    }
+
+    fun match(TK k) -> bool {
+        if this.check(k) {
+            this.advance()
+            return true
+        }
+        return false
+    }
+
+    fun cur_is(text s) -> bool {
+        return this.arena.eq(tstr(this.current()), s)
+    }
+
+    fun cur_str() -> Str {
+        return tstr(this.current())
+    }
+
+    fun skip_newlines() -> void {
+        while this.check(TNewline) {
+            this.advance()
+        }
+    }
+
+    fun consume_statement_end() -> void {
+        this.match(TSemicolon)
+        while this.check(TNewline) {
+            this.advance()
+        }
+    }
+
+    // `>>` closing two generic lists: make it `>` and insert a second `>`.
+    fun split_shr() -> void {
+        Token t = this.current()
+        t.kind = TGt
+        t.vlen = 1
+        this.lx.tokens.set(this.index, t)
+        Token second = t
+        second.column = second.column + 1
+        Vector<Token>* toks = &this.lx.tokens
+        i64 n = toks.len()
+        toks.push(toks.get(n - 1))
+        i64 j = n - 1
+        while j > this.index + 1 {
+            toks.set(j, toks.get(j - 1))
+            j--
+        }
+        toks.set(this.index + 1, second)
+    }
+
+    // --- diagnostics ---
+
+    fun error(text code, text message, text hint) -> void {
+        this.error_at(this.current(), code, message, hint)
+    }
+
+    fun error_at(Token t, text code, text message, text hint) -> void {
+        if this.panic { return }
+        this.panic = true
+        i64 length = t.end - t.start
+        if length <= 0 {
+            length = t.vlen
+            if length <= 0 { length = 1 }
+        }
+        Diag d = Diag{ level: DIAG_ERROR, code: code, message: message, hint: hint, line: t.line,
+                       column: t.column, length: length, offset: t.start }
+        this.diags.push(d)
+    }
+
+    fun expect(TK k, text code, text what) -> void {
+        if this.check(k) { return }
+        String* msg = new String()
+        msg.append("expected ")
+        msg.append(what)
+        this.error(code, msg.cstr(), "")
+    }
+
+    fun synchronize() -> void {
+        this.panic = false
+        while !this.at_end() {
+            if this.check(TNewline) || this.check(TSemicolon) {
+                this.advance()
+                return
+            }
+            if this.check(TRBrace) { return }
+            switch this.current().kind {
+                TKwFun | TKwStruct | TKwClass | TKwEnum | TKwImport | TKwSection |
+                TKwIf | TKwWhile | TKwLoop | TKwWhen | TKwSwitch | TKwReturn |
+                TKwUnsafe => return
+                _ => {}
+            }
+            this.advance()
+        }
+    }
+
+    // --- text helpers ---
+
+    fun append_str(String* sb, Str s) -> void {
+        for i in 0..s.len {
+            sb.push(this.arena.at(s.off + i))
+        }
+    }
+
+    fun finish(String* sb) -> Str {
+        return this.arena.add(sb.as_bytes())
+    }
+
+    // --- program ---
+
+    fun parse_program() -> Node {
+        ProgramN* root = new ProgramN()
+        if this.count() == 0 {
+            return Node.Program(root)
+        }
+        root.range = rng(this.lx.tokens.get(0), this.lx.tokens.get(this.count() - 1))
+
+        this.skip_newlines()
+        if this.check(TKwModule) {
+            this.advance()
+            if this.check(TIdentifier) {
+                String name = String()
+                this.append_str(&name, this.cur_str())
+                this.advance()
+                while this.check(TDot) && this.peek(1).kind == TIdentifier {
+                    this.advance()
+                    name.push('.')
+                    this.append_str(&name, this.cur_str())
+                    this.advance()
+                }
+                root.module_name = this.finish(&name)
+            } else {
+                this.error("E1100", "expected module name after 'module'",
+                           "module names are identifiers, e.g. `module io`")
+            }
+            this.consume_statement_end()
+        }
+
+        while !this.at_end() {
+            this.skip_newlines()
+            if this.at_end() { break }
+            i64 before = this.index
+            Node node = this.parse_top_level()
+            if !is_none(node) {
+                switch node {
+                    Import(imp) => {
+                        root.imports.push(imp.module_name)
+                        if imp.alias.len > 0 {
+                            root.alias_names.push(imp.alias)
+                            root.alias_modules.push(imp.module_name)
+                        }
+                    }
+                    _ => {}
+                }
+                root.body.push(node)
+            }
+            if this.index == before && !this.at_end() {
+                this.advance()
+            }
+            this.consume_statement_end()
+        }
+        return Node.Program(root)
+    }
+
+    // One whole expression (an interpolation fragment), or NoNode.
+    fun parse_expression_only() -> Node {
+        this.index = 0
+        this.panic = false
+        if this.count() == 0 { return Node.NoNode }
+        this.skip_newlines()
+        if this.at_end() { return Node.NoNode }
+        Node e = this.parse_expression()
+        this.skip_newlines()
+        if !this.at_end() { return Node.NoNode }
+        return e
+    }
+
+    fun parse_top_level() -> Node {
+        if this.check(TLBracket) {
+            Vector<Attr> attrs = this.parse_attributes()
+            this.skip_newlines()
+            if this.check(TKwFun) {
+                return this.parse_function(&attrs)
+            }
+            if this.check(TKwExtern) {
+                return this.parse_extern(&attrs)
+            }
+            if this.check(TKwStruct) {
+                this.advance()
+                return this.parse_struct(&attrs)
+            }
+            if this.check(TKwClass) {
+                this.advance()
+                return this.parse_class(&attrs)
+            }
+            if this.check(TKwEnum) {
+                return this.parse_enum()
+            }
+            this.error("E1400", "attributes must precede a declaration",
+                       "place [..] before fun/struct/class")
+            return Node.NoNode
+        }
+        Vector<Attr> none = Vector<Attr>()
+        switch this.current().kind {
+            TKwImport => return this.parse_import()
+            TKwFun => return this.parse_function(&none)
+            TKwExtern => return this.parse_extern(&none)
+            TKwExport => return this.parse_export()
+            TKwStruct => {
+                this.advance()
+                return this.parse_struct(&none)
+            }
+            TKwClass => {
+                this.advance()
+                return this.parse_class(&none)
+            }
+            TKwEnum => return this.parse_enum()
+            TKwType => return this.parse_type_alias()
+            TKwSection => return this.parse_section_block()
+            THash => return this.parse_compile_time_if()
+            _ => {}
+        }
+        return this.parse_statement()
+    }
+
+    fun parse_statement() -> Node {
+        Vector<Attr> none = Vector<Attr>()
+        switch this.current().kind {
+            TKwIf => return this.parse_if()
+            TKwWhile => return this.parse_while()
+            TKwFor => return this.parse_for()
+            TKwLoop => return this.parse_loop()
+            TKwWhen => return this.parse_when()
+            TKwSwitch => return this.parse_switch()
+            TKwReturn => return this.parse_return()
+            TKwUnsafe => return this.parse_unsafe()
+            TKwFun => return this.parse_function(&none)
+            TKwType => return this.parse_type_alias()
+            THash => return this.parse_compile_time_if()
+            TKwBreak => {
+                Token start = this.advance()
+                RangeN* n = new RangeN()
+                n.range = rng(start, start)
+                return Node.Break(n)
+            }
+            TKwSkip => {
+                Token start = this.advance()
+                RangeN* n = new RangeN()
+                n.range = rng(start, start)
+                return Node.Skip(n)
+            }
+            TLParen => {
+                // `(a, b) = ...` destructuring?
+                i64 k = 1
+                i64 depth = 1
+                while depth > 0 && this.peek(k).kind != TEndOfFile {
+                    TK t = this.peek(k).kind
+                    if t == TLParen {
+                        depth++
+                    } else if t == TRParen {
+                        depth--
+                    }
+                    k++
+                }
+                if this.peek(k).kind == TAssign {
+                    return this.parse_destructure()
+                }
+            }
+            _ => {}
+        }
+        return this.parse_variable_or_expression()
+    }
+
+    fun parse_block() -> Vector<Node> {
+        if !this.check(TLBrace) {
+            return this.parse_single()
+        }
+        Vector<Node> body = Vector<Node>()
+        this.expect(TLBrace, "E1401", "'{' to begin block")
+        this.match(TLBrace)
+        this.skip_newlines()
+        while !this.at_end() && !this.check(TRBrace) {
+            i64 before = this.index
+            Node stmt = this.parse_statement()
+            if !is_none(stmt) { body.push(stmt) }
+            if this.index == before && !this.at_end() {
+                this.synchronize()
+            }
+            this.consume_statement_end()
+        }
+        this.expect(TRBrace, "E1402", "'}' to close block")
+        this.match(TRBrace)
+        return body
+    }
+
+    // A `#if` body: top-level constructs as well as statements.
+    fun parse_compile_time_block() -> Vector<Node> {
+        if !this.check(TLBrace) {
+            return this.parse_single()
+        }
+        Vector<Node> body = Vector<Node>()
+        this.expect(TLBrace, "E1401", "'{' to begin block")
+        this.match(TLBrace)
+        this.skip_newlines()
+        while !this.at_end() && !this.check(TRBrace) {
+            i64 before = this.index
+            Node stmt = this.parse_top_level()
+            if !is_none(stmt) { body.push(stmt) }
+            if this.index == before && !this.at_end() {
+                this.synchronize()
+            }
+            this.consume_statement_end()
+        }
+        this.expect(TRBrace, "E1402", "'}' to close block")
+        this.match(TRBrace)
+        return body
+    }
+
+    fun parse_single() -> Vector<Node> {
+        Vector<Node> body = Vector<Node>()
+        this.skip_newlines()
+        if !this.at_end() {
+            i64 before = this.index
+            Node stmt = this.parse_statement()
+            if !is_none(stmt) { body.push(stmt) }
+            if this.index == before && !this.at_end() {
+                this.synchronize()
+            }
+            this.consume_statement_end()
+        }
+        if body.len() == 0 {
+            this.error("EIDK", "Body of a single expression keyword is empty", "")
+        }
+        return body
+    }
+
+    fun parse_scoped_module_path() -> Str {
+        if !this.check(TIdentifier) { return no_str() }
+        String name = String()
+        this.append_str(&name, this.cur_str())
+        this.advance()
+        while this.check(TColonColon) && this.peek(1).kind == TIdentifier {
+            this.advance()
+            name.append("::")
+            this.append_str(&name, this.cur_str())
+            this.advance()
+        }
+        return this.finish(&name)
+    }
+
+    fun parse_import() -> Node {
+        Token start = this.advance()
+        ImportN* node = new ImportN()
+        node.module_name = this.parse_scoped_module_path()
+        if this.check(TStar) {
+            this.advance()
+            node.is_wildcard = true
+        }
+        if this.check(TDot) && this.peek(1).kind == TLBrace {
+            this.advance()
+            this.advance()
+            this.skip_newlines()
+            while !this.at_end() && !this.check(TRBrace) {
+                if this.check(TIdentifier) {
+                    node.symbols.push(this.cur_str())
+                    this.advance()
+                } else {
+                    break
+                }
+                if !this.match(TComma) { break }
+                this.skip_newlines()
+            }
+            this.skip_newlines()
+            this.expect(TRBrace, "E1403", "'}' to close selective import")
+            this.match(TRBrace)
+        }
+        if this.check(TKwAs) {
+            this.advance()
+            if this.check(TIdentifier) {
+                node.alias = this.cur_str()
+                this.advance()
+            } else {
+                this.error("E1404", "expected alias name after 'as'", "e.g. import io as i")
+            }
+        }
+        node.range = rng(start, this.previous())
+        return Node.Import(node)
+    }
+
+    fun parse_section_block() -> Node {
+        this.advance()
+        if this.check(TIdentifier) || this.check(TStringLiteral) {
+            this.advance()
+        }
+        BodyN* node = new BodyN()
+        Token body_start = this.current()
+        if this.check(TLBrace) {
+            node.body = this.parse_block()
+        }
+        node.range = rng(body_start, this.previous())
+        return Node.Unsafe(node)
+    }
+
+    // --- types and signatures ---
+
+    fun parse_type_name() -> Str {
+        String sb = String()
+        if this.check(TKwVolatile) {
+            this.advance()
+            sb.append("volatile ")
+        }
+        if this.check(TLParen) {
+            this.advance()
+            sb.push('(')
+            bool first_elem = true
+            while !this.at_end() && !this.check(TRParen) {
+                i64 before = this.index
+                if !first_elem {
+                    this.expect(TComma, "E1118", "',' between tuple element types")
+                    this.match(TComma)
+                    sb.append(", ")
+                }
+                first_elem = false
+                this.append_str(&sb, this.parse_type_name())
+                if this.index == before { break }
+            }
+            this.expect(TRParen, "E1119", "')' to close tuple type")
+            this.match(TRParen)
+            sb.push(')')
+        } else if this.check(TIdentifier) || is_primitive(this.arena, this.cur_str()) {
+            Str ident = this.cur_str()
+            this.append_str(&sb, ident)
+            this.advance()
+            // `func<(A) -> R>` and `closure<(A) -> R>` share the signature syntax.
+            if (this.arena.eq(ident, "func") || this.arena.eq(ident, "closure")) &&
+                this.check(TLt) {
+                sb.push('<')
+                this.advance()
+                this.expect(TLParen, "E1105", "'(' to open func parameter types")
+                this.match(TLParen)
+                sb.push('(')
+                bool first_param = true
+                while !this.at_end() && !this.check(TRParen) {
+                    i64 before = this.index
+                    if !first_param {
+                        this.expect(TComma, "E1108", "',' between func parameter types")
+                        this.match(TComma)
+                        sb.append(", ")
+                    }
+                    first_param = false
+                    this.append_str(&sb, this.parse_type_name())
+                    if this.index == before { break }
+                }
+                this.expect(TRParen, "E1107", "')' to close func parameter types")
+                this.match(TRParen)
+                sb.push(')')
+                this.expect(TArrow, "E1109", "'->' before func return type")
+                this.match(TArrow)
+                sb.append(" -> ")
+                this.append_str(&sb, this.parse_type_name())
+                if this.check(TShr) {
+                    this.split_shr()
+                }
+                this.expect(TGt, "E1102", "'>' to close func type")
+                this.match(TGt)
+                sb.push('>')
+                while this.check(TStar) {
+                    this.advance()
+                    sb.push('*')
+                }
+                return this.finish(&sb)
+            }
+        } else if this.check(TKwThis) {
+            sb.append("this")
+            this.advance()
+        } else {
+            this.error("E1101", "expected a type name", "e.g. i32, bool, or a struct name")
+            return this.finish(&sb)
+        }
+
+        while this.check(TDot) && this.peek(1).kind == TIdentifier {
+            this.advance()
+            sb.push('.')
+            this.append_str(&sb, this.cur_str())
+            this.advance()
+        }
+
+        if this.check(TLt) {
+            sb.push('<')
+            this.advance()
+            bool first_arg = true
+            while !this.at_end() && !this.check(TGt) {
+                if !first_arg {
+                    if !this.match(TComma) { break }
+                    sb.append(", ")
+                }
+                first_arg = false
+                this.append_str(&sb, this.parse_type_name())
+            }
+            if this.check(TShr) {
+                this.split_shr()
+            }
+            this.expect(TGt, "E1102", "'>' to close generic arguments")
+            this.match(TGt)
+            sb.push('>')
+        }
+
+        while this.check(TStar) {
+            this.advance()
+            sb.push('*')
+        }
+
+        if this.check(TLBracket) {
+            this.advance()
+            sb.push('[')
+            if this.check(TIntegerLiteral) {
+                this.append_str(&sb, this.cur_str())
+                this.advance()
+            }
+            this.expect(TRBracket, "E1103", "']' to close array type")
+            this.match(TRBracket)
+            sb.push(']')
+        }
+        return this.finish(&sb)
+    }
+
+    fun parse_generic_params() -> Vector<Str> {
+        Vector<Str> params = Vector<Str>()
+        if !this.check(TLt) { return params }
+        this.advance()
+        while !this.at_end() && !this.check(TGt) {
+            if this.check(TIdentifier) {
+                params.push(this.cur_str())
+                this.advance()
+            } else {
+                break
+            }
+            if !this.match(TComma) { break }
+        }
+        this.expect(TGt, "E1104", "'>' to close generic parameters")
+        this.match(TGt)
+        return params
+    }
+
+    fun parse_parameter_list() -> Vector<Param> {
+        Vector<Param> params = Vector<Param>()
+        this.expect(TLParen, "E1105", "'(' to begin parameter list")
+        this.match(TLParen)
+        this.skip_newlines()
+        while !this.at_end() && !this.check(TRParen) {
+            Param p = Param{ name: no_str(), ty: no_str(), is_volatile: false }
+            if this.check(TKwVolatile) {
+                p.is_volatile = true
+            }
+            p.ty = this.parse_type_name()
+            if this.check(TIdentifier) {
+                p.name = this.cur_str()
+                this.advance()
+            } else {
+                this.error("E1106", "expected parameter name", "parameters are `Type name`")
+            }
+            params.push(p)
+            this.skip_newlines()
+            if !this.match(TComma) { break }
+            this.skip_newlines()
+        }
+        this.expect(TRParen, "E1107", "')' to close parameter list")
+        this.match(TRParen)
+        return params
+    }
+
+    fun parse_attributes() -> Vector<Attr> {
+        Vector<Attr> attrs = Vector<Attr>()
+        if !this.check(TLBracket) { return attrs }
+        this.advance()
+        this.skip_newlines()
+        while !this.at_end() && !this.check(TRBracket) {
+            Attr a = Attr{ name: no_str(), value: no_str() }
+            if this.check(TIdentifier) || this.check(TKwSection) || this.check(TKwUnsafe) {
+                a.name = this.cur_str()
+                this.advance()
+            } else {
+                this.error("E1108", "expected attribute name", "e.g. name(main), mangle(off)")
+                break
+            }
+            if this.match(TLParen) {
+                if !this.check(TRParen) {
+                    String v = String()
+                    this.append_str(&v, this.cur_str())
+                    this.advance()
+                    while !this.at_end() && !this.check(TRParen) {
+                        this.append_str(&v, this.cur_str())
+                        this.advance()
+                    }
+                    a.value = this.finish(&v)
+                }
+                this.expect(TRParen, "E1109", "')' to close attribute value")
+                this.match(TRParen)
+            }
+            attrs.push(a)
+            this.skip_newlines()
+            if !this.match(TComma) { break }
+            this.skip_newlines()
+        }
+        this.expect(TRBracket, "E1110", "']' to close attribute list")
+        this.match(TRBracket)
+        return attrs
+    }
+
+    // --- declarations ---
+
+    // How far a type spelled at peek(i) reaches (C++ scanType), for telling a
+    // declaration `T x` from an expression.
+    fun scan_type(i64 i, bool* ok) -> i64 {
+        unsafe { ~ok = false }
+        i64 k = i
+        if this.peek(k).kind == TKwVolatile { k++ }
+        TK t = this.peek(k).kind
+        if t == TLParen {
+            i64 depth = 0
+            loop {
+                TK tt = this.peek(k).kind
+                if tt == TLParen {
+                    depth++
+                } else if tt == TRParen {
+                    depth--
+                } else if tt == TEndOfFile {
+                    break
+                }
+                k++
+                if depth <= 0 { break }
+            }
+            unsafe { ~ok = true }
+        } else {
+            bool is_name = t == TIdentifier || is_primitive(this.arena, tstr(this.peek(k)))
+            if !is_name { return i }
+            k++
+            unsafe { ~ok = true }
+        }
+        while this.peek(k).kind == TDot && this.peek(k + 1).kind == TIdentifier {
+            k += 2
+        }
+        if this.peek(k).kind == TLt {
+            i64 depth = 0
+            loop {
+                TK tt = this.peek(k).kind
+                if tt == TLt {
+                    depth++
+                } else if tt == TGt {
+                    depth--
+                } else if tt == TShr {
+                    depth -= 2
+                } else if tt == TEndOfFile {
+                    break
+                }
+                k++
+                if depth <= 0 { break }
+            }
+        }
+        while this.peek(k).kind == TStar { k++ }
+        if this.peek(k).kind == TLBracket {
+            if this.peek(k + 1).kind == TRBracket {
+                k += 2
+            } else if this.peek(k + 1).kind == TIntegerLiteral && this.peek(k + 2).kind == TRBracket {
+                k += 3
+            }
+        }
+        return k
+    }
+
+    fun looks_like_variable_decl() -> bool {
+        if this.check(TKwConst) || this.check(TKwLet) { return true }
+        TK t = this.current().kind
+        bool starts_type = t == TIdentifier || t == TKwVolatile || t == TLParen ||
+            is_primitive(this.arena, this.cur_str())
+        if !starts_type { return false }
+        bool ok = false
+        i64 after = this.scan_type(0, &ok)
+        if !ok { return false }
+        return this.peek(after).kind == TIdentifier
+    }
+
+    fun parse_type_alias() -> Node {
+        Token start = this.current()
+        this.expect(TKwType, "E1110", "'type' keyword")
+        this.match(TKwType)
+        TypeAliasN* node = new TypeAliasN()
+        if this.check(TIdentifier) {
+            node.name = this.cur_str()
+            this.advance()
+        } else {
+            this.error("E1111", "expected type alias name", "e.g. type MyInt = i64")
+            return Node.NoNode
+        }
+        this.expect(TAssign, "E1112", "'=' after type alias name")
+        this.match(TAssign)
+        node.target = this.parse_type_name()
+        node.range = rng(start, this.previous())
+        return Node.TypeAlias(node)
+    }
+
+    fun parse_destructure() -> Node {
+        Token start = this.current()
+        this.expect(TLParen, "E1113", "'(' to open destructuring bindings")
+        this.match(TLParen)
+        DestructN* node = new DestructN()
+        bool first = true
+        while !this.at_end() && !this.check(TRParen) {
+            // A binding that consumes nothing would repeat forever, adding one
+            // binding per pass until memory runs out: stop instead.
+            i64 before = this.index
+            if !first {
+                this.expect(TComma, "E1114", "',' between destructuring bindings")
+                this.match(TComma)
+            }
+            first = false
+            this.skip_newlines()
+            Binding b = Binding{ type_hint: no_str(), name: no_str() }
+            if this.check(TIdentifier) {
+                Str t1 = this.cur_str()
+                this.advance()
+                if this.check(TIdentifier) {
+                    b.type_hint = t1
+                    b.name = this.cur_str()
+                    this.advance()
+                } else {
+                    b.name = t1
+                }
+            } else {
+                b.type_hint = this.parse_type_name()
+                if this.check(TIdentifier) {
+                    b.name = this.cur_str()
+                    this.advance()
+                }
+            }
+            node.bindings.push(b)
+            if this.index == before { break }
+        }
+        this.expect(TRParen, "E1115", "')' to close destructuring bindings")
+        this.match(TRParen)
+        this.expect(TAssign, "E1116", "'=' after destructuring bindings")
+        this.match(TAssign)
+        node.value = this.parse_expression()
+        node.range = rng(start, this.previous())
+        return Node.Destructure(node)
+    }
+
+    fun parse_variable_or_expression() -> Node {
+        if !this.looks_like_variable_decl() {
+            return this.parse_expression()
+        }
+        Token start = this.current()
+        VarDeclN* node = new VarDeclN()
+        if this.check(TKwConst) {
+            node.is_const = true
+            this.advance()
+        } else if this.check(TKwLet) {
+            this.advance()
+        }
+        node.type_hint = this.parse_type_name()
+        // `T[N] x`: an array of N (the number between the last '[' and the
+        // closing ']').
+        Str s = node.type_hint
+        if s.len > 0 && this.arena.last(s) == ']' {
+            i64 lb = s.len - 1
+            while lb >= 0 && this.arena.at(s.off + lb) != '[' { lb-- }
+            if lb >= 0 {
+                node.is_array = true
+                Str inner = Str{ off: s.off + lb + 1, len: s.len - lb - 2 }
+                if inner.len > 0 {
+                    node.array_size = cast<i64>(cast<i32>(parse_integer_value(this.arena, inner)))
+                }
+            }
+        }
+        if this.check(TIdentifier) {
+            node.identifier = this.cur_str()
+            this.advance()
+        } else {
+            this.error("E1420", "expected variable name", "declarations are `Type name`")
+        }
+        if this.check(TAssign) {
+            this.advance()
+            this.skip_newlines()
+            node.init = this.parse_expression()
+        }
+        this.match(TSemicolon)
+        node.range = rng(start, this.previous())
+        return Node.VarDecl(node)
+    }
+
+    fun mark_comptime(FunctionN* f) -> void {
+        for i in 0..f.attrs.len() {
+            Attr a = f.attrs.get(i)
+            if this.arena.eq(a.name, "comptime") &&
+                (a.value.len == 0 || this.arena.eq(a.value, "on") || this.arena.eq(a.value, "true")) {
+                f.is_comptime = true
+            }
+        }
+    }
+
+    fun parse_function(Vector<Attr>* attrs) -> Node {
+        Token start = this.current()
+        this.expect(TKwFun, "E1410", "'fun' to begin a function")
+        this.match(TKwFun)
+        FunctionN* node = new FunctionN()
+        for i in 0..attrs.len() {
+            node.attrs.push(attrs.get(i))
+        }
+        if this.check(TLBracket) {
+            Vector<Attr> more = this.parse_attributes()
+            for i in 0..more.len() {
+                node.attrs.push(more.get(i))
+            }
+        }
+        this.mark_comptime(node)
+        if this.check(TIdentifier) {
+            node.name = this.cur_str()
+            this.advance()
+        } else {
+            this.error("E1411", "expected function name", "functions are `fun name(...)`")
+        }
+        node.generic_params = this.parse_generic_params()
+        node.params = this.parse_parameter_list()
+        if this.check(TArrow) {
+            this.advance()
+            node.return_type = this.parse_type_name()
+        } else {
+            node.return_type = this.arena.add_text("void")
+        }
+        this.skip_newlines()
+        if this.check(TLBrace) {
+            node.has_body = true
+            node.body = this.parse_block()
+        } else {
+            node.has_body = false
+        }
+        node.range = rng(start, this.previous())
+        return Node.Function(node)
+    }
+
+    fun parse_extern(Vector<Attr>* attrs) -> Node {
+        this.expect(TKwExtern, "E1414", "'extern' to begin an external declaration")
+        this.match(TKwExtern)
+        Node decl = this.parse_function(attrs)
+        switch decl {
+            Function(f) => {
+                f.is_extern = true
+                this.mark_comptime(f)
+                if f.has_body {
+                    this.error("E1415", "extern functions cannot have a body",
+                               "declare the signature only: `extern fun name(...) -> type`")
+                }
+            }
+            _ => {}
+        }
+        return decl
+    }
+
+    fun parse_export() -> Node {
+        this.expect(TKwExport, "E1416", "'export' to begin an exported declaration")
+        this.match(TKwExport)
+        this.skip_newlines()
+        Vector<Attr> attrs = Vector<Attr>()
+        if this.check(TLBracket) {
+            attrs = this.parse_attributes()
+            this.skip_newlines()
+        }
+        Node decl = Node.NoNode
+        switch this.current().kind {
+            TKwFun => decl = this.parse_function(&attrs)
+            TKwExtern => decl = this.parse_extern(&attrs)
+            TKwStruct => {
+                this.advance()
+                decl = this.parse_struct(&attrs)
+            }
+            TKwClass => {
+                this.advance()
+                decl = this.parse_class(&attrs)
+            }
+            TKwEnum => decl = this.parse_enum()
+            TKwType => decl = this.parse_type_alias()
+            _ => {
+                if attrs.len() > 0 {
+                    this.error("E1400", "attributes must precede a declaration",
+                               "place [..] before fun/extern/struct/class/enum")
+                    return Node.NoNode
+                }
+                // `export <global var>` (e.g. `export const i32 X = 1`).
+                decl = this.parse_statement()
+            }
+        }
+        switch decl {
+            NoNode => return decl
+            Function(f) => f.is_exported = true
+            Struct(s) => s.is_exported = true
+            Class(c) => c.is_exported = true
+            Enum(e) => e.is_exported = true
+            TypeAlias(t) => t.is_exported = true
+            VarDecl(v) => v.is_exported = true
+            _ => {
+                this.error("E1417", "`export` must precede a function, type, or global declaration",
+                           "e.g. `export fun name(...)` or `export struct Name { ... }`")
+            }
+        }
+        return decl
+    }
+
+    // A misplaced struct member: through its `{ ... }` body if it has one,
+    // otherwise to the end of the line, stopping at the struct's closing brace.
+    fun skip_struct_member() -> void {
+        i64 depth = 0
+        while !this.at_end() {
+            if this.check(TLBrace) {
+                depth++
+            } else if this.check(TRBrace) {
+                if depth == 0 { return }
+                depth--
+                if depth == 0 {
+                    this.advance()
+                    break
+                }
+            } else if depth == 0 && this.check(TNewline) {
+                break
+            }
+            this.advance()
+        }
+        this.skip_newlines()
+    }
+
+    fun parse_struct(Vector<Attr>* attrs) -> Node {
+        Token start = this.previous()
+        StructN* node = new StructN()
+        for i in 0..attrs.len() {
+            node.attrs.push(attrs.get(i))
+        }
+        if this.check(TLBracket) {
+            Vector<Attr> more = this.parse_attributes()
+            for i in 0..more.len() {
+                node.attrs.push(more.get(i))
+            }
+        }
+        if this.check(TIdentifier) {
+            node.name = this.cur_str()
+            this.advance()
+        } else {
+            this.error("E1430", "expected struct name", "structs are `struct Name { ... }`")
+        }
+        node.generic_params = this.parse_generic_params()
+        this.expect(TLBrace, "E1431", "'{' to begin struct body")
+        this.match(TLBrace)
+        this.skip_newlines()
+        while !this.at_end() && !this.check(TRBrace) {
+            if this.check(TKwFun) || this.check(TKwConstructor) || this.check(TKwDestructor) ||
+                this.check(TKwOperator) {
+                this.error("E1434", "structs cannot have methods",
+                           "declare a class instead, or write a free function and call it with method syntax (UFCS): fun get(P p) -> i32, then p.get()")
+                this.skip_struct_member()
+                skip
+            }
+            i64 before = this.index
+            Field f = Field{ name: no_str(), ty: no_str() }
+            f.ty = this.parse_type_name()
+            if this.check(TIdentifier) {
+                f.name = this.cur_str()
+                this.advance()
+            } else {
+                this.error("E1432", "expected field name", "fields are `Type name`")
+            }
+            node.fields.push(f)
+            this.match(TComma)
+            this.skip_newlines()
+            if this.index == before {
+                this.advance()
+            }
+        }
+        this.expect(TRBrace, "E1433", "'}' to close struct body")
+        this.match(TRBrace)
+        node.range = rng(start, this.previous())
+        return Node.Struct(node)
+    }
+
+    fun parse_method_tail(Method* m) -> void {
+        m.params = this.parse_parameter_list()
+        if this.check(TArrow) {
+            this.advance()
+            m.return_type = this.parse_type_name()
+            m.has_explicit_return_type = true
+        } else {
+            m.return_type = this.arena.add_text("void")
+            m.has_explicit_return_type = false
+        }
+        this.skip_newlines()
+        if this.check(TLBrace) {
+            m.body = this.parse_block()
+        }
+    }
+
+    fun parse_destructor_tail(Method* m) -> void {
+        if this.check(TLParen) {
+            m.params = this.parse_parameter_list()
+        }
+        if this.check(TArrow) {
+            this.advance()
+            m.return_type = this.parse_type_name()
+            m.has_explicit_return_type = true
+        } else {
+            m.return_type = this.arena.add_text("void")
+            m.has_explicit_return_type = false
+        }
+        this.skip_newlines()
+        if this.check(TLBrace) {
+            m.body = this.parse_block()
+        }
+    }
+
+    fun parse_class(Vector<Attr>* attrs) -> Node {
+        Token start = this.previous()
+        ClassN* node = new ClassN()
+        for i in 0..attrs.len() {
+            node.attrs.push(attrs.get(i))
+        }
+        if this.check(TLBracket) {
+            Vector<Attr> more = this.parse_attributes()
+            for i in 0..more.len() {
+                node.attrs.push(more.get(i))
+            }
+        }
+        if this.check(TIdentifier) {
+            node.name = this.cur_str()
+            this.advance()
+        } else {
+            this.error("E1450", "expected class name", "classes are `class Name { ... }`")
+        }
+        node.generic_params = this.parse_generic_params()
+        this.expect(TLBrace, "E1451", "'{' to begin class body")
+        this.match(TLBrace)
+        this.skip_newlines()
+        while !this.at_end() && !this.check(TRBrace) {
+            i64 before = this.index
+            Vector<Attr> member_attrs = Vector<Attr>()
+            if this.check(TLBracket) {
+                member_attrs = this.parse_attributes()
+                this.skip_newlines()
+            }
+            if this.check(TKwConstructor) {
+                this.advance()
+                Method* m = new Method()
+                m.name = this.arena.add_text("constructor")
+                m.is_constructor = true
+                m.attrs = member_attrs.clone()
+                this.parse_method_tail(m)
+                node.methods.push(m)
+            } else if this.check(TKwDestructor) {
+                this.advance()
+                Method* m = new Method()
+                m.name = this.arena.add_text("destructor")
+                m.is_destructor = true
+                m.attrs = member_attrs.clone()
+                this.parse_destructor_tail(m)
+                node.methods.push(m)
+            } else if this.check(TKwOperator) {
+                this.advance()
+                Method* m = new Method()
+                m.is_operator = true
+                if this.check(TLBracket) {
+                    this.advance()
+                    this.match(TRBracket)
+                    m.operator_symbol = this.arena.add_text("[]")
+                } else {
+                    m.operator_symbol = this.cur_str()
+                    this.advance()
+                }
+                String name = String()
+                name.append("operator")
+                this.append_str(&name, m.operator_symbol)
+                m.name = this.finish(&name)
+                m.attrs = member_attrs.clone()
+                this.parse_method_tail(m)
+                node.methods.push(m)
+            } else if this.check(TKwFun) {
+                this.advance()
+                Method* m = new Method()
+                if this.check(TIdentifier) {
+                    m.name = this.cur_str()
+                    this.advance()
+                } else {
+                    this.error("E1452", "expected method name", "methods are `fun name(...)`")
+                }
+                m.attrs = member_attrs.clone()
+                this.parse_method_tail(m)
+                node.methods.push(m)
+            } else if this.looks_like_variable_decl() {
+                Field f = Field{ name: no_str(), ty: no_str() }
+                f.ty = this.parse_type_name()
+                if this.check(TIdentifier) {
+                    f.name = this.cur_str()
+                    this.advance()
+                } else {
+                    this.error("E1453", "expected field name", "fields are `Type name`")
+                }
+                node.fields.push(f)
+            } else {
+                this.error("E1454", "unexpected token in class body",
+                           "expected a field, method, constructor, destructor, or operator")
+                this.synchronize()
+            }
+            if this.index == before && !this.at_end() {
+                this.advance()
+            }
+            this.match(TComma)
+            this.skip_newlines()
+        }
+        this.expect(TRBrace, "E1455", "'}' to close class body")
+        this.match(TRBrace)
+        node.range = rng(start, this.previous())
+        return Node.Class(node)
+    }
+
+    fun parse_enum() -> Node {
+        Token start = this.current()
+        this.expect(TKwEnum, "E1440", "'enum'")
+        this.match(TKwEnum)
+        EnumN* node = new EnumN()
+        node.underlying = this.arena.add_text("i32")
+        if this.check(TLBracket) {
+            this.parse_attributes()
+        }
+        if this.check(TIdentifier) {
+            node.name = this.cur_str()
+            this.advance()
+        } else {
+            this.error("E1441", "expected enum name", "enums are `enum Name { ... }`")
+        }
+        if this.check(TColon) {
+            this.advance()
+            node.underlying = this.parse_type_name()
+        }
+        this.expect(TLBrace, "E1442", "'{' to begin enum body")
+        this.match(TLBrace)
+        i64 next_implicit = 0
+        this.skip_newlines()
+        while !this.at_end() && !this.check(TRBrace) {
+            Variant* v = new Variant()
+            if this.check(TIdentifier) {
+                v.name = this.cur_str()
+                this.advance()
+            } else {
+                this.error("E1443", "expected enum variant name", "variants are identifiers")
+                break
+            }
+            if this.check(TLParen) {
+                // A tagged-union payload: `Variant(Type, Type, ...)`.
+                this.advance()
+                this.skip_newlines()
+                while !this.at_end() && !this.check(TRParen) {
+                    v.payload_types.push(this.parse_type_name())
+                    this.skip_newlines()
+                    if !this.match(TComma) { break }
+                    this.skip_newlines()
+                }
+                this.expect(TRParen, "E1446", "')' to close variant payload")
+                this.match(TRParen)
+                v.value = next_implicit
+                next_implicit++
+            } else if this.check(TAssign) {
+                this.advance()
+                v.has_explicit_value = true
+                bool negative = this.check(TMinus)
+                if negative { this.advance() }
+                if this.check(TIntegerLiteral) {
+                    v.value = parse_integer_value(this.arena, this.cur_str())
+                    if negative { v.value = 0 - v.value }
+                    this.advance()
+                } else {
+                    this.error("E1444", "expected integer value for enum variant",
+                               "e.g. `Busy = 5` or `Invalid = -1`")
+                }
+                next_implicit = v.value + 1
+            } else {
+                v.value = next_implicit
+                next_implicit++
+            }
+            node.variants.push(v)
+            this.match(TComma)
+            this.skip_newlines()
+        }
+        this.expect(TRBrace, "E1445", "'}' to close enum body")
+        this.match(TRBrace)
+        node.range = rng(start, this.previous())
+        return Node.Enum(node)
+    }
+
+    // --- statements ---
+
+    fun parse_condition() -> Node {
+        allow_struct_literal = false
+        Node c = this.parse_expression()
+        allow_struct_literal = true
+        return c
+    }
+
+    fun parse_if() -> Node {
+        Token start = this.advance()
+        IfN* node = new IfN()
+        node.cond = this.parse_condition()
+        this.skip_newlines()
+        node.then_body = this.parse_block()
+        this.skip_newlines()
+        if this.check(TKwElse) {
+            this.advance()
+            this.skip_newlines()
+            if this.check(TKwIf) {
+                node.else_body.push(this.parse_if())
+            } else {
+                node.else_body = this.parse_block()
+            }
+        }
+        node.range = rng(start, this.previous())
+        return Node.If(node)
+    }
+
+    fun parse_while() -> Node {
+        Token start = this.advance()
+        CondBodyN* node = new CondBodyN()
+        node.cond = this.parse_condition()
+        this.skip_newlines()
+        node.body = this.parse_block()
+        node.range = rng(start, this.previous())
+        return Node.While(node)
+    }
+
+    fun parse_loop() -> Node {
+        Token start = this.advance()
+        BodyN* node = new BodyN()
+        this.skip_newlines()
+        node.body = this.parse_block()
+        node.range = rng(start, this.previous())
+        return Node.Loop(node)
+    }
+
+    fun parse_when() -> Node {
+        Token start = this.advance()
+        CondBodyN* node = new CondBodyN()
+        node.cond = this.parse_condition()
+        this.skip_newlines()
+        node.body = this.parse_block()
+        node.range = rng(start, this.previous())
+        return Node.When(node)
+    }
+
+    fun parse_for() -> Node {
+        Token start = this.advance()
+        ForN* node = new ForN()
+        if this.check(TIdentifier) {
+            node.var_name = this.cur_str()
+            this.advance()
+        } else {
+            this.error("E1450", "expected loop variable name after 'for'",
+                       "for syntax: `for x in <iterable>` or `for i in a..b`")
+        }
+        if this.check(TIdentifier) && this.cur_is("in") {
+            this.advance()
+        } else {
+            this.error("E1451", "expected 'in' after the loop variable",
+                       "for syntax: `for x in <iterable>` or `for i in a..b`")
+        }
+        allow_struct_literal = false
+        Node first = this.parse_expression()
+        if this.check(TDotDot) {
+            this.advance()
+            node.is_range = true
+            node.range_start = first
+            node.range_end = this.parse_expression()
+        } else {
+            node.iterable = first
+        }
+        allow_struct_literal = true
+        this.skip_newlines()
+        node.body = this.parse_block()
+        node.range = rng(start, this.previous())
+        return Node.For(node)
+    }
+
+    fun parse_return() -> Node {
+        Token start = this.advance()
+        ReturnN* node = new ReturnN()
+        if !this.check(TNewline) && !this.check(TSemicolon) && !this.check(TRBrace) &&
+            !this.at_end() {
+            node.value = this.parse_expression()
+        }
+        node.range = rng(start, this.previous())
+        return Node.Return(node)
+    }
+
+    fun parse_unsafe() -> Node {
+        Token start = this.advance()
+        BodyN* node = new BodyN()
+        this.skip_newlines()
+        node.body = this.parse_block()
+        node.range = rng(start, this.previous())
+        return Node.Unsafe(node)
+    }
+
+    fun parse_compile_time_if() -> Node {
+        Token start = this.current()
+        this.expect(THash, "E1460", "'#' to begin a compile-time directive")
+        this.match(THash)
+        CompIfN* node = new CompIfN()
+        if this.check(TKwIf) {
+            this.advance()
+        } else {
+            this.error("E1461", "expected 'if' after '#'", "compile-time conditional is `#if`")
+        }
+        Branch* b = new Branch()
+        b.cond = this.parse_condition()
+        this.skip_newlines()
+        b.body = this.parse_compile_time_block()
+        node.branches.push(b)
+        // `#else if <cond> { ... }` ..., optionally ended by `#else { ... }`.
+        this.skip_newlines()
+        while this.check(THash) && this.peek(1).kind == TKwElse {
+            this.advance()
+            this.advance()
+            Branch* next = new Branch()
+            if this.check(TKwIf) {
+                this.advance()
+                next.cond = this.parse_condition()
+            }
+            bool is_else = is_none(next.cond)
+            this.skip_newlines()
+            next.body = this.parse_compile_time_block()
+            node.branches.push(next)
+            this.skip_newlines()
+            if is_else { break }
+        }
+        node.range = rng(start, this.previous())
+        return Node.CompIf(node)
+    }
+
+    fun parse_switch_arm_body() -> Vector<Node> {
+        if this.check(TLBrace) {
+            return this.parse_block()
+        }
+        Vector<Node> body = Vector<Node>()
+        Node stmt = this.parse_statement()
+        if !is_none(stmt) { body.push(stmt) }
+        return body
+    }
+
+    // A `|` ahead of the current token, past any newlines.
+    fun pipe_ahead() -> bool {
+        i64 k = 0
+        while this.peek(k).kind == TNewline { k++ }
+        return this.peek(k).kind == TPipe
+    }
+
+    fun parse_switch() -> Node {
+        Token start = this.advance()
+        SwitchN* node = new SwitchN()
+        node.subject = this.parse_condition()
+        this.skip_newlines()
+        this.expect(TLBrace, "E1460", "'{' to begin switch body")
+        this.match(TLBrace)
+        this.skip_newlines()
+        while !this.at_end() && !this.check(TRBrace) {
+            Arm* arm = new Arm()
+            if this.check(TIdentifier) && this.cur_is("_") {
+                arm.is_default = true
+                this.advance()
+            } else if this.check(TIdentifier) {
+                arm.variant = this.cur_str()
+                this.advance()
+                if this.check(TLParen) {
+                    this.advance()
+                    this.skip_newlines()
+                    while !this.at_end() && !this.check(TRParen) {
+                        if this.check(TIdentifier) {
+                            arm.bindings.push(this.cur_str())
+                            this.advance()
+                        } else {
+                            this.error("E1461", "expected a binding name in match pattern",
+                                       "e.g. `Add(l, r) => ...`")
+                            break
+                        }
+                        this.skip_newlines()
+                        if !this.match(TComma) { break }
+                        this.skip_newlines()
+                    }
+                    this.expect(TRParen, "E1462", "')' to close switch bindings")
+                    this.match(TRParen)
+                }
+                while this.pipe_ahead() {
+                    this.skip_newlines()
+                    this.advance()
+                    this.skip_newlines()
+                    if this.check(TIdentifier) && !this.cur_is("_") {
+                        arm.alternatives.push(this.cur_str())
+                        this.advance()
+                    } else {
+                        this.error("E1466", "expected a variant name after '|' in switch arm",
+                                   "e.g. `TPlus | TMinus => ...`; `_` is an arm of its own")
+                        break
+                    }
+                    if this.check(TLParen) {
+                        this.error("E1466", "a multi-pattern switch arm cannot bind payloads",
+                                   "give each variant its own arm to bind its fields")
+                        break
+                    }
+                }
+            } else {
+                this.error("E1463", "expected a variant name or '_' in switch arm",
+                           "switch arms look like `Variant(bindings) => body`")
+                break
+            }
+            this.expect(TFatArrow, "E1464", "'=>' after switch pattern")
+            this.match(TFatArrow)
+            this.skip_newlines()
+            arm.body = this.parse_switch_arm_body()
+            node.arms.push(arm)
+            this.match(TComma)
+            this.skip_newlines()
+        }
+        this.expect(TRBrace, "E1465", "'}' to close switch body")
+        this.match(TRBrace)
+        node.range = rng(start, this.previous())
+        return Node.Switch(node)
+    }
+
+    // --- expressions ---
+
+    fun parse_expression() -> Node {
+        return this.parse_assignment()
+    }
+
+    fun parse_assignment() -> Node {
+        Node left = this.parse_logical()
+        Range lr = range_of(left)
+        if this.check(TAssign) {
+            this.advance()
+            this.skip_newlines()
+            Node value = this.parse_assignment()
+            AssignN* node = new AssignN()
+            node.target = left
+            node.value = value
+            Range vr = range_of(value)
+            node.range.so = lr.so
+            node.range.sl = lr.sl
+            node.range.sc = lr.sc
+            if is_none(left) {
+                node.range.so = 0 - 1
+                node.range.sl = 0
+                node.range.sc = 0
+            }
+            if is_none(value) {
+                node.range.eo = node.range.so
+                node.range.el = node.range.sl
+                node.range.ec = node.range.sc
+            } else {
+                node.range.eo = vr.eo
+                node.range.el = vr.el
+                node.range.ec = vr.ec
+            }
+            return Node.Assign(node)
+        }
+        // `x op= v` => `x = x op (v)`; `x++` / `x--` => `x = x + 1` / `x = x - 1`.
+        if this.check(TCompoundAssign) || this.check(TPlusPlus) || this.check(TMinusMinus) {
+            Token op_tok = this.current()
+            if !repeatable_target(left) {
+                String* msg = new String()
+                msg.append("the target of '")
+                this.append_str(msg, tstr(op_tok))
+                msg.append("' cannot contain a call")
+                this.error("E1360", msg.cstr(),
+                           "it would be evaluated twice; take a pointer first, e.g. `T* p = v.get_ptr(i)` then `p.n += 1`")
+            }
+            this.advance()
+            Str op = no_str()
+            Node rhs = Node.NoNode
+            if op_tok.kind == TCompoundAssign {
+                op = Str{ off: op_tok.vstart, len: op_tok.vlen - 1 }       // drop the '='
+                this.skip_newlines()
+                rhs = this.parse_logical()
+            } else {
+                TK k = this.current().kind
+                if k == TIdentifier || k == TIntegerLiteral || k == TFloatLiteral ||
+                    k == TLParen || k == TKwThis {
+                    bool plus = op_tok.kind == TPlusPlus
+                    String* msg = new String()
+                    msg.append("'")
+                    this.append_str(msg, tstr(op_tok))
+                    if plus {
+                        msg.append("' is the increment statement `x")
+                    } else {
+                        msg.append("' is the decrement statement `x")
+                    }
+                    this.append_str(msg, tstr(op_tok))
+                    if plus {
+                        msg.append("`, not `+ +`")
+                    } else {
+                        msg.append("`, not `- -`")
+                    }
+                    text hint = "for arithmetic with a negated operand put a space: `a - -b`"
+                    if plus {
+                        hint = "for arithmetic with a negated operand put a space: `a + +b`"
+                    }
+                    this.error("E1361", msg.cstr(), hint)
+                }
+                if op_tok.kind == TPlusPlus {
+                    op = this.arena.add_text("+")
+                } else {
+                    op = this.arena.add_text("-")
+                }
+                IntN* one = new IntN()
+                one.raw = this.arena.add_text("1")
+                one.value = 1
+                one.range = Range{ so: op_tok.start, eo: op_tok.end, sl: op_tok.line,
+                                   sc: op_tok.column, el: op_tok.line, ec: op_tok.column }
+                rhs = Node.Int(one)
+            }
+            Token last = this.previous()
+            BinaryN* bin = new BinaryN()
+            bin.op = op
+            // A copy of the target, as the C++ parser makes: sema records per
+            // node (an unresolved `a` in `a--` is reported for both uses).
+            bin.lhs = clone_node(left)
+            bin.rhs = rhs
+            bin.range = span_from(left, last)
+            AssignN* node = new AssignN()
+            node.target = left
+            if this.arena.eq(op, "<<") || this.arena.eq(op, ">>") {
+                node.value = Node.Shift(bin)
+            } else {
+                node.value = Node.Binary(bin)
+            }
+            node.range = span_from(left, last)
+            return Node.Assign(node)
+        }
+        return left
+    }
+
+    fun binary(Node l, Node r, Str op) -> BinaryN* {
+        BinaryN* n = new BinaryN()
+        n.op = op
+        n.lhs = l
+        n.rhs = r
+        span_binary(&n.range, l, r)
+        return n
+    }
+
+    fun parse_logical() -> Node {
+        Node left = this.parse_equality()
+        while this.check(TAmpAmp) || this.check(TPipePipe) {
+            Str op = this.cur_str()
+            this.advance()
+            this.skip_newlines()
+            Node right = this.parse_equality()
+            left = Node.Logical(this.binary(left, right, op))
+        }
+        return left
+    }
+
+    fun parse_equality() -> Node {
+        Node left = this.parse_comparison()
+        while this.check(TEqEq) || this.check(TNotEq) {
+            Str op = this.cur_str()
+            this.advance()
+            this.skip_newlines()
+            Node right = this.parse_comparison()
+            left = Node.Equality(this.binary(left, right, op))
+        }
+        return left
+    }
+
+    fun parse_comparison() -> Node {
+        Node left = this.parse_shift()
+        while this.check(TLt) || this.check(TGt) || this.check(TLe) || this.check(TGe) {
+            Str op = this.cur_str()
+            this.advance()
+            this.skip_newlines()
+            Node right = this.parse_shift()
+            left = Node.Binary(this.binary(left, right, op))
+        }
+        return left
+    }
+
+    fun parse_shift() -> Node {
+        Node left = this.parse_additive()
+        while this.check(TShl) || this.check(TShr) {
+            Str op = this.cur_str()
+            this.advance()
+            this.skip_newlines()
+            Node right = this.parse_additive()
+            left = Node.Shift(this.binary(left, right, op))
+        }
+        return left
+    }
+
+    fun parse_additive() -> Node {
+        Node left = this.parse_multiplicative()
+        while this.check(TPlus) || this.check(TMinus) || this.check(TPipe) ||
+            this.check(TCaret) || this.check(TAmp) {
+            Str op = this.cur_str()
+            this.advance()
+            this.skip_newlines()
+            Node right = this.parse_multiplicative()
+            left = Node.Binary(this.binary(left, right, op))
+        }
+        return left
+    }
+
+    fun parse_multiplicative() -> Node {
+        Node left = this.parse_unary()
+        while this.check(TStar) || this.check(TSlash) || this.check(TPercent) {
+            Str op = this.cur_str()
+            this.advance()
+            this.skip_newlines()
+            Node right = this.parse_unary()
+            left = Node.Binary(this.binary(left, right, op))
+        }
+        return left
+    }
+
+    fun parse_unary() -> Node {
+        Token start = this.current()
+        if this.check(TBang) || this.check(TMinus) {
+            Str op = this.cur_str()
+            this.advance()
+            Node operand = this.parse_unary()
+            UnaryN* n = new UnaryN()
+            n.op = op
+            n.operand = operand
+            n.range = rng(start, this.previous())
+            return Node.Unary(n)
+        }
+        if this.check(TAmp) {
+            this.advance()
+            Node operand = this.parse_unary()
+            OperandN* n = new OperandN()
+            n.operand = operand
+            n.range = rng(start, this.previous())
+            return Node.AddrOf(n)
+        }
+        if this.check(TTilde) {
+            this.advance()
+            Node operand = this.parse_unary()
+            OperandN* n = new OperandN()
+            n.operand = operand
+            n.range = rng(start, this.previous())
+            return Node.Deref(n)
+        }
+        if this.check(TKwCast) {
+            this.advance()
+            Str target = no_str()
+            if this.match(TLt) {
+                target = this.parse_type_name()
+                this.expect(TGt, "E1200", "'>' after cast target type")
+                this.match(TGt)
+            } else {
+                this.error("E1201", "expected '<' after 'cast'", "cast syntax: cast<T>(expr)")
+            }
+            this.expect(TLParen, "E1202", "'(' after cast type")
+            this.match(TLParen)
+            Node inner = this.parse_expression()
+            this.expect(TRParen, "E1203", "')' to close cast")
+            this.match(TRParen)
+            CastN* n = new CastN()
+            n.target_type = target
+            n.expr = inner
+            n.range = rng(start, this.previous())
+            return Node.Cast(n)
+        }
+        return this.parse_postfix(this.parse_primary())
+    }
+
+    // `name<...>(`: a generic call (rather than a comparison).
+    fun looks_like_generic_call() -> bool {
+        if !this.check(TLt) { return false }
+        i64 ahead = 1
+        i64 depth = 1
+        loop {
+            Token t = this.peek(ahead)
+            switch t.kind {
+                TLt => depth++
+                TGt | TShr => {
+                    if t.kind == TShr {
+                        depth -= 2
+                    } else {
+                        depth -= 1
+                    }
+                    if depth == 0 {
+                        return this.peek(ahead + 1).kind == TLParen
+                    }
+                    if depth < 0 { return false }
+                }
+                TIdentifier | TComma | TStar | TKwVolatile | TLBracket | TRBracket |
+                TIntegerLiteral | TLParen | TRParen | TArrow => {}
+                _ => return false
+            }
+            ahead++
+            if ahead > 64 { return false }
+        }
+        return false
+    }
+
+    fun parse_postfix(Node base) -> Node {
+        Node node = base
+        while !this.at_end() {
+            if this.check(TLParen) {
+                node = this.build_call(node)
+            } else if this.check(TLt) && this.looks_like_generic_call() {
+                node = this.build_call(node)
+            } else if this.check(TDot) {
+                node = this.build_access(node, false)
+            } else if this.check(TColonColon) {
+                node = this.build_access(node, true)
+            } else if this.check(TLBracket) {
+                node = this.build_index(node)
+            } else {
+                break
+            }
+        }
+        return node
+    }
+
+    fun build_call(Node callee) -> Node {
+        CallN* n = new CallN()
+        n.callee = callee
+        if this.check(TLt) {
+            this.advance()
+            while !this.at_end() && !this.check(TGt) {
+                n.generic_args.push(this.parse_type_name())
+                if !this.match(TComma) { break }
+            }
+            this.expect(TGt, "E1310", "'>' to close call generics")
+            this.match(TGt)
+        }
+        n.args = this.parse_arguments()
+        if !is_none(callee) {
+            Range cr = range_of(callee)
+            n.range.so = cr.so
+            n.range.sl = cr.sl
+            n.range.sc = cr.sc
+        }
+        Token last = this.previous()
+        n.range.eo = last.end
+        n.range.el = last.line
+        n.range.ec = last.column
+        return Node.Call(n)
+    }
+
+    fun build_access(Node object, bool scope) -> Node {
+        this.advance()
+        MemberN* n = new MemberN()
+        n.object = object
+        n.computed = false
+        n.is_scope = scope
+        IdentN* prop = new IdentN()
+        Token name_tok = this.current()
+        if this.check(TIdentifier) || this.check(TKwThis) ||
+            (!scope && this.check(TIntegerLiteral)) {
+            prop.name = tstr(name_tok)
+            this.advance()
+        } else if scope {
+            this.error("E1321", "expected name after '::'", "scope access is `module::name`")
+        } else {
+            this.error("E1320", "expected member name after '.'",
+                       "member access is `object.field`")
+        }
+        prop.range = Range{ so: name_tok.start, eo: name_tok.end, sl: name_tok.line,
+                            sc: name_tok.column, el: name_tok.line, ec: name_tok.column }
+        n.property = Node.Ident(prop)
+        if !is_none(object) {
+            Range orr = range_of(object)
+            n.range.so = orr.so
+            n.range.sl = orr.sl
+            n.range.sc = orr.sc
+        }
+        n.range.eo = name_tok.end
+        n.range.el = name_tok.line
+        n.range.ec = name_tok.column
+        return Node.Member(n)
+    }
+
+    fun finish_index_range(Range* r, Node object) -> void {
+        Token last = this.previous()
+        if !is_none(object) {
+            Range orr = range_of(object)
+            r.so = orr.so
+            r.sl = orr.sl
+            r.sc = orr.sc
+        }
+        r.eo = last.end
+        r.el = last.line
+        r.ec = last.column
+    }
+
+    fun build_index(Node object) -> Node {
+        this.advance()
+        if this.check(TDotDot) {
+            this.advance()
+            SliceN* s = new SliceN()
+            s.object = object
+            if !this.check(TRBracket) {
+                s.end = this.parse_expression()
+            }
+            this.expect(TRBracket, "E1330", "']' to close slice")
+            this.match(TRBracket)
+            this.finish_index_range(&s.range, object)
+            return Node.Slice(s)
+        }
+        Node first = this.parse_expression()
+        if this.check(TDotDot) {
+            this.advance()
+            SliceN* s = new SliceN()
+            s.object = object
+            s.start = first
+            if !this.check(TRBracket) {
+                s.end = this.parse_expression()
+            }
+            this.expect(TRBracket, "E1330", "']' to close slice")
+            this.match(TRBracket)
+            this.finish_index_range(&s.range, object)
+            return Node.Slice(s)
+        }
+        MemberN* n = new MemberN()
+        n.object = object
+        n.computed = true
+        n.property = first
+        this.expect(TRBracket, "E1330", "']' to close index")
+        this.match(TRBracket)
+        this.finish_index_range(&n.range, object)
+        return Node.Member(n)
+    }
+
+    fun parse_arguments() -> Vector<Node> {
+        Vector<Node> args = Vector<Node>()
+        this.expect(TLParen, "E1340", "'(' to begin arguments")
+        this.match(TLParen)
+        // A struct literal is unambiguous inside the parentheses, even in a
+        // condition: `if f(P{ x: 1 }) { ... }`.
+        bool saved = allow_struct_literal
+        allow_struct_literal = true
+        this.skip_newlines()
+        while !this.at_end() && !this.check(TRParen) {
+            args.push(this.parse_expression())
+            this.skip_newlines()
+            if !this.match(TComma) { break }
+            this.skip_newlines()
+        }
+        allow_struct_literal = saved
+        this.expect(TRParen, "E1341", "')' to close arguments")
+        this.match(TRParen)
+        return args
+    }
+
+    fun parse_lambda() -> Node {
+        Token start = this.current()
+        this.expect(TPipe, "E1440", "'|' to begin a lambda's parameters")
+        this.match(TPipe)
+        FunctionN* f = new FunctionN()
+        String name = String()
+        name.append("__lambda_")
+        name.append_int(this.lambda_counter)
+        this.lambda_counter++
+        f.name = this.finish(&name)
+        f.has_body = true
+        f.return_type = this.arena.add_text("auto")
+        this.skip_newlines()
+        while !this.at_end() && !this.check(TPipe) {
+            Param p = Param{ name: no_str(), ty: no_str(), is_volatile: false }
+            if this.check(TKwVolatile) {
+                p.is_volatile = true
+                this.advance()
+            }
+            p.ty = this.parse_type_name()
+            if this.check(TIdentifier) {
+                p.name = this.cur_str()
+                this.advance()
+            } else {
+                this.error("E1442", "expected lambda parameter name",
+                           "lambda parameters are `Type name`, e.g. |i32 x| => x + 1")
+            }
+            f.params.push(p)
+            this.skip_newlines()
+            if !this.match(TComma) { break }
+            this.skip_newlines()
+        }
+        this.expect(TPipe, "E1443", "'|' to close lambda parameters")
+        this.match(TPipe)
+        this.expect(TFatArrow, "E1444", "'=>' after lambda parameters")
+        this.match(TFatArrow)
+        this.skip_newlines()
+        if this.check(TLBrace) {
+            f.body = this.parse_block()
+        } else {
+            // `=> expr` is sugar for `{ return expr }`.
+            ReturnN* ret = new ReturnN()
+            ret.value = this.parse_expression()
+            ret.range = rng(start, this.previous())
+            f.body.push(Node.Return(ret))
+        }
+        f.range = rng(start, this.previous())
+        LambdaN* lam = new LambdaN(f)
+        lam.name = f.name
+        lam.range = rng(start, this.previous())
+        return Node.Lambda(lam)
+    }
+
+    // The element type of `new T` / `new T[n]` (no array suffix of its own).
+    fun parse_new_type_name() -> Str {
+        String sb = String()
+        if this.check(TKwVolatile) {
+            this.advance()
+            sb.append("volatile ")
+        }
+        if this.check(TIdentifier) || is_primitive(this.arena, this.cur_str()) {
+            this.append_str(&sb, this.cur_str())
+            this.advance()
+        } else if this.check(TKwThis) {
+            sb.append("this")
+            this.advance()
+        } else {
+            this.error("E1101", "expected a type name",
+                       "e.g. `new i32`, `new Point`, or `new Point[n]`")
+            return this.finish(&sb)
+        }
+        while this.check(TDot) && this.peek(1).kind == TIdentifier {
+            this.advance()
+            sb.push('.')
+            this.append_str(&sb, this.cur_str())
+            this.advance()
+        }
+        if this.check(TLt) {
+            sb.push('<')
+            this.advance()
+            bool first_arg = true
+            while !this.at_end() && !this.check(TGt) {
+                if !first_arg {
+                    if !this.match(TComma) { break }
+                    sb.append(", ")
+                }
+                first_arg = false
+                this.append_str(&sb, this.parse_type_name())
+            }
+            this.expect(TGt, "E1102", "'>' to close generic arguments")
+            this.match(TGt)
+            sb.push('>')
+        }
+        while this.check(TStar) {
+            this.advance()
+            sb.push('*')
+        }
+        return this.finish(&sb)
+    }
+
+    fun parse_brace_fields(Vector<Str>* keys, Vector<Node>* values) -> void {
+        this.expect(TLBrace, "E1350", "'{' to begin literal body")
+        this.match(TLBrace)
+        this.skip_newlines()
+        while !this.at_end() && !this.check(TRBrace) {
+            Str key = no_str()
+            if this.check(TIdentifier) {
+                key = this.cur_str()
+                this.advance()
+            } else {
+                this.error("E1351", "expected field name in literal", "fields are `name: value`")
+                break
+            }
+            this.expect(TColon, "E1352", "':' after field name")
+            this.match(TColon)
+            Node value = this.parse_expression()
+            keys.push(key)
+            values.push(value)
+            this.skip_newlines()
+            if !this.match(TComma) { break }
+            this.skip_newlines()
+        }
+        this.expect(TRBrace, "E1353", "'}' to close literal body")
+        this.match(TRBrace)
+    }
+
+    fun parse_struct_literal(Token name_tok) -> Node {
+        this.advance()
+        StructLitN* n = new StructLitN()
+        n.type_name = tstr(name_tok)
+        Vector<Str> keys = Vector<Str>()
+        Vector<Node> values = Vector<Node>()
+        this.parse_brace_fields(&keys, &values)
+        for i in 0..keys.len() {
+            n.fields.push(FieldValue{ name: keys.get(i), value: values.get(i) })
+        }
+        Token last = this.previous()
+        n.range = Range{ so: name_tok.start, eo: last.end, sl: name_tok.line,
+                         sc: name_tok.column, el: last.line, ec: last.column }
+        return Node.StructLit(n)
+    }
+
+    fun parse_object_literal() -> Node {
+        Token start = this.current()
+        ListN* n = new ListN()
+        Vector<Str> keys = Vector<Str>()
+        Vector<Node> values = Vector<Node>()
+        this.parse_brace_fields(&keys, &values)
+        for i in 0..keys.len() {
+            PropN* p = new PropN()
+            p.key = keys.get(i)
+            p.value = values.get(i)
+            if !is_none(p.value) {
+                p.range = range_of(p.value)
+            }
+            n.elements.push(Node.Prop(p))
+        }
+        Token last = this.previous()
+        n.range = Range{ so: start.start, eo: last.end, sl: start.line, sc: start.column,
+                         el: last.line, ec: last.column }
+        return Node.Object(n)
+    }
+
+    fun parse_array_literal() -> Node {
+        Token start = this.advance()
+        ListN* n = new ListN()
+        this.skip_newlines()
+        while !this.at_end() && !this.check(TRBracket) {
+            n.elements.push(this.parse_expression())
+            this.skip_newlines()
+            if !this.match(TComma) { break }
+            this.skip_newlines()
+        }
+        this.expect(TRBracket, "E1331", "']' to close array literal")
+        this.match(TRBracket)
+        Token last = this.previous()
+        n.range = Range{ so: start.start, eo: last.end, sl: start.line, sc: start.column,
+                         el: last.line, ec: last.column }
+        return Node.Array(n)
+    }
+
+    fun parse_raw_asm_body(Token open, AsmN* node) -> void {
+        if !this.check(TAsmBody) {
+            this.error_at(open, "E1306", "expected an assembly body after '('",
+                          "write the instructions inside the parentheses")
+            return
+        }
+        node.raw_body = this.cur_str()
+        this.advance()
+        this.expect(TRParen, "E1306", "')' to close asm")
+        this.match(TRParen)
+    }
+
+    fun parse_primary() -> Node {
+        Token start = this.current()
+        bool is_asm = start.kind == TIdentifier && this.arena.eq(tstr(start), "asm")
+
+        // `asm [keep(...)]( ... )` / `asm( ... )`: a raw assembly block. The legacy
+        // `asm("...", ...)` stays an identifier and parses as a call.
+        if is_asm {
+            bool has_directives = this.peek(1).kind == TLBracket
+            bool bare_block = this.peek(1).kind == TLParen && this.index + 2 < this.count() &&
+                this.lx.tokens.get(this.index + 2).kind != TStringLiteral &&
+                this.lx.tokens.get(this.index + 2).kind != TRParen
+            if has_directives || bare_block {
+                this.advance()
+                AsmN* node = new AsmN()
+                node.is_block = true
+                if has_directives {
+                    node.attrs = this.parse_attributes()
+                }
+                this.expect(TLParen, "E1305", "'(' after asm")
+                Token open = this.current()
+                this.match(TLParen)
+                this.parse_raw_asm_body(open, node)
+                node.range = rng(start, this.previous())
+                return Node.Asm(node)
+            }
+        }
+
+        switch start.kind {
+            TIntegerLiteral => {
+                this.advance()
+                IntN* n = new IntN()
+                n.raw = tstr(start)
+                n.value = parse_integer128(this.arena, n.raw)
+                n.range = rng(start, start)
+                return Node.Int(n)
+            }
+            TFloatLiteral => {
+                this.advance()
+                FloatN* n = new FloatN()
+                n.raw = tstr(start)
+                n.value = parse_float(this.arena, n.raw)
+                n.range = rng(start, start)
+                return Node.Float(n)
+            }
+            TStringLiteral => {
+                this.advance()
+                StringN* n = this.make_string(tstr(start))
+                n.range = rng(start, start)
+                return Node.StrLit(n)
+            }
+            TByteStringLiteral => {
+                this.advance()
+                StringN* n = new StringN()
+                n.value = tstr(start)
+                n.is_byte = true
+                n.range = rng(start, start)
+                return Node.StrLit(n)
+            }
+            TRawStringLiteral => {
+                this.advance()
+                StringN* n = new StringN()
+                n.value = tstr(start)
+                n.is_raw = true
+                n.range = rng(start, start)
+                return Node.StrLit(n)
+            }
+            TCharLiteral => {
+                this.advance()
+                IntN* n = new IntN()
+                n.raw = tstr(start)
+                n.value = 0
+                if start.vlen > 0 {
+                    n.value = cast<u128>(this.arena.at(start.vstart))
+                }
+                n.range = rng(start, start)
+                return Node.Int(n)
+            }
+            TKwTrue | TKwFalse => {
+                this.advance()
+                BoolN* n = new BoolN()
+                n.value = start.kind == TKwTrue
+                n.range = rng(start, start)
+                return Node.Bool(n)
+            }
+            TKwThis => {
+                this.advance()
+                IdentN* n = new IdentN()
+                n.name = this.arena.add_text("this")
+                n.range = rng(start, start)
+                return Node.Ident(n)
+            }
+            TIdentifier => {
+                if this.peek(1).kind == TLBrace && allow_struct_literal {
+                    return this.parse_struct_literal(start)
+                }
+                // Every identifier, `asm` included: the legacy `asm("...", ...)`
+                // parses as a call of the identifier `asm`. (The C++ parser's
+                // legacy-asm branch after this switch is never reached.)
+                this.advance()
+                IdentN* n = new IdentN()
+                n.name = tstr(start)
+                n.range = rng(start, start)
+                return Node.Ident(n)
+            }
+            TLParen => {
+                this.advance()
+                if this.check(TRParen) {
+                    this.advance()
+                    ListN* t = new ListN()
+                    t.range = rng(start, this.previous())
+                    return Node.Tuple(t)
+                }
+                bool saved = allow_struct_literal
+                allow_struct_literal = true
+                Node first = this.parse_expression()
+                if this.check(TComma) {
+                    ListN* t = new ListN()
+                    t.elements.push(first)
+                    while this.match(TComma) && !this.check(TRParen) {
+                        t.elements.push(this.parse_expression())
+                    }
+                    allow_struct_literal = saved
+                    this.expect(TRParen, "E1300", "')' to close tuple")
+                    this.match(TRParen)
+                    t.range = rng(start, this.previous())
+                    return Node.Tuple(t)
+                }
+                allow_struct_literal = saved
+                this.expect(TRParen, "E1300", "')' to close grouping")
+                this.match(TRParen)
+                return first
+            }
+            TLBrace => return this.parse_object_literal()
+            TLBracket => return this.parse_array_literal()
+            TPipe => return this.parse_lambda()
+            TAt => {
+                this.advance()
+                BuiltinN* n = new BuiltinN()
+                if this.check(TIdentifier) {
+                    n.name = this.cur_str()
+                    this.advance()
+                } else {
+                    this.error("E1301", "expected builtin name after '@'", "e.g. @syscall(...)")
+                }
+                if this.check(TLt) {
+                    this.advance()
+                    while !this.at_end() && !this.check(TGt) {
+                        n.generic_args.push(this.parse_type_name())
+                        if !this.match(TComma) { break }
+                    }
+                    this.expect(TGt, "E1302", "'>' to close builtin generics")
+                    this.match(TGt)
+                }
+                n.args = this.parse_arguments()
+                n.range = rng(start, this.previous())
+                return Node.Builtin(n)
+            }
+            TKwNew => {
+                this.advance()
+                NewN* n = new NewN()
+                n.type_name = this.parse_new_type_name()
+                if this.check(TLBracket) {
+                    this.advance()
+                    n.array_size = this.parse_expression()
+                    this.expect(TRBracket, "E1303", "']' to close new[]")
+                    this.match(TRBracket)
+                }
+                if this.check(TLParen) {
+                    n.args = this.parse_arguments()
+                }
+                n.range = rng(start, this.previous())
+                return Node.New(n)
+            }
+            TKwDelete => {
+                this.advance()
+                OperandN* n = new OperandN()
+                n.operand = this.parse_unary()
+                n.range = rng(start, this.previous())
+                return Node.Delete(n)
+            }
+            _ => {}
+        }
+
+        this.error("E1307", "unexpected token in expression", "expected a value, name, or '('")
+        IdentN* placeholder = new IdentN()
+        placeholder.name = no_str()
+        placeholder.range = rng(start, start)
+        if !this.at_end() { this.advance() }
+        return Node.Ident(placeholder)
+    }
+
+    // --- string literals and interpolation ---
+
+    // C++ makeString: a plain literal, or literal parts and expression parts
+    // for `$name` / `${expr}`.
+    fun make_string(Str value) -> StringN* {
+        StringN* node = new StringN()
+        // A copy: lexing and parsing fragments appends to the arena.
+        String d = this.arena.copy(value)
+        i64 n = d.len()
+        bool any = false
+        for k in 0..n - 1 {
+            if d.byte_at(k) == '$' && starts_interp(&d, k) {
+                any = true
+                break
+            }
+        }
+        if !any {
+            node.value = value
+            return node
+        }
+        node.has_interpolation = true
+        String literal = String()
+        i64 i = 0
+        while i < n {
+            u8 c = d.byte_at(i)
+            if c == '$' && starts_interp(&d, i) {
+                node.literal_parts.push(this.finish(&literal))
+                literal.clear()
+                i++
+                String fragment = String()
+                if d.byte_at(i) == '{' {
+                    i++
+                    i64 depth = 1
+                    while i < n && depth > 0 {
+                        u8 e = d.byte_at(i)
+                        if e == '"' || e == '\'' {
+                            fragment.push(e)
+                            i++
+                            while i < n && d.byte_at(i) != e {
+                                if d.byte_at(i) == '\\' && i + 1 < n {
+                                    fragment.push(d.byte_at(i))
+                                    i++
+                                }
+                                fragment.push(d.byte_at(i))
+                                i++
+                            }
+                            if i < n {
+                                fragment.push(d.byte_at(i))
+                                i++
+                            }
+                            skip
+                        }
+                        if e == '{' {
+                            depth++
+                        } else if e == '}' {
+                            depth--
+                            if depth == 0 { break }
+                        }
+                        fragment.push(e)
+                        i++
+                    }
+                    if i < n && d.byte_at(i) == '}' { i++ }
+                } else {
+                    while i < n {
+                        u8 e = d.byte_at(i)
+                        bool ident = (e >= 'A' && e <= 'Z') || (e >= 'a' && e <= 'z') ||
+                            (e >= '0' && e <= '9') || e == '_' || e == '.'
+                        if ident {
+                            fragment.push(e)
+                            i++
+                        } else if e == '(' || e == '[' {
+                            u8 close = ')'
+                            if e == '[' { close = ']' }
+                            i64 depth = 0
+                            loop {
+                                u8 g = d.byte_at(i)
+                                if g == e {
+                                    depth++
+                                } else if g == close {
+                                    depth--
+                                }
+                                fragment.push(g)
+                                i++
+                                if !(i < n && depth > 0) { break }
+                            }
+                        } else {
+                            break
+                        }
+                    }
+                }
+                node.expr_parts.push(this.parse_fragment(&fragment))
+                skip
+            }
+            literal.push(c)
+            i++
+        }
+        node.literal_parts.push(this.finish(&literal))
+        return node
+    }
+
+    // An interpolated expression: lexed and parsed on its own (positions are
+    // relative to the fragment, the lambda counter starts again at 0), as the
+    // C++ parser does with a fresh Lexer and Parser.
+    fun parse_fragment(String* fragment) -> Node {
+        if fragment.len() == 0 { return Node.NoNode }
+        Lexed* lx = new Lexed(this.arena)
+        lexer.lex(fragment.as_bytes(), lx)
+        Parser* sub = new Parser(lx, this.diags)
+        return sub.parse_expression_only()
+    }
+}
+
+fun starts_interp(String* s, i64 at) -> bool {
+    if at + 1 >= s.len() { return false }
+    u8 nx = s.byte_at(at + 1)
+    return nx == '{' || nx == '_' || (nx >= 'A' && nx <= 'Z') || (nx >= 'a' && nx <= 'z')
+}
+
+// Whether evaluating `n` twice is the same as once (no calls): the C++
+// repeatableTarget for compound assignment.
+fun repeatable_target(Node n) -> bool {
+    switch n {
+        NoNode | Ident | Int | Bool | Float => return true
+        Member(m) => return repeatable_target(m.object) && repeatable_target(m.property)
+        Deref(d) => return repeatable_target(d.operand)
+        Unary(u) => return repeatable_target(u.operand)
+        Cast(c) => return repeatable_target(c.expr)
+        Binary(b) => return repeatable_target(b.lhs) && repeatable_target(b.rhs)
+        Shift(b) => return repeatable_target(b.lhs) && repeatable_target(b.rhs)
+        _ => return false
+    }
+    return false
+}
+
+// C++ ecxSpanBinary: the start of `l` and the end of `r` (each when present).
+fun span_binary(Range* r, Node l, Node rhs) -> void {
+    if !is_none(l) {
+        Range lr = range_of(l)
+        r.so = lr.so
+        r.sl = lr.sl
+        r.sc = lr.sc
+    }
+    if !is_none(rhs) {
+        Range rr = range_of(rhs)
+        r.eo = rr.eo
+        r.el = rr.el
+        r.ec = rr.ec
+    }
+}
+
+// C++ spanAssignment: from the start of `left` to the end of token `last`.
+fun span_from(Node left, Token last) -> Range {
+    Range r = no_range()
+    if !is_none(left) {
+        Range lr = range_of(left)
+        r.so = lr.so
+        r.sl = lr.sl
+        r.sc = lr.sc
+    } else {
+        r.so = 0 - 1
+        r.sl = 0
+        r.sc = 0
+    }
+    r.eo = last.end
+    r.el = last.line
+    r.ec = last.column
+    return r
+}
+
+// Parses a whole token stream into a Program node.
+export fun parse_program(Lexed* lx, Vector<Diag>* diags) -> Node {
+    allow_struct_literal = true
+    Parser p = Parser(lx, diags)
+    return p.parse_program()
+}

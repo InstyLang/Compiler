@@ -1,0 +1,331 @@
+// `--dump-mir`: the same text as the C++ dumper (src/backend/mir_dump.cpp),
+// so the two backends can be compared pass by pass.
+
+module mir_dump
+
+import std::string
+import std::vec
+import machine_ir
+
+fun op_name(Op op) -> text {
+    switch op {
+        OMovRR => return "MovRR"
+        OMovRI => return "MovRI"
+        OLoad => return "Load"
+        OStore => return "Store"
+        OStoreOutgoing => return "StoreOutgoing"
+        OExt => return "Ext"
+        OLea => return "Lea"
+        OLeaSlot => return "LeaSlot"
+        OLeaDisp => return "LeaDisp"
+        OLoadInd => return "LoadInd"
+        OStoreInd => return "StoreInd"
+        OLeaIndex => return "LeaIndex"
+        OAdd => return "Add"
+        OSub => return "Sub"
+        OIMul => return "IMul"
+        OAnd => return "And"
+        OOr => return "Or"
+        OXor => return "Xor"
+        OCmp => return "Cmp"
+        ONeg => return "Neg"
+        ONot => return "Not"
+        OSetCC => return "SetCC"
+        OShl => return "Shl"
+        OShr => return "Shr"
+        ODiv => return "Div"
+        OMod => return "Mod"
+        OUMulHi => return "UMulHi"
+        OJmp => return "Jmp"
+        OJcc => return "Jcc"
+        OCall => return "Call"
+        OCallImport => return "CallImport"
+        OCallIndirect => return "CallIndirect"
+        OSyscall => return "Syscall"
+        ORet => return "Ret"
+        OFence => return "Fence"
+        OAtomicXAdd => return "AtomicXAdd"
+        OAtomicCmpXchg => return "AtomicCmpXchg"
+        OAsmFixed => return "AsmFixed"
+        ORepMovsb => return "RepMovsb"
+        ORepStosb => return "RepStosb"
+        OAsmBlock => return "AsmBlock"
+        OFLoad => return "FLoad"
+        OFStore => return "FStore"
+        OFLoadInd => return "FLoadInd"
+        OFStoreInd => return "FStoreInd"
+        OFStoreOutgoing => return "FStoreOutgoing"
+        OFMovRR => return "FMovRR"
+        OFConst => return "FConst"
+        OFAdd => return "FAdd"
+        OFSub => return "FSub"
+        OFMul => return "FMul"
+        OFDiv => return "FDiv"
+        OFNeg => return "FNeg"
+        OFCmp => return "FCmp"
+        OCvtI2F => return "CvtI2F"
+        OCvtF2I => return "CvtF2I"
+        OCvtF2F => return "CvtF2F"
+        OCvtF16ToF32 => return "CvtF16ToF32"
+        OCvtF32ToF16 => return "CvtF32ToF16"
+        OStoreXmmLo16 => return "StoreXmmLo16"
+        OFMovToGpr => return "FMovToGpr"
+        OFMovFromGpr => return "FMovFromGpr"
+        OPXorRR => return "PXorRR"
+        OAesEncRR => return "AesEncRR"
+    }
+    return "?"
+}
+
+fun cond_name(Cond c) -> text {
+    switch c {
+        CEQ => return "EQ"
+        CNE => return "NE"
+        CLT => return "LT"
+        CLE => return "LE"
+        CGT => return "GT"
+        CGE => return "GE"
+        CULT => return "ULT"
+        CULE => return "ULE"
+        CUGT => return "UGT"
+        CUGE => return "UGE"
+        CP => return "P"
+        CNP => return "NP"
+    }
+    return "?"
+}
+
+export fun gpr_name(u8 r) -> text {
+    if r == NO_REG { return "-" }
+    return gpr_table(r)
+}
+
+fun gpr_table(u8 r) -> text {
+    if r == RAX { return "rax" }
+    if r == RCX { return "rcx" }
+    if r == RDX { return "rdx" }
+    if r == RBX { return "rbx" }
+    if r == RSP { return "rsp" }
+    if r == RBP { return "rbp" }
+    if r == RSI { return "rsi" }
+    if r == RDI { return "rdi" }
+    if r == R8 { return "r8" }
+    if r == R9 { return "r9" }
+    if r == R10 { return "r10" }
+    if r == R11 { return "r11" }
+    if r == R12 { return "r12" }
+    if r == R13 { return "r13" }
+    if r == R14 { return "r14" }
+    if r == R15 { return "r15" }
+    return "?"
+}
+
+fun append_gpr(String* out, u8 r) -> void {
+    if r == NO_REG {
+        out.push('-')
+        return
+    }
+    if r < 16 {
+        out.append(gpr_table(r))
+        return
+    }
+    out.push('?')
+    out.append_int(cast<i64>(r))
+}
+
+fun append_xmm(String* out, u8 x) -> void {
+    if x == NO_REG {
+        out.push('-')
+        return
+    }
+    out.append("xmm")
+    out.append_int(cast<i64>(x))
+}
+
+fun hex_digit(u8 d) -> u8 {
+    if d < 10 { return '0' + d }
+    return 'a' + d - 10
+}
+
+export fun append_quoted(String* out, u8[] bytes) -> void {
+    out.push('"')
+    for c in bytes {
+        if c == '\\' {
+            out.append("\\\\")
+        } else if c == '"' {
+            out.append("\\\"")
+        } else if c < 32 || c >= 127 {
+            out.append("\\x")
+            out.push(hex_digit(c >> 4))
+            out.push(hex_digit(c & 15))
+        } else {
+            out.push(c)
+        }
+    }
+    out.push('"')
+}
+
+fun append_quoted_text(String* out, text t) -> void {
+    String s = String()
+    s.append(t)
+    append_quoted(out, s.as_bytes())
+}
+
+fun append_operand(String* out, MOperand* o) -> void {
+    if o.role == ROLE_USE {
+        out.append("u:")
+    } else if o.role == ROLE_DEF {
+        out.append("d:")
+    } else {
+        out.append("ud:")
+    }
+    if o.kind == OK_NONE {
+        out.push('-')
+    } else if o.kind == OK_VREG {
+        out.push('v')
+        out.append_int(cast<i64>(o.vreg))
+        if o.phys != NO_REG {
+            out.push('=')
+            append_gpr(out, o.phys)
+        }
+        if o.xmm != NO_REG {
+            out.push('=')
+            append_xmm(out, o.xmm)
+        }
+    } else if o.kind == OK_PHYS {
+        if o.xmm != NO_REG {
+            append_xmm(out, o.xmm)
+        } else {
+            append_gpr(out, o.phys)
+        }
+    } else if o.kind == OK_IMM {
+        out.push('#')
+        out.append_int(o.imm)
+    } else if o.kind == OK_SLOT {
+        out.append("slot")
+        out.append_int(cast<i64>(o.slot))
+    } else if o.kind == OK_SYMBOL {
+        out.push('@')
+        append_quoted_text(out, o.symbol)
+    } else if o.kind == OK_LABEL {
+        out.push('L')
+        out.append_int(cast<i64>(o.label))
+    } else {
+        out.push('?')
+    }
+}
+
+export fun dump_inst(String* out, MInst* in) -> void {
+    out.append(op_name(in.op))
+    for i in 0..in.operands.len() {
+        out.push(' ')
+        append_operand(out, in.operands.get_ptr(i))
+    }
+    out.append(" w=")
+    out.append_int(cast<i64>(in.width))
+    if in.is_signed {
+        out.append(" s=1")
+    } else {
+        out.append(" s=0")
+    }
+    out.append(" sc=")
+    out.append_int(cast<i64>(in.scale))
+    out.append(" c=")
+    out.append(cond_name(in.cond))
+    if in.clobbers.len() > 0 {
+        out.append(" clob=")
+        for i in 0..in.clobbers.len() {
+            if i > 0 { out.push(',') }
+            append_gpr(out, in.clobbers.get(i))
+        }
+    }
+}
+
+fun flag(String* out, text key, bool v) -> void {
+    out.push(' ')
+    out.append(key)
+    if v {
+        out.append("=1")
+    } else {
+        out.append("=0")
+    }
+}
+
+fun linkage_name(u8 l) -> text {
+    if l == LINK_DEFAULT { return "Default" }
+    if l == LINK_INTERNAL { return "Internal" }
+    if l == LINK_EXTERNAL { return "External" }
+    if l == LINK_WEAK { return "Weak" }
+    if l == LINK_LINKONCE { return "LinkOnce" }
+    return "?"
+}
+
+export fun dump_function(String* out, MFunction* fn, text stage) -> void {
+    out.append("## ")
+    out.append(stage)
+    out.push(' ')
+    out.append(fn.name.cstr())
+    out.append("\nattrs abi=")
+    if fn.abi == ABI_WIN64 {
+        out.append("win64")
+    } else {
+        out.append("sysv")
+    }
+    flag(out, "naked", fn.naked)
+    out.append(" section=")
+    append_quoted(out, fn.custom_section.as_bytes())
+    out.append(" linkage=")
+    out.append(linkage_name(fn.linkage))
+    flag(out, "exported", fn.exported)
+    out.append(" vregs=")
+    out.append_int(cast<i64>(fn.num_vregs()))
+    out.append(" maxOutgoing=")
+    out.append_int(fn.max_outgoing)
+    out.append("\nclasses ")
+    for v in 0..fn.vreg_class.len() {
+        if fn.vreg_class.get(v) == CLASS_XMM {
+            out.push('X')
+        } else {
+            out.push('G')
+        }
+    }
+    out.push('\n')
+    for i in 0..fn.slots.len() {
+        FrameSlot* s = fn.slots.get(i)
+        out.append("slot ")
+        out.append_int(cast<i64>(s.index))
+        out.append(" size=")
+        out.append_int(cast<i64>(s.size))
+        out.append(" align=")
+        out.append_int(cast<i64>(s.align))
+        flag(out, "spill", s.is_spill)
+        flag(out, "incoming", s.is_incoming)
+        out.append(" rbp=")
+        out.append_int(s.rbp_offset)
+        out.push('\n')
+    }
+    for i in 0..fn.strings.len() {
+        StringConstant* c = fn.strings.get(i)
+        out.append("string ")
+        append_quoted(out, c.symbol.as_bytes())
+        out.append(" align=")
+        out.append_int(cast<i64>(c.align))
+        flag(out, "nul", c.append_nul)
+        out.push(' ')
+        append_quoted(out, c.bytes.as_bytes())
+        out.push('\n')
+    }
+    for b in 0..fn.blocks.len() {
+        MBasicBlock* blk = fn.blocks.get(b)
+        out.append("block ")
+        out.append_int(b)
+        out.push(' ')
+        append_quoted(out, blk.label.as_bytes())
+        out.push('\n')
+        for i in 0..blk.insts.len() {
+            out.append("  ")
+            dump_inst(out, blk.insts.get(i))
+            out.push('\n')
+        }
+    }
+}

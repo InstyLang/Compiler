@@ -1,0 +1,11 @@
+module main
+
+// expect-error: E1361
+// `a--b` lexes as `a-- b`; say what happened instead of a type error.
+
+fun main() -> i32 {
+    i64 a = 5
+    i64 b = 2
+    i64 c = a--b
+    return cast<i32>(c)
+}

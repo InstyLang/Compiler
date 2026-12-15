@@ -1,0 +1,15 @@
+module main
+
+// expect-error: E2014
+
+enum E { A(i64), B, C }
+fun f(E e) -> i64 {
+    switch e {
+        A(x) => return x
+        B => return 1
+    }
+    return 0
+}
+fun main() -> i32 {
+    return 0
+}

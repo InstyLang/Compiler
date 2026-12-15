@@ -65,6 +65,9 @@ std::string tokenTypeName(TokenType type) {
         case TokenType::Arrow:           return "Arrow";
         case TokenType::FatArrow:        return "FatArrow";
         case TokenType::Assign:          return "Assign";
+        case TokenType::CompoundAssign:  return "CompoundAssign";
+        case TokenType::PlusPlus:        return "PlusPlus";
+        case TokenType::MinusMinus:      return "MinusMinus";
         case TokenType::Plus:            return "Plus";
         case TokenType::Minus:           return "Minus";
         case TokenType::Star:            return "Star";

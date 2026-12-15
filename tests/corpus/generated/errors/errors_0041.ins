@@ -1,0 +1,9 @@
+module main
+
+// expect-error: E2007
+
+fun main() -> i32 {
+    text t = "hi"
+    i64 n = t.len
+    return 0
+}

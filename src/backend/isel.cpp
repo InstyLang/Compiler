@@ -4,6 +4,7 @@
 #include <utilities/string_hash.hpp>
 
 #include <algorithm>
+#include <functional>
 #include <cctype>
 #include <cstring>
 #include <fstream>
@@ -524,29 +525,57 @@ InstructionSelector::materializeSumConstruct(const Sema::SumTypeInfo& st,
         base = fn_->newVReg();
         emit({MOpcode::LeaSlot, {MOperand::defVReg(base), MOperand::slot(slot)}});
     }
-    // Store the discriminant tag at offset 0.
+    // Evaluate every payload argument before writing anything: the
+    // destination may be the very value an argument reads (`e = E.Wrap(f(e))`
+    // builds into `e`), so storing the tag first would hand `f` a half-built
+    // value.
+    std::vector<std::int64_t> offsets;
+    sumVariantFieldOffsets(v, offsets);
+    const std::size_t count = std::min(args.size(), offsets.size());
+    std::vector<VReg> values(count, kInvalidVReg);
+    for (std::size_t i = 0; i < count; ++i) {
+        Types::TypeRef ft = v.payload[i];
+        if (isAggregateType(ft)) {
+            VReg src = selArg(args[i]);
+            if (failed_) return {};
+            if (destBase != kInvalidVReg) {
+                // The source may overlap existing destination storage: take a
+                // copy (struct payloads own nothing, so bytes are enough).
+                const unsigned sz = sizeOf(ft);
+                const unsigned al = alignOf(ft);
+                std::uint32_t tmp = fn_->addFrameSlot(sz ? sz : 8, al > 8 ? al : 8,
+                                                      /*isSpill=*/false);
+                VReg tmpAddr = fn_->newVReg();
+                emit({MOpcode::LeaSlot, {MOperand::defVReg(tmpAddr), MOperand::slot(tmp)}});
+                emitStructCopy(ElemAddr{tmpAddr, 0}, ElemAddr{src, 0}, sz);
+                src = tmpAddr;
+            }
+            values[i] = src;
+        } else {
+            values[i] = selExpr(args[i]);
+            if (failed_) return {};
+        }
+    }
+
+    // The discriminant tag at offset 0, then each payload field.
     VReg tag = fn_->newVReg();
     emit({MOpcode::MovRI, {MOperand::defVReg(tag), MOperand::immediate(v.tag)}});
     { MInst st0{MOpcode::StoreInd,
                 {MOperand::useVReg(base), MOperand::immediate(0), MOperand::useVReg(tag)}};
       st0.width = 8; st0.isSigned = false; emit(st0); }
-
-    std::vector<std::int64_t> offsets;
-    sumVariantFieldOffsets(v, offsets);
-    for (std::size_t i = 0; i < args.size() && i < offsets.size(); ++i) {
+    for (std::size_t i = 0; i < count; ++i) {
         Types::TypeRef ft = v.payload[i];
         std::int64_t off = offsets[i];
-        if (isFloatType(ft)) {
-            VReg fv = selExpr(args[i]);
-            if (failed_) return {};
+        if (isAggregateType(ft)) {
+            emitStructCopy(ElemAddr{base, off}, ElemAddr{values[i], 0}, sizeOf(ft));
+        } else if (isFloatType(ft)) {
             emitFW(MOpcode::FStoreInd,
-                   {MOperand::useVReg(base), MOperand::immediate(off), MOperand::useVReg(fv)},
+                   {MOperand::useVReg(base), MOperand::immediate(off), MOperand::useVReg(values[i])},
                    floatWidthOf(ft));
         } else {
-            VReg val = selExpr(args[i]);
-            if (failed_) return {};
             MInst stf{MOpcode::StoreInd,
-                      {MOperand::useVReg(base), MOperand::immediate(off), MOperand::useVReg(val)}};
+                      {MOperand::useVReg(base), MOperand::immediate(off),
+                       MOperand::useVReg(values[i])}};
             stf.width = static_cast<std::uint8_t>(widthOf(ft));
             stf.isSigned = isSignedOf(ft);
             emit(stf);
@@ -698,6 +727,60 @@ unsigned InstructionSelector::alignOf(Types::TypeRef t) const {
         return a;
     }
     return widthOf(t);
+}
+
+// Stores the first `bytes` bytes of a returned eightbyte (a GPR, or an XMM
+// register of width `fw`) at [dst + off]. A struct of 3, 5, 6 or 7 bytes in
+// an eightbyte (or an f16 in XMM) must not be written whole: the bytes past
+// it belong to whatever the frame placed next. Whole widths are stored
+// directly; any other size goes through an 8-byte scratch slot and is copied
+// out in 4-, 2- and 1-byte pieces.
+void InstructionSelector::emitReturnedEightbyte(VReg dst, std::int64_t off, VReg v,
+                                                bool isSSE, std::uint8_t fw,
+                                                unsigned bytes) {
+    const unsigned whole = isSSE ? fw : 8;
+    if (bytes == whole || (!isSSE && (bytes == 1 || bytes == 2 || bytes == 4))) {
+        if (isSSE) {
+            emitFW(MOpcode::FStoreInd,
+                   {MOperand::useVReg(dst), MOperand::immediate(off), MOperand::useVReg(v)}, fw);
+        } else {
+            MInst st{MOpcode::StoreInd,
+                     {MOperand::useVReg(dst), MOperand::immediate(off), MOperand::useVReg(v)}};
+            st.width = static_cast<std::uint8_t>(bytes); st.isSigned = false;
+            emit(st);
+        }
+        return;
+    }
+    std::uint32_t scratch = fn_->addFrameSlot(8, 8, /*isSpill=*/false);
+    VReg scratchAddr = fn_->newVReg();
+    emit({MOpcode::LeaSlot, {MOperand::defVReg(scratchAddr), MOperand::slot(scratch)}});
+    if (isSSE) {
+        emitFW(MOpcode::FStoreInd,
+               {MOperand::useVReg(scratchAddr), MOperand::immediate(0), MOperand::useVReg(v)}, fw);
+    } else {
+        MInst st{MOpcode::StoreInd,
+                 {MOperand::useVReg(scratchAddr), MOperand::immediate(0), MOperand::useVReg(v)}};
+        st.width = 8; st.isSigned = false;
+        emit(st);
+    }
+    unsigned done = 0;
+    for (unsigned piece : {4u, 2u, 1u}) {
+        while (bytes - done >= piece) {
+            VReg part = fn_->newVReg();
+            MInst ld{MOpcode::LoadInd,
+                     {MOperand::defVReg(part), MOperand::useVReg(scratchAddr),
+                      MOperand::immediate(static_cast<std::int64_t>(done))}};
+            ld.width = static_cast<std::uint8_t>(piece); ld.isSigned = false;
+            emit(ld);
+            MInst st{MOpcode::StoreInd,
+                     {MOperand::useVReg(dst),
+                      MOperand::immediate(off + static_cast<std::int64_t>(done)),
+                      MOperand::useVReg(part)}};
+            st.width = static_cast<std::uint8_t>(piece); st.isSigned = false;
+            emit(st);
+            done += piece;
+        }
+    }
 }
 
 unsigned InstructionSelector::sizeOf(Types::TypeRef t) const {
@@ -880,6 +963,22 @@ bool InstructionSelector::hasNonTrivialDestructor(Types::TypeRef t, int depth) c
     return false;
 }
 
+bool InstructionSelector::aggregateFitsInArgRegs(const AggregateAbi& cls, unsigned gp,
+                                                 unsigned xmm) const {
+    unsigned needGp = 0, needXmm = 0;
+    for (const auto& eb : cls.eightbytes) {
+        if (eb.isSSE) ++needXmm; else ++needGp;
+    }
+    if (abi_.sharedArgRegIndex) {
+        // Win64: one positional cursor (and an aggregate is one eightbyte).
+        return gp + needGp + needXmm <= abi_.intArgRegs.size();
+    }
+    // Only the register files the aggregate actually uses matter: the GP cursor
+    // keeps counting past the last register as scalars go to the stack.
+    return (needGp == 0 || gp + needGp <= abi_.intArgRegs.size()) &&
+           (needXmm == 0 || xmm + needXmm <= abi_.xmmArgRegs.size());
+}
+
 InstructionSelector::AggregateAbi
 InstructionSelector::classifyAggregate(Types::TypeRef t) const {
     AggregateAbi r;
@@ -1005,6 +1104,7 @@ std::unique_ptr<MFunction> InstructionSelector::selectBody(
 
     auto fn = std::make_unique<MFunction>(symbol, abi_.abi);
     fn_ = fn.get();
+    argGroupLen_.clear();  // keyed by vreg, which restarts in every function
 
     // Decode function-level attributes that influence symbol emission / framing.
     //   [naked]              -> no prologue/epilogue/arg spills
@@ -1172,6 +1272,9 @@ std::unique_ptr<MFunction> InstructionSelector::selectBody(
             const bool isAgg = isAggregateType(pty);
             if (isAgg) {
                 AggregateAbi cls = classifyAggregate(pty);
+                if (!cls.inMemory && !aggregateFitsInArgRegs(cls, gp, xmm)) {
+                    continue;  // passed on the stack; uses no registers
+                }
                 if (!cls.inMemory) {
                     // Register aggregate: spill its GP eightbytes; SSE ones stay in
                     // XMM (untouched by i128 binding's GP scratch).
@@ -1344,9 +1447,43 @@ std::unique_ptr<MFunction> InstructionSelector::selectBody(
         // addressed directly off the slot (LocalKind::AggregateValue).
         if (isAggregate) {
             AggregateAbi cls = classifyAggregate(pty);
+            if (!cls.inMemory && !aggregateFitsInArgRegs(cls, gpCursor, xmmCursor)) {
+                // Not enough registers left: the caller put the whole value on
+                // the stack, one 8-byte slot per eightbyte, and kept the
+                // registers for later arguments.
+                const unsigned al = alignOf(pty);
+                const unsigned slotBytes = 8 * static_cast<unsigned>(cls.eightbytes.size());
+                std::uint32_t slot = fn_->addFrameSlot(slotBytes, al > 8 ? al : 8, false);
+                declareLocal(paramNames[i], slot, 8, false,
+                             LocalKind::AggregateValue, false, pty);
+                VReg baseAddr = fn_->newVReg();
+                emit({MOpcode::LeaSlot, {MOperand::defVReg(baseAddr), MOperand::slot(slot)}});
+                for (std::size_t e = 0; e < cls.eightbytes.size(); ++e) {
+                    std::int64_t inOff = 16 + static_cast<std::int64_t>(abi_.shadowSpace) +
+                                         8 * static_cast<std::int64_t>(stackArgIndex);
+                    std::uint32_t inSlot = fn_->addFrameSlot(8, 8, false);
+                    fn_->frameSlots()[inSlot].isIncoming = true;
+                    fn_->frameSlots()[inSlot].rbpOffset = inOff;
+                    VReg tmp = fn_->newVReg();
+                    MInst ld{MOpcode::Load, {MOperand::defVReg(tmp), MOperand::slot(inSlot)}};
+                    ld.width = 8; ld.isSigned = false; emit(ld);
+                    MInst st{MOpcode::StoreInd,
+                             {MOperand::useVReg(baseAddr),
+                              MOperand::immediate(static_cast<std::int64_t>(e) * 8),
+                              MOperand::useVReg(tmp)}};
+                    st.width = 8; st.isSigned = false; emit(st);
+                    ++stackArgIndex;
+                }
+                // Win64's shared cursor still advances past the position.
+                if (abi_.sharedArgRegIndex) { ++gpCursor; ++xmmCursor; }
+                continue;
+            }
             if (!cls.inMemory) {
                 unsigned sz = sizeOf(pty), al = alignOf(pty);
-                std::uint32_t slot = fn_->addFrameSlot(sz ? sz : 8, al ? al : 8, false);
+                // Whole eightbytes are stored into the slot (a 3-byte struct is
+                // written as 4 bytes), so round the slot up to them.
+                const unsigned slotBytes = 8 * static_cast<unsigned>(cls.eightbytes.size());
+                std::uint32_t slot = fn_->addFrameSlot(std::max(sz, slotBytes), al ? al : 8, false);
                 declareLocal(paramNames[i], slot, 8, false,
                              LocalKind::AggregateValue, false, pty);
                 // Base address of the slot to store each eightbyte into.
@@ -2636,6 +2773,10 @@ void InstructionSelector::selSwitch(const AST::SwitchStatement& s) {
     const Sema::SumTypeInfo* st =
         (subjTy && subjTy->kind == Types::Kind::Struct) ? sumTypeByName(subjTy->name)
                                                         : nullptr;
+    if (!st && subjTy && subjTy->kind == Types::Kind::Enum) {
+        selEnumSwitch(s, subjTy);
+        return;
+    }
     if (!st) {
         fail("selector: switch subject is not a tagged-union value");
         return;
@@ -2661,29 +2802,33 @@ void InstructionSelector::selSwitch(const AST::SwitchStatement& s) {
     for (size_t ai = 0; ai < s.arms.size(); ++ai) {
         const AST::SwitchArm& arm = s.arms[ai];
         if (arm.isDefault) { defaultIdx = static_cast<int>(ai); continue; }
-        // Find this arm's variant tag.
-        long long tagVal = 0;
-        bool found = false;
-        for (const auto& v : st->variants) {
-            if (v.name == arm.variant) { tagVal = v.tag; found = true; break; }
-        }
-        if (!found) { fail("selector: unknown variant '" + arm.variant + "' in match"); return; }
+        // One compare per pattern (`A | B => ...` has several), all into this body.
+        std::vector<std::string> patterns{arm.variant};
+        patterns.insert(patterns.end(), arm.alternatives.begin(), arm.alternatives.end());
+        for (const std::string& pattern : patterns) {
+            long long tagVal = 0;
+            bool found = false;
+            for (const auto& v : st->variants) {
+                if (v.name == pattern) { tagVal = v.tag; found = true; break; }
+            }
+            if (!found) { fail("selector: unknown variant '" + pattern + "' in match"); return; }
 
-        VReg tag = fn_->newVReg();
-        { MInst ld{MOpcode::Load, {MOperand::defVReg(tag), MOperand::slot(baseSlot)}};
-          ld.width = 8; ld.isSigned = false; /* load base */ emit(ld); }
-        // tag holds base pointer right now; load the actual tag from [base+0].
-        VReg tagVReg = fn_->newVReg();
-        { MInst ld{MOpcode::LoadInd,
-                   {MOperand::defVReg(tagVReg), MOperand::useVReg(tag), MOperand::immediate(0)}};
-          ld.width = 8; ld.isSigned = false; emit(ld); }
-        VReg want = fn_->newVReg();
-        emit({MOpcode::MovRI, {MOperand::defVReg(want), MOperand::immediate(tagVal)}});
-        emit({MOpcode::Cmp, {MOperand::useVReg(tagVReg), MOperand::useVReg(want)}});
-        std::uint32_t missB = fn_->addBlock();
-        { MInst jcc{MOpcode::Jcc, {MOperand::lbl(bodyBlocks[ai])}}; jcc.cond = Cond::EQ; emit(jcc); }
-        emit({MOpcode::Jmp, {MOperand::lbl(missB)}});
-        curBlock_ = missB;
+            VReg base = fn_->newVReg();
+            { MInst ld{MOpcode::Load, {MOperand::defVReg(base), MOperand::slot(baseSlot)}};
+              ld.width = 8; ld.isSigned = false; emit(ld); }
+            // The tag is the first word of the aggregate.
+            VReg tagVReg = fn_->newVReg();
+            { MInst ld{MOpcode::LoadInd,
+                       {MOperand::defVReg(tagVReg), MOperand::useVReg(base), MOperand::immediate(0)}};
+              ld.width = 8; ld.isSigned = false; emit(ld); }
+            VReg want = fn_->newVReg();
+            emit({MOpcode::MovRI, {MOperand::defVReg(want), MOperand::immediate(tagVal)}});
+            emit({MOpcode::Cmp, {MOperand::useVReg(tagVReg), MOperand::useVReg(want)}});
+            std::uint32_t missB = fn_->addBlock();
+            { MInst jcc{MOpcode::Jcc, {MOperand::lbl(bodyBlocks[ai])}}; jcc.cond = Cond::EQ; emit(jcc); }
+            emit({MOpcode::Jmp, {MOperand::lbl(missB)}});
+            curBlock_ = missB;
+        }
     }
     if (defaultIdx >= 0) {
         emit({MOpcode::Jmp, {MOperand::lbl(bodyBlocks[defaultIdx])}});
@@ -2711,6 +2856,19 @@ void InstructionSelector::selSwitch(const AST::SwitchStatement& s) {
                 for (size_t bi = 0; bi < arm.bindings.size() && bi < offsets.size(); ++bi) {
                     Types::TypeRef ft = v->payload[bi];
                     std::int64_t off = offsets[bi];
+                    if (isAggregateType(ft)) {
+                        // A struct payload binds as a by-value local copy.
+                        const unsigned sz = sizeOf(ft);
+                        const unsigned al = alignOf(ft);
+                        std::uint32_t aslot = fn_->addFrameSlot(sz ? sz : 8, al > 8 ? al : 8,
+                                                                /*isSpill=*/false);
+                        VReg dst = fn_->newVReg();
+                        emit({MOpcode::LeaSlot, {MOperand::defVReg(dst), MOperand::slot(aslot)}});
+                        emitStructCopy(ElemAddr{dst, 0}, ElemAddr{b, off}, sz);
+                        declareLocal(arm.bindings[bi], aslot, 8, false,
+                                     LocalKind::AggregateValue, false, ft);
+                        continue;
+                    }
                     std::uint32_t bslot = fn_->addFrameSlot(8, 8, /*isSpill=*/false);
                     if (isFloatType(ft)) {
                         std::uint8_t fw = floatWidthOf(ft);
@@ -2734,6 +2892,68 @@ void InstructionSelector::selSwitch(const AST::SwitchStatement& s) {
             }
         }
         selBlock(arm.body);
+        popScope();
+        if (failed_) return;
+        emit({MOpcode::Jmp, {MOperand::lbl(joinB)}});
+    }
+
+    curBlock_ = joinB;
+}
+
+// `switch` on a C-style enum: evaluate the subject once, then compare it with
+// each arm's variant value exactly as `subject == Variant` would (a full-width
+// Cmp against the variant's MovRI constant).
+void InstructionSelector::selEnumSwitch(const AST::SwitchStatement& s, Types::TypeRef subjTy) {
+    const Sema::EnumInfo* en = nullptr;
+    for (const auto& e : sema_.enums) {
+        if (e.name == subjTy->name) { en = &e; break; }
+    }
+    if (!en) {
+        fail("selector: unknown enum '" + subjTy->name + "' in switch");
+        return;
+    }
+
+    VReg subj = selExpr(s.subject);
+    if (failed_) return;
+    std::uint32_t subjSlot = fn_->addFrameSlot(8, 8, /*isSpill=*/false);
+    { MInst st{MOpcode::Store, {MOperand::slot(subjSlot), MOperand::useVReg(subj)}};
+      st.width = 8; st.isSigned = false; emit(st); }
+
+    std::uint32_t joinB = fn_->addBlock();
+    std::vector<std::uint32_t> bodyBlocks;
+    bodyBlocks.reserve(s.arms.size());
+    for (size_t i = 0; i < s.arms.size(); ++i) bodyBlocks.push_back(fn_->addBlock());
+
+    int defaultIdx = -1;
+    for (size_t ai = 0; ai < s.arms.size(); ++ai) {
+        const AST::SwitchArm& arm = s.arms[ai];
+        if (arm.isDefault) { defaultIdx = static_cast<int>(ai); continue; }
+        std::vector<std::string> patterns{arm.variant};
+        patterns.insert(patterns.end(), arm.alternatives.begin(), arm.alternatives.end());
+        for (const std::string& pattern : patterns) {
+            auto it = en->variants.find(pattern);
+            if (it == en->variants.end()) {
+                fail("selector: unknown variant '" + pattern + "' in switch");
+                return;
+            }
+            VReg v = fn_->newVReg();
+            { MInst ld{MOpcode::Load, {MOperand::defVReg(v), MOperand::slot(subjSlot)}};
+              ld.width = 8; ld.isSigned = false; emit(ld); }
+            VReg want = fn_->newVReg();
+            emit({MOpcode::MovRI, {MOperand::defVReg(want), MOperand::immediate(it->second)}});
+            emit({MOpcode::Cmp, {MOperand::useVReg(v), MOperand::useVReg(want)}});
+            std::uint32_t missB = fn_->addBlock();
+            { MInst jcc{MOpcode::Jcc, {MOperand::lbl(bodyBlocks[ai])}}; jcc.cond = Cond::EQ; emit(jcc); }
+            emit({MOpcode::Jmp, {MOperand::lbl(missB)}});
+            curBlock_ = missB;
+        }
+    }
+    emit({MOpcode::Jmp, {MOperand::lbl(defaultIdx >= 0 ? bodyBlocks[defaultIdx] : joinB)}});
+
+    for (size_t ai = 0; ai < s.arms.size(); ++ai) {
+        curBlock_ = bodyBlocks[ai];
+        pushScope();
+        selBlock(s.arms[ai].body);
         popScope();
         if (failed_) return;
         emit({MOpcode::Jmp, {MOperand::lbl(joinB)}});
@@ -2835,7 +3055,11 @@ bool InstructionSelector::emitCompare(const AST::NodePtr& l, const AST::NodePtr&
     // Compute a 0/1 boolean for the relation, then reduce to a flags test so the
     // caller's Jcc/SetCC (using condOut) works uniformly.
     if (isInt128(lt) || isInt128(rt)) {
-        VReg res = selI128Compare(l, r, op, !isSignedOf(lt) && !isSignedOf(rt));
+        // The i128 side decides: a literal or narrower operand is widened to it.
+        const bool unsignedCmp = isInt128(lt) && isInt128(rt)
+            ? (!isSignedOf(lt) && !isSignedOf(rt))
+            : !isSignedOf(isInt128(lt) ? lt : rt);
+        VReg res = selI128Compare(l, r, op, unsignedCmp);
         if (failed_) return false;
         VReg zero = fn_->newVReg();
         emit({MOpcode::MovRI, {MOperand::defVReg(zero), MOperand::immediate(0)}});
@@ -2888,10 +3112,73 @@ bool InstructionSelector::emitCompare(const AST::NodePtr& l, const AST::NodePtr&
     return true;
 }
 
+void InstructionSelector::appendInt128ArgValue(const AST::NodePtr& arg,
+                                               std::vector<VReg>& argVRegs,
+                                               std::vector<bool>& argIsFloat,
+                                               std::vector<std::uint8_t>& argFloatW,
+                                               std::vector<bool>& argIsAggMem) {
+    VReg valAddr = selI128OperandAddr(arg);  // address of the 16-byte value
+    if (failed_) return;
+    if (abi_.abi == Abi::Win64) {
+        argVRegs.push_back(valAddr);  // by reference
+        argIsFloat.push_back(false);
+        argFloatW.push_back(8);
+        argIsAggMem.push_back(true);
+        return;
+    }
+    VReg lo = loadHalf(valAddr, 0);
+    VReg hi = loadHalf(valAddr, 8);
+    // Both halves in registers or both on the stack (System V), which is what
+    // the callee expects.
+    argGroupLen_[lo] = 2;
+    for (VReg v : {lo, hi}) {
+        argVRegs.push_back(v);
+        argIsFloat.push_back(false);
+        argFloatW.push_back(8);
+        argIsAggMem.push_back(false);
+    }
+}
+
+VReg InstructionSelector::selI128OperandAddr(const AST::NodePtr& e) {
+    Types::TypeRef t = concreteTypeOf(e.get());
+    if (isInt128(t)) return selExpr(e);
+    std::uint32_t slot = fn_->addFrameSlot(16, 16, false);
+    VReg addr = fn_->newVReg();
+    emit({MOpcode::LeaSlot, {MOperand::defVReg(addr), MOperand::slot(slot)}});
+    if (e && e->nodeType() == AST::NodeType::IntegerLiteral) {
+        selI128(e, addr);  // exact 128-bit literal value
+        return addr;
+    }
+    VReg lo = selExpr(e);
+    if (failed_) return addr;
+    const unsigned w = widthOf(t);
+    if (w < 8) {
+        MInst ext{MOpcode::Ext, {MOperand::useDefVReg(lo)}};
+        ext.width = static_cast<std::uint8_t>(w);
+        ext.isSigned = isSignedOf(t);
+        emit(ext);
+    }
+    storeHalf(addr, 0, lo);
+    VReg hi = fn_->newVReg();
+    if (isSignedOf(t)) {
+        emit({MOpcode::MovRR, {MOperand::defVReg(hi), MOperand::useVReg(lo)}});
+        VReg cnt = fn_->newVReg();
+        emit({MOpcode::MovRI, {MOperand::defVReg(cnt), MOperand::immediate(63)}});
+        MInst sh{MOpcode::Shr, {MOperand::useDefVReg(hi), MOperand::useVReg(cnt)}};
+        sh.isSigned = true;
+        sh.clobbers = {PhysReg::RCX};
+        emit(sh);
+    } else {
+        emit({MOpcode::MovRI, {MOperand::defVReg(hi), MOperand::immediate(0)}});
+    }
+    storeHalf(addr, 8, hi);
+    return addr;
+}
+
 VReg InstructionSelector::selI128Compare(const AST::NodePtr& l, const AST::NodePtr& r,
                                          const std::string& op, bool unsignedCmp) {
-    VReg aAddr = selExpr(l);
-    VReg bAddr = selExpr(r);
+    VReg aAddr = selI128OperandAddr(l);
+    VReg bAddr = selI128OperandAddr(r);
     if (failed_) return kInvalidVReg;
     VReg aLo = loadHalf(aAddr, 0), aHi = loadHalf(aAddr, 8);
     VReg bLo = loadHalf(bAddr, 0), bHi = loadHalf(bAddr, 8);
@@ -3189,7 +3476,7 @@ VReg InstructionSelector::selExpr(const AST::NodePtr& expr) {
         }
         case AST::NodeType::Lambda: {
             const auto& lam = static_cast<const AST::LambdaExpr&>(*expr);
-            if (!lam.captures.empty()) {
+            if (lam.isClosure) {
                 // Capturing lambda: allocate { fn_ptr, cap1, cap2, ... } on the
                 // heap and return a pointer to it. The env struct was registered
                 // by sema; compute its total size and the offset of each field.
@@ -3205,9 +3492,13 @@ VReg InstructionSelector::selExpr(const AST::NodePtr& expr) {
                 unsigned envSz = 0;
                 std::vector<unsigned> fieldOffs;
                 for (unsigned fi = 0; fi < si->fields.size(); ++fi) {
-                    fieldOffs.push_back(envSz);
+                    // The field's offset is after its alignment: the lambda's
+                    // body reads it at the struct layout's (aligned) offset.
+                    // Recording it before aligning stored an i64 captured after
+                    // an i32 four bytes early.
                     unsigned fa = si->packed ? 1 : alignOf(si->fields[fi].second);
                     envSz = alignUp(envSz, fa);
+                    fieldOffs.push_back(envSz);
                     envSz += sizeOf(si->fields[fi].second);
                 }
                 if (envSz == 0) envSz = 8;
@@ -3698,6 +3989,35 @@ void InstructionSelector::selI128(const AST::NodePtr& expr, VReg destAddr) {
     Types::TypeRef ty = concreteTypeOf(expr.get());
     const bool isSigned = ty && ty->isSigned;
 
+    // A narrower integer value stored into an i128 (`this.v = some_i64`, an
+    // i64 argument, a field): it is not a 16-byte value, so widen it instead of
+    // copying 16 bytes from its 8. Expressions made only of literals keep their
+    // exact 128-bit evaluation below.
+    std::function<bool(const AST::ExprAST*)> constantOnly = [&](const AST::ExprAST* e) {
+        if (!e) return false;
+        switch (e->nodeType()) {
+            case AST::NodeType::IntegerLiteral: return true;
+            case AST::NodeType::UnaryExpr:
+                return constantOnly(static_cast<const AST::UnaryExpr*>(e)->operand.get());
+            case AST::NodeType::BinaryOperation: {
+                auto* b = static_cast<const AST::BinaryOperationExpr*>(e);
+                return constantOnly(b->lhs.get()) && constantOnly(b->rhs.get());
+            }
+            case AST::NodeType::ShiftOperation: {
+                auto* s = static_cast<const AST::ShiftOperationExpr*>(e);
+                return constantOnly(s->lhs.get()) && constantOnly(s->rhs.get());
+            }
+            default: return false;
+        }
+    };
+    if (ty && !isInt128(ty) && isIntegerLike(ty) && !constantOnly(expr.get())) {
+        VReg src = selI128OperandAddr(expr);
+        if (failed_) return;
+        storeHalf(destAddr, 0, loadHalf(src, 0));
+        storeHalf(destAddr, 8, loadHalf(src, 8));
+        return;
+    }
+
     switch (expr->nodeType()) {
         case AST::NodeType::IntegerLiteral: {
             const auto& lit = static_cast<const AST::IntegerLiteral&>(*expr);
@@ -3901,10 +4221,10 @@ VReg InstructionSelector::i128AddCarry(VReg sum, VReg operandBefore) {
 void InstructionSelector::selI128Binary(const std::string& op, const AST::NodePtr& l,
                                         const AST::NodePtr& r, VReg destAddr,
                                         bool isSigned) {
-    // Evaluate both operands into their own 16-byte temps (their addresses come
-    // back from selExpr because they are i128-typed).
-    VReg aAddr = selExpr(l);
-    VReg bAddr = selExpr(r);
+    // Evaluate both operands into their own 16-byte temps. An i128 operand's
+    // address comes back from selExpr; a narrower one (`x + 5`) is widened.
+    VReg aAddr = selI128OperandAddr(l);
+    VReg bAddr = selI128OperandAddr(r);
     if (failed_) return;
 
     if (op == "/" || op == "%") {
@@ -4003,8 +4323,21 @@ void InstructionSelector::selI128Shift(const std::string& op,
     if (failed_) return;
 
     // The shift amount is a <=64-bit integer; mask to 0..127 (shifts by >=128 are
-    // UB, we let them produce 0 / sign as the per-branch logic dictates).
-    VReg amt = selExpr(amountExpr);
+    // UB, we let them produce 0 / sign as the per-branch logic dictates). An
+    // i128 amount (`x << n` with `i128 n`) is not a scalar selExpr can produce:
+    // evaluate it into a slot and use its low half. Taking selExpr's result
+    // shifted `1 << n` by garbage (2^64 on x86-64, 2^80 on wasm for n = 7).
+    VReg amt;
+    if (isInt128(concreteTypeOf(amountExpr.get()))) {
+        std::uint32_t wideSlot = fn_->addFrameSlot(16, 16, /*isSpill=*/false);
+        VReg wideAddr = fn_->newVReg();
+        emit({MOpcode::LeaSlot, {MOperand::defVReg(wideAddr), MOperand::slot(wideSlot)}});
+        selI128(amountExpr, wideAddr);
+        if (failed_) return;
+        amt = loadHalf(wideAddr, 0);
+    } else {
+        amt = selExpr(amountExpr);
+    }
     if (failed_) return;
     // amount lives in memory too so it survives the branch.
     std::uint32_t amtSlot = fn_->addFrameSlot(8, 8, /*isSpill=*/false);
@@ -4038,11 +4371,21 @@ void InstructionSelector::selI128Shift(const std::string& op,
         sh.clobbers = {PhysReg::RCX};
         emit(sh);
     };
-    auto comp64 = [&](VReg n) {  // 64 - n
+    // The bits that cross between the halves are `x >> (64 - n)` (or `<<`), but
+    // for n == 0 that is a shift by 64, which the hardware (and wasm) masks to a
+    // shift by 0: the whole other half was OR-ed in. Shift by 1 and then by
+    // 63 - n instead, which is 0 for n == 0 and never shifts by 64.
+    auto comp63 = [&](VReg n) {  // 63 - n
         VReg inv = fn_->newVReg();
-        emit({MOpcode::MovRI, {MOperand::defVReg(inv), MOperand::immediate(64)}});
+        emit({MOpcode::MovRI, {MOperand::defVReg(inv), MOperand::immediate(63)}});
         emit({MOpcode::Sub, {MOperand::useDefVReg(inv), MOperand::useVReg(n)}});
         return inv;
+    };
+    auto crossShift = [&](VReg val, VReg n, bool isLeft) {
+        VReg one = fn_->newVReg();
+        emit({MOpcode::MovRI, {MOperand::defVReg(one), MOperand::immediate(1)}});
+        shiftReg(val, one, isLeft, /*arith=*/false);
+        shiftReg(val, comp63(n), isLeft, /*arith=*/false);
     };
 
     // ---- amount < 64 ----
@@ -4055,8 +4398,7 @@ void InstructionSelector::selI128Shift(const std::string& op,
             // hi = (hi << n) | (lo >> (64-n)); lo = lo << n
             VReg loForHi = fn_->newVReg();
             emit({MOpcode::MovRR, {MOperand::defVReg(loForHi), MOperand::useVReg(lo)}});
-            VReg inv = comp64(n);
-            shiftReg(loForHi, inv, /*left=*/false, /*arith=*/false);
+            crossShift(loForHi, n, /*isLeft=*/false);
             shiftReg(hi, n, /*left=*/true, false);
             emit({MOpcode::Or, {MOperand::useDefVReg(hi), MOperand::useVReg(loForHi)}});
             shiftReg(lo, n, /*left=*/true, false);
@@ -4064,8 +4406,7 @@ void InstructionSelector::selI128Shift(const std::string& op,
             // lo = (lo >> n) | (hi << (64-n)); hi = hi >> n  (arith if signed)
             VReg hiForLo = fn_->newVReg();
             emit({MOpcode::MovRR, {MOperand::defVReg(hiForLo), MOperand::useVReg(hi)}});
-            VReg inv = comp64(n);
-            shiftReg(hiForLo, inv, /*left=*/true, false);
+            crossShift(hiForLo, n, /*isLeft=*/true);
             shiftReg(lo, n, /*left=*/false, /*arith=*/false);
             emit({MOpcode::Or, {MOperand::useDefVReg(lo), MOperand::useVReg(hiForLo)}});
             shiftReg(hi, n, /*left=*/false, /*arith=*/isSigned);
@@ -4444,6 +4785,19 @@ void InstructionSelector::emitFormatScalar(std::uint32_t bufSlot,
     };
 
     if (!t) return;
+    if (isInt128(t)) {
+        // `v` is the address of the 16-byte value.
+        VReg lo = loadHalf(v, 0);
+        VReg hi = loadHalf(v, 8);
+        VReg sgn = fn_->newVReg();
+        emit({MOpcode::MovRI,
+              {MOperand::defVReg(sgn), MOperand::immediate(isSignedOf(t) ? 1 : 0)}});
+        VReg o = loadOff();
+        VReg r = emitRuntimeCall("__ins_fmt_i128", {bufAddr(), capVal(), o, lo, hi, sgn},
+                                 kInvalidVReg, /*returnsFloat=*/false);
+        storeOff(r);
+        return;
+    }
     if (isFloatType(t)) {
         if (floatWidthOf(t) != 8) {
             VReg w = fn_->newVReg(RegClass::XMM);
@@ -4518,21 +4872,21 @@ void InstructionSelector::emitFormatScalar(std::uint32_t bufSlot,
         return;
     }
     if (isIntegerLike(t)) {
-        if (widthOf(t) == 1) {
-            VReg o = loadOff();
-            VReg addr = fn_->newVReg();
-            emit({MOpcode::LeaIndex,
-                  {MOperand::defVReg(addr), MOperand::useVReg(bufAddr()),
-                   MOperand::useVReg(o), MOperand::immediate(0)}});
-            fn_->block(curBlock_).insts.back().scale = 1;
-            { MInst st{MOpcode::StoreInd,
-                       {MOperand::useVReg(addr), MOperand::immediate(0),
-                        MOperand::useVReg(v)}};
+        // A `u8` is a byte of text; an `i8` is a number like every other
+        // integer. The byte goes through __ins_fmt_raw so `cap` is honoured
+        // (storing at buf[off] directly ran past a full buffer).
+        if (widthOf(t) == 1 && !isSignedOf(t)) {
+            std::uint32_t byteSlot = fn_->addFrameSlot(1, 1, /*isSpill=*/false);
+            { MInst st{MOpcode::Store, {MOperand::slot(byteSlot), MOperand::useVReg(v)}};
               st.width = 1; st.isSigned = false; emit(st); }
-            VReg one = fn_->newVReg();
-            emit({MOpcode::MovRI, {MOperand::defVReg(one), MOperand::immediate(1)}});
-            emit({MOpcode::Add, {MOperand::useDefVReg(o), MOperand::useVReg(one)}});
-            storeOff(o);
+            VReg src = fn_->newVReg();
+            emit({MOpcode::LeaSlot, {MOperand::defVReg(src), MOperand::slot(byteSlot)}});
+            VReg len = fn_->newVReg();
+            emit({MOpcode::MovRI, {MOperand::defVReg(len), MOperand::immediate(1)}});
+            VReg o = loadOff();
+            VReg r = emitRuntimeCall("__ins_fmt_raw", {bufAddr(), capVal(), o, src, len},
+                                     kInvalidVReg, /*returnsFloat=*/false);
+            storeOff(r);
         } else {
             if (widthOf(t) != 8) {
                 MInst ext{MOpcode::Ext, {MOperand::useDefVReg(v)}};
@@ -4623,6 +4977,8 @@ void InstructionSelector::emitFormatAggregate(std::uint32_t bufSlot,
         if (fty && (fty->kind == Types::Kind::Struct ||
                     fty->kind == Types::Kind::Class)) {
             emitFormatAggregate(bufSlot, offSlot, cap, fieldAddr, fty, depth + 1);
+        } else if (isInt128(fty)) {
+            emitFormatScalar(bufSlot, offSlot, cap, fieldAddr, fty);
         } else {
             // Load the scalar field through its address and format it.
             VReg fv = fn_->newVReg(isFloatType(fty) ? RegClass::XMM : RegClass::GPR);
@@ -4752,6 +5108,11 @@ VReg InstructionSelector::selInterpolation(const AST::StringLiteral& lit) {
                                          {bufAddr(), capVal(), o}, v,
                                          /*returnsFloat=*/false);
                 storeOff(r);
+            } else if (isInt128(t)) {
+                // An i128 expression evaluates to the address of its value.
+                VReg addr = selExpr(exprs[i]);
+                if (failed_) return kInvalidVReg;
+                emitFormatScalar(bufSlot, offSlot, cap, addr, t);
             } else if (t->kind == Types::Kind::Text) {
                 // off = __ins_fmt_raw(buf, cap, off, v, strlen(v))
                 VReg v = selExpr(exprs[i]);
@@ -4812,9 +5173,9 @@ VReg InstructionSelector::selInterpolation(const AST::StringLiteral& lit) {
             } else if (isIntegerLike(t)) {
                 VReg v = selExpr(exprs[i]);
                 if (failed_) return kInvalidVReg;
-                // char / u8 (1-byte int): store the raw byte directly (matches
-                // the LLVM path's special-case) -- no decimal formatting.
-                if (widthOf(t) == 1) {
+                // u8 (a byte of text): store the raw byte directly -- no decimal
+                // formatting. i8 is a number and is formatted like any integer.
+                if (widthOf(t) == 1 && !isSignedOf(t)) {
                     // Append the raw byte through __ins_fmt_raw, which honours
                     // `cap`. Storing it at buf[off] directly wrote past the end of
                     // the stack buffer once the output exceeded its capacity.
@@ -4862,7 +5223,9 @@ VReg InstructionSelector::selInterpolation(const AST::StringLiteral& lit) {
                 if (failed_) return kInvalidVReg;
             } else {
                 fail("selector: interpolation of this value type is not supported "
-                     "by the custom backend");
+                     "by the custom backend (type kind " +
+                     std::to_string(static_cast<int>(t->kind)) +
+                     (t->name.empty() ? std::string() : " '" + t->name + "'") + ")");
                 return kInvalidVReg;
             }
         }
@@ -5239,6 +5602,18 @@ VReg InstructionSelector::selBuiltinCall(const AST::BuiltinCallExpr& call) {
                     {MOperand::sym("ExitProcess"), MOperand::sym("kernel32.dll")}};
             c.clobbers = callClobbers(abi_);
             emit(c);
+        } else if (instantOsSyscalls_) {
+            // InstantOS: Exit (2), the code in RBX (InstantOS's first syscall
+            // argument). RBX is callee-saved; binding it makes the frame save it.
+            VReg num = fn_->newVReg();
+            emit({MOpcode::MovRI, {MOperand::defVReg(num), MOperand::immediate(2)}});
+            VReg code = fn_->newVReg();
+            emit({MOpcode::MovRI, {MOperand::defVReg(code), MOperand::immediate(1)}});
+            emit({MOpcode::MovRR, {MOperand::defPhys(PhysReg::RBX), MOperand::useVReg(code)}});
+            emit({MOpcode::MovRR, {MOperand::defPhys(PhysReg::RAX), MOperand::useVReg(num)}});
+            MInst sys{MOpcode::Syscall, {}};
+            sys.clobbers = abi_.callerSaved;
+            emit(sys);
         } else {
             // Linux: exit(60), exit code 1 in RDI, syscall number 60 in RAX.
             // Both values are materialized before either register is pinned (as
@@ -5425,6 +5800,28 @@ VReg InstructionSelector::emitMalloc(VReg size) {
     if (!inHeapRuntime()) {
         return emitRuntimeCall("__ins_heap_alloc", {size}, kInvalidVReg, false);
     }
+    if (instantOsSyscalls_) {
+        // InstantOS: Mmap (12) with addr in RBX (0: the kernel picks), the
+        // length in R10 and the protection in RDX (0 is read/write). Anonymous
+        // and private; the result (or -errno) in RAX.
+        static const PhysReg kOsRegs[4] = {PhysReg::RAX, PhysReg::RBX, PhysReg::R10, PhysReg::RDX};
+        VReg num = fn_->newVReg();
+        emit({MOpcode::MovRI, {MOperand::defVReg(num), MOperand::immediate(12)}});
+        VReg addr0 = fn_->newVReg();
+        emit({MOpcode::MovRI, {MOperand::defVReg(addr0), MOperand::immediate(0)}});
+        VReg prot = fn_->newVReg();
+        emit({MOpcode::MovRI, {MOperand::defVReg(prot), MOperand::immediate(0)}});
+        VReg vregs[4] = {num, addr0, size, prot};
+        for (int i = 0; i < 4; ++i) {
+            emit({MOpcode::MovRR, {MOperand::defPhys(kOsRegs[i]), MOperand::useVReg(vregs[i])}});
+        }
+        MInst sys{MOpcode::Syscall, {}};
+        sys.clobbers = abi_.callerSaved;
+        emit(sys);
+        VReg res = fn_->newVReg();
+        emit({MOpcode::MovRR, {MOperand::defVReg(res), MOperand::usePhys(PhysReg::RAX)}});
+        return res;
+    }
     // Linux: mmap(NULL, size, PROT_READ|PROT_WRITE=3, MAP_PRIVATE|MAP_ANONYMOUS=0x22,
     //             fd=-1, offset=0)  via syscall 9. Result (the mapping) in RAX.
     static const PhysReg kSysRegs[7] = {
@@ -5599,6 +5996,20 @@ void InstructionSelector::emitFree(VReg ptr, VReg size) {
     // block's size from its header (so `size` is not needed here).
     if (!inHeapRuntime()) {
         (void)emitRuntimeCall("__ins_heap_free", {ptr}, kInvalidVReg, false);
+        return;
+    }
+    if (instantOsSyscalls_) {
+        // InstantOS: Munmap (13), the address in RBX and the length in R10.
+        static const PhysReg kOsRegs[3] = {PhysReg::RAX, PhysReg::RBX, PhysReg::R10};
+        VReg num = fn_->newVReg();
+        emit({MOpcode::MovRI, {MOperand::defVReg(num), MOperand::immediate(13)}});
+        VReg vregs[3] = {num, ptr, size};
+        for (int i = 0; i < 3; ++i) {
+            emit({MOpcode::MovRR, {MOperand::defPhys(kOsRegs[i]), MOperand::useVReg(vregs[i])}});
+        }
+        MInst sys{MOpcode::Syscall, {}};
+        sys.clobbers = abi_.callerSaved;
+        emit(sys);
         return;
     }
     // Linux: munmap(ptr, size) via syscall 11 -- only the allocator itself
@@ -5962,9 +6373,13 @@ VReg InstructionSelector::selCast(const AST::CastExpr& cast) {
             return kInvalidVReg;
         }
         VReg res = fn_->newVReg();
-        emitFW(MOpcode::CvtF2I, {MOperand::defVReg(res), MOperand::useVReg(v)},
-               floatComputeWidthOf(from));
         unsigned dstW = widthOf(to);
+        // Only a u64 result needs the unsigned conversion: every narrower
+        // integer's range fits a signed 64-bit truncation.
+        const bool unsignedResult =
+            isIntegerLike(to) && dstW == 8 && !isSignedOf(to);
+        emitFW(MOpcode::CvtF2I, {MOperand::defVReg(res), MOperand::useVReg(v)},
+               floatComputeWidthOf(from), /*isSigned=*/!unsignedResult);
         if (dstW < 8 && isIntegerLike(to)) {
             MInst ext{MOpcode::Ext, {MOperand::useDefVReg(res)}};
             ext.width = static_cast<std::uint8_t>(dstW);
@@ -5997,7 +6412,19 @@ VReg InstructionSelector::selCast(const AST::CastExpr& cast) {
 
     unsigned dstW = widthOf(to);
     unsigned srcW = widthOf(from);
-    if (dstW == srcW) return v;  // same width: no-op
+    if (dstW == srcW) {
+        // Values are held extended to 64 bits by their own signedness, so a
+        // change of signedness below 64 bits must re-extend: u32 0xFFFFFFFF
+        // is held zero-extended, and as i32 it has to read as -1.
+        if (dstW >= 8 || isSignedOf(to) == isSignedOf(from)) return v;
+        VReg res = fn_->newVReg();
+        emit({MOpcode::MovRR, {MOperand::defVReg(res), MOperand::useVReg(v)}});
+        MInst ext{MOpcode::Ext, {MOperand::useDefVReg(res)}};
+        ext.width = static_cast<std::uint8_t>(dstW);
+        ext.isSigned = isSignedOf(to);
+        emit(ext);
+        return res;
+    }
 
     // Re-canonicalize the value to the destination width. Loads/identifiers keep
     // values extended to 64 bits, so the VReg already holds a 64-bit value. For a
@@ -6154,6 +6581,7 @@ void InstructionSelector::appendAggregateArgValues(
         return;
     }
     VReg base = materializeAddr(addr);
+    const std::size_t groupStart = argVRegs.size();
     for (std::size_t e = 0; e < cls.eightbytes.size(); ++e) {
         const AbiEightbyte& eb = cls.eightbytes[e];
         std::int64_t off = static_cast<std::int64_t>(e) * 8;
@@ -6192,6 +6620,11 @@ void InstructionSelector::appendAggregateArgValues(
             argFloatW.push_back(8);
             argIsAggMem.push_back(false);
         }
+    }
+    // Several eightbytes: registers for all of them or the stack for all.
+    if (argVRegs.size() > groupStart + 1) {
+        argGroupLen_[argVRegs[groupStart]] =
+            static_cast<unsigned>(argVRegs.size() - groupStart);
     }
 }
 
@@ -6434,6 +6867,17 @@ bool InstructionSelector::emitAggregateLiteralInto(const AST::ExprAST* lit, VReg
                 if (failed_) return false;
                 emitStructCopy(ElemAddr{dst, 0}, src, sizeOf(fieldTy));
             }
+            return !failed_;
+        }
+        if (isInt128(fieldTy)) {
+            // A 16-byte integer is a memory value: an i128 expression yields its
+            // address (storing that as the field put a pointer in it), and a
+            // narrower one is widened first.
+            VReg src = selI128OperandAddr(value);
+            if (failed_) return false;
+            VReg dst = materializeAddr(ElemAddr{dest, off});
+            if (failed_) return false;
+            emitStructCopy(ElemAddr{dst, 0}, ElemAddr{src, 0}, 16);
             return !failed_;
         }
         VReg v = selExpr(value);
@@ -7891,6 +8335,27 @@ VReg InstructionSelector::emitDirectCall(const std::string& symbol,
     std::vector<ArgPlace> places(argVRegs.size());
     unsigned gpCursor = 0, xmmCursor = 0, stackCursor = 0;
     for (std::size_t i = 0; i < argVRegs.size(); ++i) {
+        // A multi-value group (register aggregate, System V i128) that does not
+        // fit in the remaining registers goes on the stack as a whole, leaving
+        // the registers to later arguments.
+        if (auto g = argGroupLen_.find(argVRegs[i]);
+            g != argGroupLen_.end() && i + g->second <= argVRegs.size()) {
+            unsigned needGp = 0, needXmm = 0;
+            for (unsigned k = 0; k < g->second; ++k) {
+                if (argIsFloat[i + k]) ++needXmm; else ++needGp;
+            }
+            const bool fits = abi_.sharedArgRegIndex
+                ? gpCursor + needGp + needXmm <= argRegs.size()
+                : ((needGp == 0 || gpCursor + needGp <= argRegs.size()) &&
+                   (needXmm == 0 || xmmCursor + needXmm <= xmmArgRegs.size()));
+            if (!fits) {
+                for (unsigned k = 0; k < g->second; ++k) {
+                    places[i + k] = {ArgDest::Stack, 0, stackCursor++};
+                }
+                i += g->second - 1;
+                continue;
+            }
+        }
         if (argIsFloat[i]) {
             unsigned xidx = abi_.sharedArgRegIndex ? gpCursor : xmmCursor;
             if (xidx < xmmArgRegs.size()) {
@@ -7966,23 +8431,30 @@ VReg InstructionSelector::emitDirectCall(const std::string& symbol,
                 VReg v = fn_->newVReg(RegClass::XMM);
                 emitFW(MOpcode::FMovRR,
                        {MOperand::defVReg(v), MOperand::usePhysXmm(kSseRet[sseIdx++])}, fw);
-                emitFW(MOpcode::FStoreInd,
-                       {MOperand::useVReg(retReassembleAddr), MOperand::immediate(off),
-                        MOperand::useVReg(v)}, fw);
+                emitReturnedEightbyte(retReassembleAddr, off, v, true, fw, eb.bytes);
             } else {
-                std::uint8_t w = static_cast<std::uint8_t>(eb.bytes);
-                if (w > 4) w = 8; else if (w > 2) w = 4; else if (w > 1) w = 2; else w = 1;
                 VReg v = fn_->newVReg();
                 emit({MOpcode::MovRR,
                       {MOperand::defVReg(v), MOperand::usePhys(kIntRet[intIdx++])}});
-                MInst st{MOpcode::StoreInd,
-                         {MOperand::useVReg(retReassembleAddr), MOperand::immediate(off),
-                          MOperand::useVReg(v)}};
-                st.width = w; st.isSigned = false;
-                emit(st);
+                emitReturnedEightbyte(retReassembleAddr, off, v, false, 8, eb.bytes);
             }
         }
         return retReassembleAddr;
+    }
+    // An i128 result comes back in RAX:RDX; an i128 expression evaluates to
+    // the address of its 16 bytes, so reassemble it in a temp (as selCall
+    // does). A method returning i128 used to hand back RAX as that address.
+    if (isInt128(resultTy)) {
+        VReg lo = fn_->newVReg();
+        emit({MOpcode::MovRR, {MOperand::defVReg(lo), MOperand::usePhys(PhysReg::RAX)}});
+        VReg hi = fn_->newVReg();
+        emit({MOpcode::MovRR, {MOperand::defVReg(hi), MOperand::usePhys(PhysReg::RDX)}});
+        std::uint32_t slot = fn_->addFrameSlot(16, 16, /*isSpill=*/false);
+        VReg addr = fn_->newVReg();
+        emit({MOpcode::LeaSlot, {MOperand::defVReg(addr), MOperand::slot(slot)}});
+        storeHalf(addr, 0, lo);
+        storeHalf(addr, 8, hi);
+        return addr;
     }
     if (isFloatType(resultTy)) {
         if (isFloat16(resultTy)) {
@@ -8109,6 +8581,11 @@ bool InstructionSelector::selMethodCall(const AST::FunctionCallExpr& call, VReg&
             if (failed_) { out = kInvalidVReg; return true; }
             appendAggregateArgValues(aty, a, argVRegs, argIsFloat, argFloatW, argIsAggMem,
                                      arg.get());
+            if (failed_) { out = kInvalidVReg; return true; }
+            continue;
+        }
+        if (isInt128(aty) || isInt128(expected)) {
+            appendInt128ArgValue(arg, argVRegs, argIsFloat, argFloatW, argIsAggMem);
             if (failed_) { out = kInvalidVReg; return true; }
             continue;
         }
@@ -8302,6 +8779,11 @@ bool InstructionSelector::emitConstructorInto(VReg thisAddr,
                 if (failed_) return false;
                 appendAggregateArgValues(aty, a, argVRegs, argIsFloat, argFloatW, argIsAggMem,
                                          arg.get());
+                if (failed_) return false;
+                continue;
+            }
+            if (isInt128(aty) || isInt128(expected)) {
+                appendInt128ArgValue(arg, argVRegs, argIsFloat, argFloatW, argIsAggMem);
                 if (failed_) return false;
                 continue;
             }
@@ -8612,6 +9094,12 @@ VReg InstructionSelector::selCall(const AST::FunctionCallExpr& call) {
     if (!isIndirect && !target.empty()) {
         if (const Sema::FunctionInfo* fi = lookup(functionIndex().bySymbol, target)) {
             calleeParams = &fi->paramTypes;
+        } else {
+            // A generic function instance is recorded with its own parameter
+            // types rather than as a FunctionInfo.
+            for (const auto& gi : sema_.genericInstantiations) {
+                if (gi.mangledName == target) { calleeParams = &gi.paramTypes; break; }
+            }
         }
     }
 
@@ -8693,26 +9181,11 @@ VReg InstructionSelector::selCall(const AST::FunctionCallExpr& call) {
         }
         // 128-bit integer argument. SysV: two GP words (low, high). Win64: passed
         // by reference -- materialize the value into a temp and pass its address.
-        if (isInt128(aty)) {
-            VReg valAddr = selExpr(arg);  // address of the 16-byte value
+        // A literal or narrower integer passed to an i128 parameter is widened;
+        // passed as a plain scalar it was taken for the address of the value.
+        if (isInt128(aty) || isInt128(expected)) {
+            appendInt128ArgValue(arg, argVRegs, argIsFloat, argFloatW, argIsAggMem);
             if (failed_) return kInvalidVReg;
-            if (abi_.abi == Abi::Win64) {
-                argVRegs.push_back(valAddr);  // pointer to the 16-byte copy
-                argIsFloat.push_back(false);
-                argFloatW.push_back(8);
-                argIsAggMem.push_back(true);
-            } else {
-                VReg lo = loadHalf(valAddr, 0);
-                VReg hi = loadHalf(valAddr, 8);
-                argVRegs.push_back(lo);
-                argIsFloat.push_back(false);
-                argFloatW.push_back(8);
-                argIsAggMem.push_back(false);
-                argVRegs.push_back(hi);
-                argIsFloat.push_back(false);
-                argFloatW.push_back(8);
-                argIsAggMem.push_back(false);
-            }
             continue;
         }
         // A float parameter takes the argument in the parameter's precision
@@ -8746,6 +9219,27 @@ VReg InstructionSelector::selCall(const AST::FunctionCallExpr& call) {
     std::vector<ArgPlace> places(argVRegs.size());
     unsigned gpCursor = 0, xmmCursor = 0, stackCursor = 0;
     for (std::size_t i = 0; i < argVRegs.size(); ++i) {
+        // A multi-value group (register aggregate, System V i128) that does not
+        // fit in the remaining registers goes on the stack as a whole, leaving
+        // the registers to later arguments.
+        if (auto g = argGroupLen_.find(argVRegs[i]);
+            g != argGroupLen_.end() && i + g->second <= argVRegs.size()) {
+            unsigned needGp = 0, needXmm = 0;
+            for (unsigned k = 0; k < g->second; ++k) {
+                if (argIsFloat[i + k]) ++needXmm; else ++needGp;
+            }
+            const bool fits = abi_.sharedArgRegIndex
+                ? gpCursor + needGp + needXmm <= argRegs.size()
+                : ((needGp == 0 || gpCursor + needGp <= argRegs.size()) &&
+                   (needXmm == 0 || xmmCursor + needXmm <= xmmArgRegs.size()));
+            if (!fits) {
+                for (unsigned k = 0; k < g->second; ++k) {
+                    places[i + k] = {ArgDest::Stack, 0, stackCursor++};
+                }
+                i += g->second - 1;
+                continue;
+            }
+        }
         if (argIsFloat[i]) {
             unsigned xidx = abi_.sharedArgRegIndex ? gpCursor : xmmCursor;
             if (xidx < xmmArgRegs.size()) {
@@ -8850,20 +9344,12 @@ VReg InstructionSelector::selCall(const AST::FunctionCallExpr& call) {
                     VReg v = fn_->newVReg(RegClass::XMM);
                     emitFW(MOpcode::FMovRR,
                            {MOperand::defVReg(v), MOperand::usePhysXmm(kSseRet[sseIdx++])}, fw);
-                    emitFW(MOpcode::FStoreInd,
-                           {MOperand::useVReg(sretTempAddr), MOperand::immediate(off),
-                            MOperand::useVReg(v)}, fw);
+                    emitReturnedEightbyte(sretTempAddr, off, v, true, fw, eb.bytes);
                 } else {
-                    std::uint8_t w = static_cast<std::uint8_t>(eb.bytes);
-                    if (w > 4) w = 8; else if (w > 2) w = 4; else if (w > 1) w = 2; else w = 1;
                     VReg v = fn_->newVReg();
                     emit({MOpcode::MovRR,
                           {MOperand::defVReg(v), MOperand::usePhys(kIntRet[intIdx++])}});
-                    MInst st{MOpcode::StoreInd,
-                             {MOperand::useVReg(sretTempAddr), MOperand::immediate(off),
-                              MOperand::useVReg(v)}};
-                    st.width = w; st.isSigned = false;
-                    emit(st);
+                    emitReturnedEightbyte(sretTempAddr, off, v, false, 8, eb.bytes);
                 }
             }
         }

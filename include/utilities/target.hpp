@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -40,6 +41,9 @@ struct TargetSpec {
     // image is linked to run and, for a higher-half kernel, where it is loaded.
     std::string baseAddress;
     std::string loadAddress;
+    // PE: SizeOfStackReserve in bytes (`stack_size`, `--stack-size`); 0 means
+    // the writer's default (1 MiB, as MSVC's linker).
+    std::uint64_t stackSize = 0;
     bool multiboot2 = false;
     bool isWindowsLike = false;
     bool isApple = false;
@@ -254,5 +258,10 @@ inline std::string supportedTargetList() {
 }
 
 std::optional<TargetSpec> loadTargetSpec(std::string_view cliNameOrPath, std::string& errorMessage);
+
+// Parses a byte count: decimal or 0x-hex, with an optional K/M/G suffix
+// (binary multiples), e.g. "8388608", "0x800000", "8M". False on anything else
+// or on overflow.
+bool parseByteSize(std::string_view text, std::uint64_t& out);
 
 }

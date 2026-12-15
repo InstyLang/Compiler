@@ -131,16 +131,18 @@ void Lowering::layoutFrame(MFunction& fn, const Allocation& alloc) {
     }
     fl.localsSize = cursor - pushedRegBytes;
 
-    // Reserve 8-byte RBP-relative slots for each used XMM callee-saved register,
+    // Reserve 16-byte RBP-relative slots for each used XMM callee-saved register,
     // placed just below the locals. XMM registers cannot be pushed, so they are
-    // saved with movsd into these slots (inside the `sub rsp` region) in the
+    // saved with movups into these slots (inside the `sub rsp` region) in the
     // prologue and reloaded in the epilogue. savedXmmRegs[k] lives at
-    // savedXmmBaseOffset - 8*k.
+    // savedXmmBaseOffset - 16*k.
     fl.savedXmmBaseOffset = 0;
     if (!fl.savedXmmRegs.empty()) {
-        cursor += 8;  // first saved-XMM slot sits 8 bytes below the locals
+        // 16 bytes each: Win64's xmm6-15 are callee-saved in full, and a
+        // caller may keep a vector (or the upper lane of one) in them.
+        cursor += 16;  // first saved-XMM slot sits 16 bytes below the locals
         fl.savedXmmBaseOffset = -cursor;
-        cursor += 8 * static_cast<std::int64_t>(fl.savedXmmRegs.size() - 1);
+        cursor += 16 * static_cast<std::int64_t>(fl.savedXmmRegs.size() - 1);
         fl.localsSize = cursor - pushedRegBytes;
     }
 
@@ -207,8 +209,8 @@ void Lowering::emitPrologue(MFunction& fn) {
     // (movsd [rbp + off], xmm). Done after `sub rsp` so the slots are in-frame.
     for (std::size_t k = 0; k < fl.savedXmmRegs.size(); ++k) {
         XmmReg r = fl.savedXmmRegs[k];
-        std::int32_t off = static_cast<std::int32_t>(fl.savedXmmBaseOffset - 8 * static_cast<std::int64_t>(k));
-        enc_.emit([r, off](std::uint8_t* p) { return fe64_SSE_MOVSDmr(p, 0, rbpMem(off), fx(r)); });
+        std::int32_t off = static_cast<std::int32_t>(fl.savedXmmBaseOffset - 16 * static_cast<std::int64_t>(k));
+        enc_.emit([r, off](std::uint8_t* p) { return fe64_SSE_MOVUPSmr(p, 0, rbpMem(off), fx(r)); });
     }
 }
 
@@ -218,8 +220,8 @@ void Lowering::emitEpilogue(MFunction& fn) {
     // down the frame (movsd xmm, [rbp + off]).
     for (std::size_t k = 0; k < fl.savedXmmRegs.size(); ++k) {
         XmmReg r = fl.savedXmmRegs[k];
-        std::int32_t off = static_cast<std::int32_t>(fl.savedXmmBaseOffset - 8 * static_cast<std::int64_t>(k));
-        enc_.emit([r, off](std::uint8_t* p) { return fe64_SSE_MOVSDrm(p, 0, fx(r), rbpMem(off)); });
+        std::int32_t off = static_cast<std::int32_t>(fl.savedXmmBaseOffset - 16 * static_cast<std::int64_t>(k));
+        enc_.emit([r, off](std::uint8_t* p) { return fe64_SSE_MOVUPSrm(p, 0, fx(r), rbpMem(off)); });
     }
     // undo `sub rsp` first
     if (fl.frameSize > 0) {
@@ -1218,6 +1220,42 @@ bool Lowering::emitInst(MFunction& fn, const Allocation& alloc, const MInst& ins
             enc_.emit([dr, sr, f32](std::uint8_t* p){
                 return f32 ? fe64_SSE_CVTTSS2SI64rr(p, 0, fe(dr), fx(sr))
                            : fe64_SSE_CVTTSD2SI64rr(p, 0, fe(dr), fx(sr)); });
+            if (!inst.isSigned) {
+                // Unsigned 64-bit result. cvtts*2si is signed: a value >= 2^63
+                // gives the "integer indefinite" 0x8000000000000000, the only
+                // negative result for a non-negative input. In that case convert
+                // v - 2^63 instead and set the top bit. XMM4/XMM5 and R11 are
+                // lowering scratch; sr may be XMM5 itself (a reloaded spill),
+                // which is a private copy we may overwrite.
+                enc_.emit([dr](std::uint8_t* p){
+                    return fe64_TEST64rr(p, 0, fe(dr), fe(dr)); });
+                const std::uint64_t largeDisp = enc_.branchPlaceholder(Encoder::Branch::Jl);
+                const std::uint64_t doneDisp = enc_.branchPlaceholder(Encoder::Branch::Jmp);
+                enc_.patchRel32(largeDisp, enc_.offset());
+                if (sr != XmmReg::XMM5) {
+                    enc_.emit([sr, f32](std::uint8_t* p){
+                        return f32 ? fe64_SSE_MOVSSrr(p, 0, fx(XmmReg::XMM5), fx(sr))
+                                   : fe64_SSE_MOVSDrr(p, 0, fx(XmmReg::XMM5), fx(sr)); });
+                }
+                const std::int64_t twoTo63 = f32 ? 0x5F000000LL : 0x43E0000000000000LL;
+                enc_.emit([twoTo63](std::uint8_t* p){
+                    return fe64_MOV64ri(p, 0, fe(PhysReg::R11), twoTo63); });
+                enc_.emit([f32](std::uint8_t* p){
+                    return f32 ? fe64_SSE_MOVD_G2Xrr(p, 0, fx(XmmReg::XMM4), fe(PhysReg::R11))
+                               : fe64_SSE_MOVQ_G2Xrr(p, 0, fx(XmmReg::XMM4), fe(PhysReg::R11)); });
+                enc_.emit([f32](std::uint8_t* p){
+                    return f32 ? fe64_SSE_SUBSSrr(p, 0, fx(XmmReg::XMM5), fx(XmmReg::XMM4))
+                               : fe64_SSE_SUBSDrr(p, 0, fx(XmmReg::XMM5), fx(XmmReg::XMM4)); });
+                enc_.emit([dr, f32](std::uint8_t* p){
+                    return f32 ? fe64_SSE_CVTTSS2SI64rr(p, 0, fe(dr), fx(XmmReg::XMM5))
+                               : fe64_SSE_CVTTSD2SI64rr(p, 0, fe(dr), fx(XmmReg::XMM5)); });
+                enc_.emit([](std::uint8_t* p){
+                    return fe64_MOV64ri(p, 0, fe(PhysReg::R11),
+                                        static_cast<std::int64_t>(0x8000000000000000ULL)); });
+                enc_.emit([dr](std::uint8_t* p){
+                    return fe64_OR64rr(p, 0, fe(dr), fe(PhysReg::R11)); });
+                enc_.patchRel32(doneDisp, enc_.offset());
+            }
             storeIfSpilled(d, dr);
             return true;
         }

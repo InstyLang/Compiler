@@ -1,0 +1,85 @@
+module main
+
+// Generated: random structured control flow (if/else, while,
+// for, loop, when, break, skip), calls, a local array and
+// short-circuit side effects (ticks).
+
+i64 ticks = 0
+
+fun tick(i64 x) -> i64 {
+    ticks = ticks + 1
+    return x
+}
+
+fun f0(i64 p0, i64 p1, i64 p2) -> i64 {
+    i64[8] arr
+    arr[0] = 0
+    arr[1] = 4
+    arr[2] = 8
+    arr[3] = 1
+    arr[4] = 5
+    arr[5] = 9
+    arr[6] = 2
+    arr[7] = 6
+    i64 v0 = p2
+    i64 v1 = 1099511627776
+    i64 v2 = p0
+    i64 v3 = (arr[(p1 & 7)] & (p2 >> (p0 & 63)))
+    arr[(v3 & 7)] = (p0 - p2)
+    for k1 in 3..3 {
+        v0 = (((p1 ^ p0) - (arr[(4 & 7)] / ((v3 & 15) + 1))) - ((arr[(0 & 7)] % ((p2 & 15) + 1)) | (p1 ^ v2)))
+    }
+    v3 = ((p2 % (((p2 ^ p0) & 15) + 1)) | (arr[(p0 & 7)] - (cast<i64>(3) << (v0 & 63))))
+    return ((v2 | v0) << ((p2 * 0) & 63))
+}
+
+fun f1(i64 p0) -> i64 {
+    i64[8] arr
+    arr[0] = 0
+    arr[1] = 4
+    arr[2] = 8
+    arr[3] = 1
+    arr[4] = 5
+    arr[5] = 9
+    arr[6] = 2
+    arr[7] = 6
+    i64 v0 = ((p0 + arr[(0 & 7)]) * arr[((0 - 5) & 7)])
+    i64 v1 = ((arr[(2 & 7)] & p0) + (arr[(3 & 7)] * 1099511627776))
+    i64 v2 = ((arr[(7 & 7)] << (p0 & 63)) / (((p0 / ((p0 & 15) + 1)) & 15) + 1))
+    i64 v3 = (p0 - (p0 & p0))
+    arr[(((7 & v0) << ((v2 | (0 - 1)) & 63)) & 7)] = f0((arr[(6 & 7)] & (v0 - v0)), v1, ((v1 - (0 - 1)) * arr[(v2 & 7)]))
+    v3 = (arr[((v0 % ((v3 & 15) + 1)) & 7)] / ((arr[((p0 & v3) & 7)] & 15) + 1))
+    i64 c2 = 0
+    while c2 < 5 {
+        c2 = c2 + 1
+        v1 = (((v0 ^ arr[(0 & 7)]) | v2) % ((((p0 << (v3 & 63)) - (v1 << (v0 & 63))) & 15) + 1))
+        v0 = (v3 % ((((0 - v0) % ((arr[(v3 & 7)] & 15) + 1)) & 15) + 1))
+        v3 = (cast<i64>(100) << ((v2 ^ (2 - v1)) & 63))
+        arr[(((v2 % ((p0 & 15) + 1)) - (v3 * 100)) & 7)] = (p0 << (v3 & 63))
+    }
+    return ((v3 * v2) - (v0 + v2))
+}
+
+fun main() -> i32 {
+    ticks = 0
+    i64 r0 = f1(148701753790)
+    u64 x0 = 0xcecc9d89d89d89d8
+    if cast<u64>(r0) != x0 { return 1 }
+    if ticks != 0 { return 2 }
+    ticks = 0
+    i64 r1 = f1(1)
+    u64 x1 = 0x00000000012bfff4
+    if cast<u64>(r1) != x1 { return 3 }
+    if ticks != 0 { return 4 }
+    ticks = 0
+    i64 r2 = f1(5)
+    u64 x2 = 0x0000000000012b40
+    if cast<u64>(r2) != x2 { return 5 }
+    if ticks != 0 { return 6 }
+    ticks = 0
+    i64 r3 = f1(1)
+    u64 x3 = 0x00000000012bfff4
+    if cast<u64>(r3) != x3 { return 7 }
+    if ticks != 0 { return 8 }
+    return 42
+}

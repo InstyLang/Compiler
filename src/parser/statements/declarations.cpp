@@ -89,7 +89,7 @@ bool ecxLooksLikeVariableDecl(Parser& parser) {
 }
 
 AST::NodePtr Parser::parseTypeAliasDeclaration() {
-    const Token& start = current();
+    const Token start = current();
     expect(TokenType::KwType, "E1110", "'type' keyword");
     match(TokenType::KwType);
 
@@ -111,13 +111,17 @@ AST::NodePtr Parser::parseTypeAliasDeclaration() {
 }
 
 AST::NodePtr Parser::parseDestructureStatement() {
-    const Token& start = current();
+    const Token start = current();
     expect(TokenType::LParen, "E1113", "'(' to open destructuring bindings");
     match(TokenType::LParen);
 
     auto node = std::make_shared<AST::DestructureStatement>();
     bool first = true;
     while (!atEnd() && !check(TokenType::RParen)) {
+        // A binding that consumes nothing (`(Vector<i64> v) = x`: `<` is neither
+        // a name nor a comma) would repeat forever, appending a binding per pass
+        // until memory ran out; stop instead.
+        const size_t before = index_;
         if (!first) {
             expect(TokenType::Comma, "E1114", "',' between destructuring bindings");
             match(TokenType::Comma);
@@ -143,6 +147,7 @@ AST::NodePtr Parser::parseDestructureStatement() {
             }
         }
         node->bindings.push_back(std::move(b));
+        if (index_ == before) break;
     }
     expect(TokenType::RParen, "E1115", "')' to close destructuring bindings");
     match(TokenType::RParen);

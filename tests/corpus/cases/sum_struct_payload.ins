@@ -1,0 +1,109 @@
+module main
+
+// Sum-type variants with struct payloads stored by value: mixed field sizes,
+// nested structs, a sum type as a payload, a struct declared after the enum,
+// construction from a literal / local / call / field, bindings that are copies,
+// sum values passed, returned and kept in a Vector.
+
+import std::vec
+
+struct Span {
+    i64 lo
+    i64 hi
+}
+
+struct Mixed {
+    u8 tag
+    i64 big
+    i16 mid
+    f64 ratio
+}
+
+enum Tok {
+    Num(Span, i64),
+    Ident(Span),
+    Pair(u8, Mixed, i32),
+    Wrapped(Inner),
+    Nested(Leaf),
+    Eof
+}
+
+enum Leaf {
+    Small(i64),
+    Spanned(Span),
+    Empty
+}
+
+// Declared after the enum that uses it.
+struct Inner {
+    Span a
+    Span b
+}
+
+fun span(i64 lo, i64 hi) -> Span {
+    return Span{ lo: lo, hi: hi }
+}
+
+fun width(Tok t) -> i64 {
+    switch t {
+        Num(s, v) => return s.hi - s.lo + v
+        Ident(s) => return s.hi - s.lo
+        Pair(c, m, k) => return cast<i64>(c) + m.big + cast<i64>(m.mid) + cast<i64>(k)
+        Wrapped(w) => return (w.a.hi - w.a.lo) + (w.b.hi - w.b.lo)
+        Nested(l) => {
+            switch l {
+                Small(n) => return n
+                Spanned(s) => return s.hi - s.lo
+                Empty => return 0
+            }
+            return 0
+        }
+        Eof => return 0 - 1
+    }
+    return 0
+}
+
+fun make_ident(i64 lo, i64 hi) -> Tok {
+    return Tok.Ident(span(lo, hi))         // payload from a call, returned by value
+}
+
+fun main() -> i32 {
+    Span s = Span{ lo: 3, hi: 10 }
+    if width(Tok.Num(s, 5)) != 12 { return 1 }                        // from a local
+    if width(Tok.Ident(Span{ lo: 1, hi: 4 })) != 3 { return 2 }       // from a literal
+    if width(make_ident(10, 30)) != 20 { return 3 }
+
+    Mixed m = Mixed{ tag: 1, big: 1000, mid: 20, ratio: 0.25 }
+    Tok p = Tok.Pair(7, m, 3)
+    if width(p) != 1030 { return 4 }
+    switch p {
+        Pair(c, mm, k) => {
+            if mm.ratio != 0.25 || mm.tag != 1 || c != 7 || k != 3 { return 5 }
+            mm.big = 0                    // a binding is a copy
+        }
+        _ => return 6
+    }
+    if width(p) != 1030 { return 7 }
+
+    Inner in = Inner{ a: span(0, 2), b: span(5, 9) }
+    if width(Tok.Wrapped(in)) != 6 { return 8 }
+    if width(Tok.Wrapped(Inner{ a: in.b, b: in.a })) != 6 { return 9 }  // from fields
+
+    if width(Tok.Nested(Leaf.Spanned(span(4, 11)))) != 7 { return 10 }
+    if width(Tok.Nested(Leaf.Small(8))) != 8 { return 11 }
+    if width(Tok.Eof) != 0 - 1 { return 12 }
+
+    Vector<Tok> toks = Vector<Tok>()
+    for i in 0..5 {
+        toks.push(Tok.Num(span(i, i + 2), i))
+    }
+    i64 sum = 0
+    for i in 0..toks.len() {
+        sum += width(toks.get(i))                                      // 2 + i each
+    }
+    if sum != 20 { return 13 }                                         // 10 + (0+1+2+3+4)
+
+    // The enum is as large as its largest variant (Pair: 8 tag + 8 + 32 + 4 -> 56).
+    if Tok.insize < 48 { return 14 }
+    return 42
+}

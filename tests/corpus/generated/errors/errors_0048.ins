@@ -1,0 +1,9 @@
+module main
+
+// expect-error: E2019
+
+type Op = func<(Op) -> i64>
+fun f(Op x) -> i64 { return 0 }
+fun main() -> i32 {
+    return 0
+}

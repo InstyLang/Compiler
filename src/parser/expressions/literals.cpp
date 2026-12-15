@@ -94,11 +94,7 @@ static AST::NodePtr parseFragment(const std::string& fragment) {
     std::string src = fragment;
     std::vector<Token> toks = lexer.tokenize(src);
     Parser sub;
-    auto root = sub.produceASTFromTokens(std::move(toks));
-    if (root && !root->body.empty()) {
-        return root->body.front();
-    }
-    return nullptr;
+    return sub.parseExpressionFromTokens(std::move(toks));
 }
 
 std::shared_ptr<AST::StringLiteral> makeString(const std::string& decoded) {
@@ -140,6 +136,17 @@ std::shared_ptr<AST::StringLiteral> makeString(const std::string& decoded) {
                 ++i;
                 int depth = 1;
                 while (i < n && depth > 0) {
+                    // A quoted literal inside the expression may hold braces.
+                    if (decoded[i] == '"' || decoded[i] == '\'') {
+                        const char q = decoded[i];
+                        fragment.push_back(decoded[i++]);
+                        while (i < n && decoded[i] != q) {
+                            if (decoded[i] == '\\' && i + 1 < n) fragment.push_back(decoded[i++]);
+                            fragment.push_back(decoded[i++]);
+                        }
+                        if (i < n) fragment.push_back(decoded[i++]);
+                        continue;
+                    }
                     if (decoded[i] == '{') ++depth;
                     else if (decoded[i] == '}') {
                         --depth;

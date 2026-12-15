@@ -1,0 +1,14 @@
+module main
+
+// expect-error: E1466
+// Each variant's payload sits at its own offsets, so alternatives bind nothing.
+
+enum E { A(i64), B(i64) }
+
+fun main() -> i32 {
+    E e = E.A(1)
+    switch e {
+        A | B(x) => return 1
+    }
+    return 0
+}

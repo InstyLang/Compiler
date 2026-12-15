@@ -18,6 +18,8 @@ void printUsage() {
         "  (default)              build an executable (built-in linker)\n"
         "  -c                     compile to object files only\n"
         "  --emit-tokens          print the token stream\n"
+        "  --dump-ast             print the parse tree (every node and field)\n"
+        "  --dump-sema            check, printing each module's typed tree and tables\n"
         "  --emit-ast             parse + semantic-check, print summary\n"
         "  --check                parse + semantic-check only\n"
         "\n"
@@ -35,6 +37,7 @@ void printUsage() {
         "  --entry <symbol>       entry symbol\n"
         "  --base-address <addr>  ELF: virtual address of the image (e.g. 0x100000)\n"
         "  --load-address <addr>  ELF: physical load address (higher-half kernels)\n"
+        "  --stack-size <bytes>   Windows PE: main-thread stack reserve (e.g. 8M; default 1M)\n"
         "  --linker <path>        link with an external linker instead of the built-in one\n"
         "  --linker-script <file> linker script (-T); implies an external linker\n"
         "  --sysroot <dir>        where lib(...) shared libraries are looked up\n"
@@ -43,6 +46,7 @@ void printUsage() {
         "  --multiboot2           put a Multiboot2 header at the start of the image\n"
         "  -O0 -O1 -O2 -O3        optimization level\n"
         "  --bounds-check         trap on out-of-range slice/array indexing\n"
+        "  --dump-mir             also print each function's Machine IR per backend pass\n"
     "  -v, --verbose          verbose output\n"
     "  -h, --help             show this help\n";
 }
@@ -66,6 +70,7 @@ int main(int argc, char** argv) {
     bool sawExplicitMode = false;
     std::string allocatorMode;
     std::string panicMode;
+    std::string stackSize;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -78,6 +83,12 @@ int main(int argc, char** argv) {
             sawObjectOnly = true;
         } else if (arg == "--emit-tokens") {
             config.mode = Config::OutputMode::EmitTokens;
+            sawExplicitMode = true;
+        } else if (arg == "--dump-ast") {
+            config.mode = Config::OutputMode::DumpAst;
+            sawExplicitMode = true;
+        } else if (arg == "--dump-sema") {
+            config.mode = Config::OutputMode::DumpSema;
             sawExplicitMode = true;
         } else if (arg == "--emit-ast") {
             config.mode = Config::OutputMode::EmitAst;
@@ -118,6 +129,8 @@ int main(int argc, char** argv) {
             if (!needsValue(arg, i, argc, argv, config.baseAddress)) return 2;
         } else if (arg == "--load-address") {
             if (!needsValue(arg, i, argc, argv, config.loadAddress)) return 2;
+        } else if (arg == "--stack-size") {
+            if (!needsValue(arg, i, argc, argv, stackSize)) return 2;
         } else if (arg == "--raw-binary") {
             config.rawBinary = true;
         } else if (arg == "--multiboot2") {
@@ -134,6 +147,8 @@ int main(int argc, char** argv) {
             config.verbose = true;
         } else if (arg == "--bounds-check") {
             config.boundsCheck = true;
+        } else if (arg == "--dump-mir") {
+            config.dumpMir = true;
         } else if (arg == "-L" || arg == "--module-path") {
             if (!needsValue(arg, i, argc, argv, value)) return 2;
             config.moduleSearchPaths.push_back(value);
@@ -164,6 +179,23 @@ int main(int argc, char** argv) {
         return 2;
     }
     config.target = *target;
+
+    // Only a Windows PE records a stack size: Linux takes the main thread's
+    // stack from the process rlimit (`ulimit -s`), UEFI from the firmware.
+    if (!stackSize.empty()) {
+        std::uint64_t bytes = 0;
+        if (!Targeting::parseByteSize(stackSize, bytes) || bytes < 0x10000) {
+            std::cerr << "error: --stack-size '" << stackSize
+                      << "' is not a size of at least 64K (e.g. 8M, 0x800000)\n";
+            return 2;
+        }
+        if (!config.target.isWindowsLike || config.target.isEfi) {
+            std::cerr << "error: --stack-size is only supported for Windows PE targets; "
+                         "elsewhere the OS (Linux: `ulimit -s`) or firmware sets it\n";
+            return 2;
+        }
+        config.target.stackSize = bytes;
+    }
 
     if (config.target.isCustom && config.target.isFreestandingExecutable()) {
         config.freestanding = true;

@@ -1,0 +1,52 @@
+module main
+
+// Regressions in string interpolation:
+//  - an i8 printed as a raw byte instead of a number;
+//  - f64 values >= 2^63 printed garbage (the integer part went through a
+//    signed conversion), NaN/inf printed garbage;
+//  - a fraction rounding up to 1.000000 printed ':' as its first digit;
+//  - `${a * b}` parsed as the declaration `a* b` and failed to compile;
+//  - interpolating only floats failed to link (fmt_float's helpers were not
+//    pulled in transitively);
+//  - i128/u128 printed the address of the value.
+
+struct S { i8 a, u8 b, i16 c }
+
+fun only_float(f64 x) -> text {
+    return "$x"
+}
+
+fun main() -> i32 {
+    i8 neg = -7
+    i8 mn = -128
+    if "$neg|$mn" != "-7|-128" { return 1 }
+    S s = S{ a: -3, b: 66, c: -300 }
+    if "$s" != "S { a: -3, b: B, c: -300 }" { return 2 }
+
+    f64 big = 1.7976931348623157e+308
+    if "$big" != "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.000000" { return 3 }
+    f64 e63 = 9223372036854775808.0
+    if "$e63" != "9223372036854775808.000000" { return 4 }
+    f64 r = 1.9999999
+    f64 r2 = 0.9999996
+    if "$r $r2" != "2.000000 1.000000" { return 5 }
+    f64 z = 0.0
+    f64 nan = z / z
+    f64 inf = 1.0 / z
+    f64 ninf = -1.0 / z
+    if "$nan $inf $ninf" != "nan inf -inf" { return 6 }
+
+    i64 a = 3
+    i64 b = 4
+    if "${a * b}|${a+b}|${a * b * 2}" != "12|7|24" { return 7 }
+
+    if only_float(2.5) != "2.500000" { return 8 }
+
+    i128 w = 7
+    w = (w << 64) + 5
+    i128 wn = 0 - 12
+    u128 umax = 0
+    umax = umax - 1
+    if "$w $wn $umax" != "129127208515966861317 -12 340282366920938463463374607431768211455" { return 9 }
+    return 42
+}

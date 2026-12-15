@@ -1,0 +1,10 @@
+module main
+
+// expect-error: E2011
+
+fun f(i64 a) -> i64 {
+    if a > 0 { return 1 }
+}
+fun main() -> i32 {
+    return 0
+}

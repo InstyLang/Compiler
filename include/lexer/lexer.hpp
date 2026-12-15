@@ -64,6 +64,9 @@ enum class TokenType {
     Arrow,
     FatArrow,
     Assign,
+    CompoundAssign,   // `+=` `-=` `*=` `/=` `%=` `&=` `|=` `^=` `<<=` `>>=` (value: the spelling)
+    PlusPlus,         // `++` (postfix increment statement)
+    MinusMinus,       // `--`
     Plus,
     Minus,
     Star,

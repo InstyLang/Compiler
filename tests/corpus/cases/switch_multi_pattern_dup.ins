@@ -1,0 +1,15 @@
+module main
+
+// expect-error: E2018
+// A variant may appear in only one arm, also across alternatives.
+
+enum TK { TPlus, TMinus, TStar }
+
+fun main() -> i32 {
+    TK k = TPlus
+    switch k {
+        TPlus | TMinus => return 1
+        TMinus | TStar => return 2
+    }
+    return 0
+}

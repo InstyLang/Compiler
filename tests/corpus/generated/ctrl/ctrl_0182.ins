@@ -1,0 +1,114 @@
+module main
+
+// Generated: random structured control flow (if/else, while,
+// for, loop, when, break, skip), calls, a local array and
+// short-circuit side effects (ticks).
+
+i64 ticks = 0
+
+fun tick(i64 x) -> i64 {
+    ticks = ticks + 1
+    return x
+}
+
+fun f0(i64 p0, i64 p1, i64 p2, i64 p3) -> i64 {
+    i64[8] arr
+    arr[0] = 0
+    arr[1] = 4
+    arr[2] = 8
+    arr[3] = 1
+    arr[4] = 5
+    arr[5] = 9
+    arr[6] = 2
+    arr[7] = 6
+    i64 v0 = ((p1 | p0) & (p0 % ((p2 & 15) + 1)))
+    i64 v1 = (arr[(p0 & 7)] % (((p3 % ((p0 & 15) + 1)) & 15) + 1))
+    i64 v2 = (arr[(2 & 7)] | (p0 << (p1 & 63)))
+    i64 v3 = arr[((p3 + p1) & 7)]
+    v1 = ((p3 / (((v0 ^ 7) & 15) + 1)) / ((v1 & 15) + 1))
+    v2 = 2
+    if ((arr[(arr[(7 & 7)] & 7)] >> ((v2 & v3) & 63)) == ((v2 ^ 1) ^ (v0 & p0))) {
+        i64 c1 = 0
+        while c1 < 4 {
+            c1 = c1 + 1
+            if (tick(p1) > (p2 & (0 - 1))) {
+                v3 = (((p3 % ((v2 & 15) + 1)) ^ (v1 | 0)) - (arr[(1 & 7)] % ((((0 - 5) + p1) & 15) + 1)))
+                v2 = (((arr[(2 & 7)] | p2) + (p0 + p1)) * ((1 % ((p1 & 15) + 1)) / (((arr[(2 & 7)] | p1) & 15) + 1)))
+                if (tick(((v2 * p2) / (((v0 - v1) & 15) + 1))) != (arr[(v1 & 7)] - (p0 + v1))) { break }
+                v0 = (((cast<i64>(3) / ((cast<i64>((0 - 5)) & 15) + 1)) - arr[(v2 & 7)]) >> (((100 + v3) * v3) & 63))
+            }
+            if (((p0 % ((v1 & 15) + 1)) << (arr[(v1 & 7)] & 63)) > 3) {
+                v1 = (((3 ^ p2) | (7 / ((p0 & 15) + 1))) / ((((cast<i64>(12345) << (v3 & 63)) << (arr[(p1 & 7)] & 63)) & 15) + 1))
+                if (((cast<i64>(3) << (v3 & 63)) << (((0 - 5) + v0) & 63)) >= ((v2 - v1) | (p3 - v0))) { skip }
+                v0 = (p3 * (0 - 5))
+            } else {
+                if (((p2 / (((p0 % ((arr[(2 & 7)] & 15) + 1)) & 15) + 1)) != ((arr[(7 & 7)] - v0) << (arr[(p0 & 7)] & 63))) || (v3 > p0)) { skip }
+            }
+        }
+    }
+    return ((v1 + (0 - 5)) * (p0 % ((arr[(1 & 7)] & 15) + 1)))
+}
+
+fun f1(i64 p0) -> i64 {
+    i64[8] arr
+    arr[0] = 0
+    arr[1] = 4
+    arr[2] = 8
+    arr[3] = 1
+    arr[4] = 5
+    arr[5] = 9
+    arr[6] = 2
+    arr[7] = 6
+    i64 v0 = ((p0 % ((p0 & 15) + 1)) - arr[(arr[(5 & 7)] & 7)])
+    i64 v1 = ((arr[(7 & 7)] / ((arr[(0 & 7)] & 15) + 1)) << ((p0 / ((p0 & 15) + 1)) & 63))
+    i64 v2 = ((1 % ((p0 & 15) + 1)) << (p0 & 63))
+    i64 v3 = arr[(arr[(6 & 7)] & 7)]
+    if ((v1 >> ((v0 << (v2 & 63)) & 63)) < (f0(v3, v2, 2, 3) & v0)) {
+        v3 = f0(((cast<i64>((0 - 1)) >> (p0 & 63)) >> ((p0 << (3 & 63)) & 63)), (0 / ((v2 & 15) + 1)), f0((p0 >> (p0 & 63)), (p0 * v0), (v2 + p0), (v2 >> (v1 & 63))), v2)
+        v2 = f0(v3, ((v3 << (3 & 63)) >> ((cast<i64>(2) & cast<i64>(0)) & 63)), arr[(4 & 7)], (0 - 1))
+    }
+    return (arr[(12345 & 7)] % (((arr[(3 & 7)] % ((v2 & 15) + 1)) & 15) + 1))
+}
+
+fun f2(i64 p0, i64 p1) -> i64 {
+    i64[8] arr
+    arr[0] = 0
+    arr[1] = 4
+    arr[2] = 8
+    arr[3] = 1
+    arr[4] = 5
+    arr[5] = 9
+    arr[6] = 2
+    arr[7] = 6
+    i64 v0 = p0
+    i64 v1 = p0
+    i64 v2 = ((p0 % ((p1 & 15) + 1)) | (cast<i64>(3) + cast<i64>((0 - 5))))
+    i64 v3 = (p0 * (p0 | p0))
+    v3 = p0
+    arr[(((arr[(7 & 7)] & v3) & f1(arr[(1 & 7)])) & 7)] = 1
+    return p0
+}
+
+fun main() -> i32 {
+    ticks = 0
+    i64 r0 = f2(0, 1)
+    u64 x0 = 0x0000000000000000
+    if cast<u64>(r0) != x0 { return 1 }
+    if ticks != 0 { return 2 }
+    ticks = 0
+    i64 r1 = f2((0 - 1), 5)
+    u64 x1 = 0xffffffffffffffff
+    if cast<u64>(r1) != x1 { return 3 }
+    if ticks != 0 { return 4 }
+    ticks = 0
+    i64 r2 = f2(1, 5)
+    u64 x2 = 0x0000000000000001
+    if cast<u64>(r2) != x2 { return 5 }
+    if ticks != 0 { return 6 }
+    ticks = 0
+    i64 r3 = f2((0 - 9223372036854775807 - 1), (0 - 9223372036854775807 - 1))
+    u64 x3 = 0x8000000000000000
+    if cast<u64>(r3) != x3 { return 7 }
+    if ticks != 0 { return 8 }
+    return 42
+}

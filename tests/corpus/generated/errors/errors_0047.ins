@@ -1,0 +1,10 @@
+module main
+
+// expect-error: E2019
+
+type A = B
+type B = A
+fun f(A x) -> i64 { return 0 }
+fun main() -> i32 {
+    return 0
+}

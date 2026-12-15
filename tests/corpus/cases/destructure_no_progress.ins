@@ -1,0 +1,11 @@
+module main
+
+// expect-error: E1114
+// A destructuring binding that consumes no token (`<` is neither a name nor a
+// comma) used to repeat forever, appending a binding per pass until the
+// machine ran out of memory. The parser now stops and reports the error.
+
+fun main() -> i32 {
+    (Vector<i64> v, k) = x
+    return 0
+}

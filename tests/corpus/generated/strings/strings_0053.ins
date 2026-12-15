@@ -1,0 +1,90 @@
+module main
+
+// Generated: std::string String edits and queries and std::str helpers,
+// checked against Python's str; run-time vs compile-time @hash.
+
+import std::string
+import std::str
+
+fun main() -> i32 {
+    String s = String()
+    s.append("9cbxa-")
+    s.push(98)
+    s.append("abc9 ")
+    if s.find("") != 0 { return 1 }
+    if s.contains("") != true { return 2 }
+    s.push(99)
+    if s.starts_with("9cbxa-ba") != true { return 3 }
+    if s.ends_with("abc9 c") != true { return 4 }
+    if s.find("") != 0 { return 5 }
+    if s.contains("") != true { return 6 }
+    s.append_int(0)
+    s.append_int(9223372036854775807)
+    if s.starts_with("9cbxa-bab") != true { return 7 }
+    if s.ends_with("775807") != true { return 8 }
+    if s.find("") != 0 { return 9 }
+    if s.contains("") != true { return 10 }
+    s.append_int((0 - 9223372036854775807 - 1))
+    s.append_int((0 - 9223372036854775807 - 1))
+    if s.hash() != @hash("9cbxa-babc9 c09223372036854775807-9223372036854775808-9223372036854775808") { return 11 }
+    if s.starts_with("bba") != false { return 12 }
+    if s.ends_with("") != true { return 13 }
+    s.append_int((0 - 45))
+    if s.find("c0b") != (0 - 1) { return 14 }
+    if s.contains("c0b") != false { return 15 }
+    if s.byte_at(49) != 53 { return 16 }
+    if s.hash() != @hash("9cbxa-babc9 c09223372036854775807-9223372036854775808-9223372036854775808-45") { return 17 }
+    s.push(99)
+    if s.len() != 77 { return 18 }
+    s.append("b99a")
+    s.append("")
+    if true {
+        String c = s.clone()
+        c.append(" 9x")
+        if !c.equals("9cbxa-babc9 c09223372036854775807-9223372036854775808-9223372036854775808-45cb99a 9x") { return 19 }
+    }
+    if !s.equals("9cbxa-babc9 c09223372036854775807-9223372036854775808-9223372036854775808-45cb99a") { return 20 }
+    if s.len() != 81 { return 21 }
+    if s.find("zca") != (0 - 1) { return 22 }
+    if s.contains("zca") != false { return 23 }
+    s.append("xcza-b-")
+    if !s.equals("9cbxa-babc9 c09223372036854775807-9223372036854775808-9223372036854775808-45cb99axcza-b-") { return 24 }
+    if s.starts_with("yz") != false { return 25 }
+    if s.ends_with("abc9 c09223372036854775807-9223372036854775808-9223372036854775808-45cb99axcza-b-") != true { return 26 }
+    s.append_int(9223372036854775807)
+    s.append_int((0 - 45))
+    if s.starts_with("b") != false { return 27 }
+    if s.ends_with("") != true { return 28 }
+    if s.len() != 110 { return 29 }
+    if true {
+        String t = s.substring(91, 14)
+        if !t.equals("") { return 30 }
+        if t.len() != 0 { return 31 }
+    }
+    if !s.equals("9cbxa-babc9 c09223372036854775807-9223372036854775808-9223372036854775808-45cb99axcza-b-9223372036854775807-45") { return 32 }
+    text t = s.cstr()
+    if str.len(t) != 110 { return 33 }
+    if str.cmp(t, "z") != (0 - 1) { return 34 }
+    if str.eq(t, "z") != false { return 35 }
+    if str.index_of(t, 97) != 4 { return 36 }
+    if str.last_index_of(t, 97) != 84 { return 37 }
+    if str.count_byte(t, 97) != 4 { return 38 }
+    if str.index_of(t, 98) != 2 { return 39 }
+    if str.last_index_of(t, 98) != 86 { return 40 }
+    if str.count_byte(t, 98) != 5 { return 1 }
+    if str.index_of(t, 32) != 11 { return 2 }
+    if str.last_index_of(t, 32) != 11 { return 3 }
+    if str.count_byte(t, 32) != 1 { return 4 }
+    if str.index_of(t, 122) != 83 { return 5 }
+    if str.last_index_of(t, 122) != 83 { return 6 }
+    if str.count_byte(t, 122) != 1 { return 7 }
+    if str.index_of(t, 45) != 5 { return 8 }
+    if str.last_index_of(t, 45) != 107 { return 9 }
+    if str.count_byte(t, 45) != 7 { return 10 }
+    if "<${t}>" != "<9cbxa-babc9 c09223372036854775807-9223372036854775808-9223372036854775808-45cb99axcza-b-9223372036854775807-45>" { return 11 }
+    if str.to_i64("9223372036854775807") != 9223372036854775807 { return 12 }
+    if str.to_i64("0") != 0 { return 13 }
+    if str.to_i64("-999999") != (0 - 999999) { return 14 }
+    if str.to_i64("0") != 0 { return 15 }
+    return 42
+}

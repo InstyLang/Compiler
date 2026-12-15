@@ -36,6 +36,14 @@ void Checker::emit(const std::string& code, const std::string& message,
     reporter_->error(code, message, locOf(at), hint);
 }
 
+void Checker::emitWarning(const std::string& code, const std::string& message,
+                          const AST::ExprAST* at, const std::string& hint) {
+    if (!reporter_) {
+        return;
+    }
+    reporter_->warning(code, message, locOf(at), hint);
+}
+
 bool Checker::alreadyErrored(const AST::ExprAST* node) {
     if (!node) {
         return false;
@@ -56,6 +64,11 @@ Types::TypeRef Checker::record(const AST::ExprAST* node, Types::TypeRef type) {
         result_.exprTypes[node] = resolved;
     }
     return resolved;
+}
+
+void Checker::replaceNode(AST::NodePtr& slot, AST::NodePtr replacement) {
+    if (slot && slot != replacement) result_.retainedNodes.push_back(slot);
+    slot = std::move(replacement);
 }
 
 bool Checker::isIntLiteral(const AST::NodePtr& node) const {
@@ -157,12 +170,23 @@ bool Checker::foldIntLiteral(const AST::NodePtr& node, Utilities::UInt128& bits,
             if (bin->op == "+") bits = lhs + rhs;
             else if (bin->op == "-") bits = lhs - rhs;
             else if (bin->op == "*") bits = lhs * rhs;
-            else if (bin->op == "/") {
+            else if (bin->op == "/" || bin->op == "%") {
                 if (rhs == 0) { ok = false; return false; }
-                bits = lhs / rhs;
-            } else if (bin->op == "%") {
-                if (rhs == 0) { ok = false; return false; }
-                bits = lhs % rhs;
+                // A constant is a signed mathematical value: divide magnitudes
+                // and truncate toward zero (`(0 - 5) / 2` is -2; dividing the
+                // unsigned 128-bit patterns gave a huge positive number, so the
+                // value "did not fit" an i64 destination).
+                const bool negL = Utilities::Int128(lhs) < Utilities::Int128(0);
+                const bool negR = Utilities::Int128(rhs) < Utilities::Int128(0);
+                const Utilities::UInt128 magL = negL ? Utilities::UInt128(0) - lhs : lhs;
+                const Utilities::UInt128 magR = negR ? Utilities::UInt128(0) - rhs : rhs;
+                if (bin->op == "/") {
+                    const Utilities::UInt128 q = magL / magR;
+                    bits = (negL != negR) ? Utilities::UInt128(0) - q : q;
+                } else {
+                    const Utilities::UInt128 r = magL % magR;
+                    bits = negL ? Utilities::UInt128(0) - r : r;  // sign of the dividend
+                }
             } else if (bin->op == "&") bits = lhs & rhs;
             else if (bin->op == "|") bits = lhs | rhs;
             else if (bin->op == "^") bits = lhs ^ rhs;
@@ -185,7 +209,7 @@ bool Checker::foldIntLiteral(const AST::NodePtr& node, Utilities::UInt128& bits,
                 return true;
             }
             if (sh->op == "<<") bits = lhs << amt;
-            else if (sh->op == ">>") bits = lhs >> amt;
+            else if (sh->op == ">>") bits = (Utilities::Int128(lhs) >> amt).bits();  // arithmetic
             else {
                 ok = false;
                 return false;
