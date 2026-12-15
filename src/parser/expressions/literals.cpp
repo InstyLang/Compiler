@@ -4,6 +4,9 @@
 
 #include <utilities/int128.hpp>
 
+#include <charconv>
+#include <cmath>
+#include <limits>
 #include <cstdlib>
 #include <memory>
 #include <string>
@@ -63,7 +66,25 @@ Utilities::Int128 parseInteger128(const std::string& raw) {
 
 double parseFloatValue(const std::string& raw) {
     std::string clean = stripUnderscores(raw);
-    return std::strtod(clean.c_str(), nullptr);
+    // from_chars rounds correctly everywhere; a C library's strtod need not
+    // (mlibc's, on Zandex, is off by an ulp or two), and a literal must mean the
+    // same double on every host the compiler runs on.
+    double value = 0.0;
+    const char* first = clean.c_str();
+    const char* last = first + clean.size();
+    auto [ptr, ec] = std::from_chars(first, last, value, std::chars_format::general);
+    if (ec == std::errc() && ptr == last) {
+        return value;
+    }
+    const double approx = std::strtod(clean.c_str(), nullptr);
+    if (ec == std::errc::result_out_of_range && ptr == last) {
+        // Too large rounds to infinity, too small to zero (IEEE round to
+        // nearest); from_chars leaves `value` alone, so only the direction is
+        // taken from strtod.
+        const double mag = std::fabs(approx) >= 1.0 ? std::numeric_limits<double>::infinity() : 0.0;
+        return std::signbit(approx) || clean[0] == '-' ? -mag : mag;
+    }
+    return approx;
 }
 
 std::shared_ptr<AST::IntegerLiteral> makeInteger(const std::string& raw) {

@@ -20,6 +20,7 @@ import std::fs
 import std::str
 import std::string
 import std::syscall
+import instantos::libc
 import std::vec
 import std::wide
 
@@ -33,6 +34,11 @@ extern fun [dll("kernel32.dll")] LocalFree(u64 mem) -> u64
 extern fun [dll("kernel32.dll")] GetEnvironmentVariableW(u16* name, u16* buf, u32 size) -> u32
 extern fun [dll("kernel32.dll")] GetModuleFileNameW(u64 hmodule, u16* buf, u32 size) -> u32
 extern fun [dll("kernel32.dll")] GetCurrentDirectoryW(u32 size, u16* buf) -> u32
+
+// Defined by the x86_64_instantos startup code (the built-in linker's _start).
+#if @targetIs("instantos") {
+    extern fun __ins_entry_stack() -> u64*
+}
 
 extern fun [dll("wasi_snapshot_preview1")] args_sizes_get(u32* argc, u32* bufSize) -> i32
 extern fun [dll("wasi_snapshot_preview1")] args_get(u32* argv, u8* buf) -> i32
@@ -61,6 +67,25 @@ export fun args() -> Vector<String> {
     } #else if @targetIs("wasm") {
         String block = wasi_block(true)
         split_nul(&block, &out)
+    } #else if @targetIs("instantos") {
+        // Zandex's /proc/self/cmdline holds only the program: the entry stack
+        // the startup code kept has argc and argv.
+        unsafe {
+            u64* sp = __ins_entry_stack()
+            if cast<u64>(sp) != 0 {
+                i64 argc = cast<i64>(sp[0])
+                for i in 0..argc {
+                    u8* a = cast<u8*>(sp[i + 1])
+                    i64 n = 0
+                    while a[n] != 0 {
+                        n = n + 1
+                    }
+                    String s = String()
+                    s.append_bytes(a, n)
+                    out.push(s)
+                }
+            }
+        }
     } #else if @targetIs("linux") {
         String block = fs.read_file("/proc/self/cmdline")
         split_nul(&block, &out)
@@ -107,6 +132,14 @@ export fun exe_path() -> String {
         }
     } #else if @targetIs("wasm") {
         return out
+    } #else if @targetIs("instantos") {
+        u8[4096] buf
+        unsafe {
+            i64 n = libc.c_readlink(cast<u8*>("/proc/self/exe"), buf.ptr, 4096)
+            if n > 0 {
+                out.append_bytes(buf.ptr, n)
+            }
+        }
     } #else if @targetIs("linux") {
         u8[4096] buf
         unsafe {
@@ -139,6 +172,17 @@ export fun cwd() -> String {
         }
     } #else if @targetIs("wasm") {
         return out
+    } #else if @targetIs("instantos") {
+        u8[4096] buf
+        unsafe {
+            if cast<u64>(libc.c_getcwd(buf.ptr, 4096)) != 0 {
+                i64 n = 0
+                while n < 4096 && buf[n] != 0 {
+                    n = n + 1
+                }
+                out.append_bytes(buf.ptr, n)
+            }
+        }
     } #else if @targetIs("linux") {
         u8[4096] buf
         unsafe {
@@ -245,6 +289,21 @@ fun env_lookup(text name, String* value) -> bool {
     } #else if @targetIs("wasm") {
         String block = wasi_block(false)
         return find_in_block(&block, name, value)
+    } #else if @targetIs("instantos") {
+        // No /proc/self/environ on Zandex: mlibc's environment.
+        unsafe {
+            u8* v = libc.c_getenv(cast<u8*>(name))
+            if cast<u64>(v) == 0 {
+                return false
+            }
+            i64 n = 0
+            while v[n] != 0 {
+                n = n + 1
+            }
+            value.clear()
+            value.append_bytes(v, n)
+            return true
+        }
     } #else if @targetIs("linux") {
         String block = fs.read_file("/proc/self/environ")
         return find_in_block(&block, name, value)

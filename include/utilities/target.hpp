@@ -136,7 +136,11 @@ inline TargetSpec makeTargetSpec(TargetKind kind,
 }
 
 inline const TargetSpec& defaultTargetSpec() {
+#if defined(__INSTANTOS__)
+    return targetSpecForKind(TargetKind::X86_64InstantOS);
+#else
     return targetSpecForKind(TargetKind::X86_64Linux);
+#endif
 }
 
 inline const TargetSpec& targetSpecForKind(TargetKind kind) {

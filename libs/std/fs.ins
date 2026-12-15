@@ -22,6 +22,7 @@ module fs
 
 // Kernel entry: the register convention lives in std::syscall, not here.
 import std::syscall
+import instantos::libc
 
 import std::string
 import std::wide
@@ -109,6 +110,10 @@ export fun open(text path, i64 flags) -> i64 {
             }
             return cast<i64>(handle)
         }
+    } #else if @targetIs("instantos") {
+        unsafe {
+            return libc.c_open(cast<u8*>(path), flags, 420)
+        }
     } #else {
         unsafe {
             return syscall.sys3(2, cast<i64>(path), flags, 420)
@@ -151,6 +156,10 @@ export fun read(i64 fd, u8* buf, i64 count) -> i64 {
             }
             return cast<i64>(got)
         }
+    } #else if @targetIs("instantos") {
+        unsafe {
+            return libc.c_read(fd, buf, count)
+        }
     } #else {
         unsafe {
             return syscall.sys3(0, fd, cast<i64>(buf), count)
@@ -182,6 +191,10 @@ export fun write(i64 fd, u8* buf, i64 count) -> i64 {
             }
             return cast<i64>(put)
         }
+    } #else if @targetIs("instantos") {
+        unsafe {
+            return libc.c_write(fd, buf, count)
+        }
     } #else {
         unsafe {
             return syscall.sys3(1, fd, cast<i64>(buf), count)
@@ -197,6 +210,8 @@ export fun close(i64 fd) -> i64 {
             CloseHandle(cast<u64>(fd))
         }
         return 0
+    } #else if @targetIs("instantos") {
+        return libc.c_close(fd)
     } #else {
         unsafe {
             return syscall.sys1(3, fd)
@@ -237,8 +252,14 @@ fun path_kind(text path) -> i32 {
         unsafe {
             // stat(2); st_mode is the u32 at offset 24 of struct stat.
             u8[144] st
-            if syscall.sys2(4, cast<i64>(path), cast<i64>(st.ptr)) != 0 {
-                return 0
+            #if @targetIs("instantos") {
+                if libc.c_stat(cast<u8*>(path), st.ptr) != 0 {
+                    return 0
+                }
+            } #else {
+                if syscall.sys2(4, cast<i64>(path), cast<i64>(st.ptr)) != 0 {
+                    return 0
+                }
             }
             u32 mode = ~cast<u32*>(st.ptr + 24)
             u32 fmt = mode & 61440             // S_IFMT

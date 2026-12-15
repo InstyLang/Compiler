@@ -257,6 +257,10 @@ void emitLibcStartShim(MachineCode& code, const std::string& mainSymbol, bool gl
         bytes({0xE8});                    // call __libc_start_main
         rel32("__libc_start_main", RelocKind::Rel32);
     } else {
+        // mlibc hands argc/argv only to main, so the entry stack is kept for
+        // std::os (__ins_entry_stack below).
+        bytes({0x48, 0x89, 0x25});        // mov [rip + __ins_entry_sp], rsp
+        rel32("__ins_entry_sp", RelocKind::RipData32);
         bytes({0x48, 0x89, 0xE7});        // mov rdi, rsp
         bytes({0x48, 0x8D, 0x35});        // lea rsi, [rip + main]
         rel32(mainSymbol, RelocKind::RipData32);
@@ -264,6 +268,23 @@ void emitLibcStartShim(MachineCode& code, const std::string& mainSymbol, bool gl
         rel32("__mlibc_entry", RelocKind::Rel32);
     }
     bytes({0xF4});                        // hlt
+
+    if (!glibc) {
+        // __ins_entry_stack() -> u64*: the stack the kernel built (argc, then
+        // argv[0..argc), a null, envp ...).
+        while (text.bytes.size() % 16 != 0) text.bytes.push_back(0xCC);
+        code.defineSymbol("__ins_entry_stack", SectionKind::Text, text.bytes.size(),
+                          SymbolBinding::Global, /*isFunction=*/true);
+        bytes({0x48, 0x8B, 0x05});        // mov rax, [rip + __ins_entry_sp]
+        rel32("__ins_entry_sp", RelocKind::RipData32);
+        bytes({0xC3});                    // ret
+        Section& bss = code.bss;
+        if (bss.alignment < 8) bss.alignment = 8;
+        while (bss.bssSize % 8 != 0) ++bss.bssSize;
+        code.defineSymbol("__ins_entry_sp", SectionKind::Bss, bss.bssSize,
+                          SymbolBinding::Local, /*isFunction=*/false);
+        bss.bssSize += 8;
+    }
 }
 
 // Hand-built AES string-hash runtime helper (hosted x86-64 fast path):

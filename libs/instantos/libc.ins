@@ -1,0 +1,50 @@
+// Insty standard library: instantos::libc
+//
+// The few C library functions std::io, std::fs and std::os use on the
+// x86_64_instantos target. Every Zandex program is linked against mlibc
+// (libc.so) anyway, and mlibc's descriptors, flags and struct layouts are
+// Linux's (open(2) flags, struct stat with st_mode at offset 24), so the std
+// modules keep their Linux spellings and only the entry points change. The raw
+// kernel calls are in instantos::sys; their descriptors are not mlibc's.
+//
+// Declared on that target only, so nothing here reaches another target's
+// output. The wrappers carry a c_ prefix: a qualified call such as
+// `libc.open` inside std::fs would otherwise find fs's own `open`.
+
+module libc
+
+#if @targetIs("instantos") {
+    extern fun [lib("c")] write(i32 fd, u8* buf, u64 count) -> i64
+    extern fun [lib("c")] read(i32 fd, u8* buf, u64 count) -> i64
+    extern fun [lib("c")] open(u8* path, i32 flags, i32 mode) -> i32
+    extern fun [lib("c")] close(i32 fd) -> i32
+    extern fun [lib("c")] stat(u8* path, u8* st) -> i32
+    extern fun [lib("c")] readlink(u8* path, u8* buf, u64 size) -> i64
+    extern fun [lib("c")] getcwd(u8* buf, u64 size) -> u8*
+    extern fun [lib("c")] getenv(u8* name) -> u8*
+
+    export fun c_write(i64 fd, u8* buf, i64 count) -> i64 {
+        return write(cast<i32>(fd), buf, cast<u64>(count))
+    }
+    export fun c_read(i64 fd, u8* buf, i64 count) -> i64 {
+        return read(cast<i32>(fd), buf, cast<u64>(count))
+    }
+    export fun c_open(u8* path, i64 flags, i64 mode) -> i64 {
+        return cast<i64>(open(path, cast<i32>(flags), cast<i32>(mode)))
+    }
+    export fun c_close(i64 fd) -> i64 {
+        return cast<i64>(close(cast<i32>(fd)))
+    }
+    export fun c_stat(u8* path, u8* st) -> i64 {
+        return cast<i64>(stat(path, st))
+    }
+    export fun c_readlink(u8* path, u8* buf, i64 size) -> i64 {
+        return readlink(path, buf, cast<u64>(size))
+    }
+    export fun c_getcwd(u8* buf, i64 size) -> u8* {
+        return getcwd(buf, cast<u64>(size))
+    }
+    export fun c_getenv(u8* name) -> u8* {
+        return getenv(name)
+    }
+}

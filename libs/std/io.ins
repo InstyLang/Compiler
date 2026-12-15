@@ -20,6 +20,7 @@ import std::str
 
 // Kernel entry: the register convention lives in std::syscall, not here.
 import std::syscall
+import instantos::libc
 
 // Platform entry points. Declaring these unconditionally is harmless: an extern
 // only becomes an import if something actually calls it, and the calls live in
@@ -58,6 +59,12 @@ fun write_bytes(i64 fd, u8* ptr, i64 len) -> void {
             u32 written = 0
             WriteFile(handle, cast<void*>(ptr), cast<u32>(len), &written,
                       cast<void*>(0))
+        }
+    } #else if @targetIs("instantos") {
+        // Through mlibc: kernel call 1 is not write on Zandex, and mlibc owns
+        // the descriptors.
+        unsafe {
+            libc.c_write(fd, ptr, len)
         }
     } #else {
         unsafe {

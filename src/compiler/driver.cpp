@@ -892,6 +892,13 @@ bool CompilerDriver::elfLinkSettings(Backend::ElfLinkSettings& out,
             if (const char* env = std::getenv("INSTY_MLIBC_SYSROOT")) sysroot = env;
         }
         if (!sysroot.empty()) out.librarySearchDirs.push_back(sysroot + "/lib");
+#if defined(__INSTANTOS__)
+        // Running inside Zandex: the system's own mlibc and libraries.
+        if (sysroot.empty()) {
+            out.librarySearchDirs.push_back("/lib/mlibc");
+            out.librarySearchDirs.push_back("/usr/lib");
+        }
+#endif
     } else {
         exe.interpreter =
             t.dynamicLinker.empty() ? "/lib64/ld-linux-x86-64.so.2" : t.dynamicLinker;

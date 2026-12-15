@@ -27,7 +27,12 @@ struct CompilerConfig {
     OutputMode mode = OutputMode::Executable;
 
     Targeting::TargetSpec target = Targeting::defaultTargetSpec();
+#if defined(__INSTANTOS__)
+    // Built to run inside Zandex: its own programs are the default.
+    std::string targetName = "x86_64_instantos";
+#else
     std::string targetName = "x86_64_linux";
+#endif
 
     bool freestanding = false;
     bool noStd = false;
