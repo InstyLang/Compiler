@@ -2,6 +2,8 @@ module main
 
 // Generated: calls with 1-14 arguments of every scalar kind and of
 // small structs (register/stack/by-reference passing), struct returns.
+// Hashes wrap, so overflow checks are off:
+// flags: --no-overflow-check
 
 struct S2 {
     i32 a,

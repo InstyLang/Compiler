@@ -114,6 +114,58 @@ const AST::IdentifierExpr* Checker::borrowedWriteRoot(const AST::NodePtr& target
     return nullptr;
 }
 
+// Whether a value of t may move to another thread. Plain values, function
+// pointers and owning classes (which own what their pointers reach) may;
+// pointers, text, slices and closures (they borrow) may not, nor a class
+// marked [send(off)] (Shared), nor anything holding one.
+bool Checker::isSendType(Types::TypeRef t, std::string& why, int depth) const {
+    if (!t || t->isError() || depth > 32) return true;
+    switch (t->kind) {
+        case Types::Kind::Pointer:
+        case Types::Kind::Text:
+        case Types::Kind::Slice:
+        case Types::Kind::Closure:
+            why = types_.toString(t) + " borrows memory another thread could change";
+            return false;
+        case Types::Kind::Tuple:
+            for (const auto& p : t->params) {
+                if (!isSendType(p, why, depth + 1)) return false;
+            }
+            return true;
+        case Types::Kind::Array:
+            return isSendType(t->element, why, depth + 1);
+        case Types::Kind::Struct:
+            for (const auto& si : result_.structs) {
+                if (si.name != t->name) continue;
+                for (const auto& f : si.fields) {
+                    if (!isSendType(f.second, why, depth + 1)) return false;
+                }
+            }
+            return true;
+        case Types::Kind::Class:
+            for (const auto& ci : result_.classes) {
+                if (ci.name != t->name) continue;
+                if (ci.sendSet) {
+                    if (!ci.send) why = types_.toString(t) + " is not thread-safe";
+                    return ci.send;
+                }
+                const bool owns = isOwningType(t);
+                for (const auto& f : ci.fields) {
+                    // An owning class's own pointers are its, not shared.
+                    if (owns && f.second && (f.second->kind == Types::Kind::Pointer ||
+                                             f.second->kind == Types::Kind::Text ||
+                                             f.second->kind == Types::Kind::Slice)) {
+                        continue;
+                    }
+                    if (!isSendType(f.second, why, depth + 1)) return false;
+                }
+            }
+            return true;
+        default:
+            return true;
+    }
+}
+
 bool Checker::isOwningType(Types::TypeRef t, int depth) const {
     if (!t || depth > 32) return false;
     // A struct, tuple or fixed array owns resources when something it holds by
@@ -212,6 +264,25 @@ Types::TypeRef Checker::resolveTypeSpelling(const std::string& spelling,
                                             const AST::ExprAST* at) {
     if (spelling.empty()) {
         return types_.voidType();
+    }
+
+    // `inout T` (parameters only): a reference to the caller's T.
+    if (spelling.compare(0, 6, "inout ") == 0) {
+        Types::TypeRef inner = resolveTypeSpelling(spelling.substr(6), at);
+        if (!inner || inner->isError()) return types_.errorType();
+        return types_.refType(inner);
+    }
+
+    // `T?`: an optional T.
+    {
+        std::string trimmed = spelling;
+        while (!trimmed.empty() && trimmed.back() == ' ') trimmed.pop_back();
+        if (!trimmed.empty() && trimmed.back() == '?') {
+            trimmed.pop_back();
+            Types::TypeRef inner = resolveTypeSpelling(trimmed, at);
+            if (!inner || inner->isError()) return types_.errorType();
+            return optionalOf(inner, at);
+        }
     }
 
     // Resolve type aliases (e.g. `type num = i64`, `type EventCallback = func<() -> void>`).
@@ -809,6 +880,7 @@ std::string Checker::instantiateGenericClass(const std::string& templateName,
     }
 
     std::string mangled = Sema::mangleGenericInstance(templateName, typeArgs);
+    genericClassOrigin_[mangled] = {templateName, typeArgs};
     std::string displayName = templateName + "<";
     for (size_t i = 0; i < typeArgs.size(); ++i) {
         displayName += (i ? ", " : "") + typeArgs[i];
@@ -855,6 +927,10 @@ std::string Checker::instantiateGenericClass(const std::string& templateName,
     ClassInfo cinfo;
     cinfo.name = mangled;
     cinfo.fields = fields;
+    for (const auto& a : tmpl->attributes) {
+        if (a.name == "deref") cinfo.derefField = a.value.empty() ? "ptr" : a.value;
+        if (a.name == "send") { cinfo.sendSet = true; cinfo.send = a.value != "off"; }
+    }
 
     Types::TypeRef classType = types_.namedType(Types::Kind::Class, mangled);
     Types::TypeRef classPtr = types_.pointerType(classType);
@@ -1078,6 +1154,13 @@ void Checker::checkVarDecl(AST::VariableDeclarationExpr* node) {
     }
 
     Types::TypeRef initType = nullptr;
+    if (!node->initialValue && Types::TypeContext::isOptional(declared) &&
+        node->constructorArgs.empty()) {
+        auto nul = std::make_shared<AST::IdentifierExpr>();
+        nul->name = "null";
+        nul->range = node->range;
+        node->initialValue = nul;
+    }
     if (node->initialValue) {
         initType = checkExpr(node->initialValue);
         initType = coerceToClosure(node->initialValue, declared, initType);
@@ -1172,8 +1255,27 @@ void Checker::checkDestructure(AST::DestructureStatement* node) {
 
 void Checker::checkAssignment(AST::AssignmentExpr* node) {
     if (!node) return;
+    Types::TypeRef preChecked = nullptr;
+    // Assigning to a smart-cast local: a non-null value keeps it non-null (and
+    // is stored as the payload); anything else ends the smart cast.
+    if (node->target && node->target->nodeType() == AST::NodeType::IdentifierExpr &&
+        node->value && !isNullLiteral(node->value)) {
+        const std::string& name = static_cast<AST::IdentifierExpr&>(*node->target).name;
+        if (isSmartCast(name)) {
+            Types::TypeRef t = lookupLocal(name);
+            Types::TypeRef vt = checkExpr(node->value);
+            preChecked = vt;
+            if (!(Types::TypeContext::isOptional(t) && vt &&
+                  isAssignable(t->element, vt, node->value))) {
+                dropSmartCast(name);
+            }
+        }
+    } else if (node->target && node->target->nodeType() == AST::NodeType::IdentifierExpr) {
+        dropSmartCast(static_cast<AST::IdentifierExpr&>(*node->target).name);
+    }
     Types::TypeRef targetType = node->target ? checkExpr(node->target) : nullptr;
-    Types::TypeRef valueType = node->value ? checkExpr(node->value) : nullptr;
+    Types::TypeRef valueType =
+        preChecked ? preChecked : node->value ? checkExpr(node->value) : nullptr;
     valueType = coerceToClosure(node->value, targetType, valueType);
 
     if (!isLValue(node->target)) {
@@ -1202,6 +1304,9 @@ void Checker::checkAssignment(AST::AssignmentExpr* node) {
 
 void Checker::checkIf(AST::IfStatement* node) {
     if (!node) return;
+    std::set<std::string> whenTrue, whenFalse;
+    collectNonNull(node->condition, true, whenTrue);
+    collectNonNull(node->condition, false, whenFalse);
     if (node->condition) {
         Types::TypeRef c = checkExpr(node->condition);
         if (c && !c->isError() && !(c->isInteger() || c->kind == Types::Kind::Bool)) {
@@ -1210,15 +1315,29 @@ void Checker::checkIf(AST::IfStatement* node) {
         }
     }
     pushScope();
+    scopes_.back().nonNull = whenTrue;
     checkBlock(node->consequent);
     popScope();
     pushScope();
+    scopes_.back().nonNull = whenFalse;
     checkBlock(node->alternate);
     popScope();
+    // `if x == null { return }`: x is not null after it.
+    if (!scopes_.empty()) {
+        const bool thenLeaves = blockLeaves(node->consequent);
+        const bool elseLeaves = !node->alternate.empty() && blockLeaves(node->alternate);
+        if (thenLeaves && !elseLeaves) {
+            scopes_.back().nonNull.insert(whenFalse.begin(), whenFalse.end());
+        } else if (elseLeaves && !thenLeaves) {
+            scopes_.back().nonNull.insert(whenTrue.begin(), whenTrue.end());
+        }
+    }
 }
 
 void Checker::checkWhile(AST::WhileLoop* node) {
     if (!node) return;
+    std::set<std::string> whenTrue;
+    collectNonNull(node->condition, true, whenTrue);
     if (node->condition) {
         Types::TypeRef c = checkExpr(node->condition);
         if (c && !c->isError() && !(c->isInteger() || c->kind == Types::Kind::Bool)) {
@@ -1227,6 +1346,7 @@ void Checker::checkWhile(AST::WhileLoop* node) {
         }
     }
     pushScope();
+    scopes_.back().nonNull = whenTrue;
     checkBlock(node->body);
     popScope();
 }
@@ -1498,7 +1618,9 @@ void Checker::checkReturn(AST::ReturnStatement* node) {
         return;
     }
     Types::TypeRef vt = checkExpr(node->returnValue);
+    coercingReturn_ = true;
     vt = coerceToClosure(node->returnValue, currentReturn_, vt);
+    coercingReturn_ = false;
     if (ret->isVoid()) {
         emit("E2010", "returning a value from a void function", node,
              "remove the return value or change the return type");
@@ -1540,6 +1662,15 @@ void Checker::checkReturn(AST::ReturnStatement* node) {
 
 void Checker::checkUnsafe(AST::UnsafeBlock* node) {
     if (!node) return;
+    if (node->unchecked) {
+        const bool prevUnchecked = inUnchecked_;
+        inUnchecked_ = true;
+        pushScope();
+        checkBlock(node->body);
+        popScope();
+        inUnchecked_ = prevUnchecked;
+        return;
+    }
     bool prev = inUnsafe_;
     inUnsafe_ = true;
     pushScope();
@@ -1619,13 +1750,41 @@ Types::TypeRef Checker::checkExpr(const AST::NodePtr& node) {
             }
             return record(raw, types_.textType());
         }
-        case AST::NodeType::IdentifierExpr:
-            return checkIdentifier(static_cast<AST::IdentifierExpr*>(raw));
+        case AST::NodeType::IdentifierExpr: {
+            auto* id = static_cast<AST::IdentifierExpr*>(raw);
+            // A smart cast: an optional local known not to be null here reads
+            // as its payload.
+            if (isSmartCast(id->name)) {
+                Types::TypeRef t = lookupLocal(id->name);
+                if (Types::TypeContext::isOptional(t)) {
+                    record(raw, t);
+                    auto access = optionalPartOf(node, 1);
+                    AST::NodePtr& slot = const_cast<AST::NodePtr&>(node);
+                    replaceNode(slot, access);
+                    return record(access.get(), t->element);
+                }
+            }
+            Types::TypeRef lt = lookupLocal(id->name);
+            if (lt && lt->kind == Types::Kind::Pointer && lt->isRef) {
+                // An `inout` parameter reads and writes the caller's variable.
+                record(raw, lt);
+                auto deref = std::make_shared<AST::DereferenceExpr>();
+                deref->operand = node;
+                deref->viaInout = true;
+                deref->range = raw->range;
+                replaceNode(const_cast<AST::NodePtr&>(node), deref);
+                return record(deref.get(), lt->element);
+            }
+            return checkIdentifier(id);
+        }
+        case AST::NodeType::OptionalExpr:
+            return checkOptional(const_cast<AST::NodePtr&>(node));
         case AST::NodeType::UnaryExpr:
             return checkUnary(static_cast<AST::UnaryExpr*>(raw));
         case AST::NodeType::BinaryOperation:
             return checkBinary(static_cast<AST::BinaryOperationExpr*>(raw));
         case AST::NodeType::EqualityCheck:
+            if (rewriteNullCompare(const_cast<AST::NodePtr&>(node))) return checkExpr(node);
             return checkEquality(static_cast<AST::EqualityCheckExpr*>(raw));
         case AST::NodeType::LogicalOperation:
             return checkLogical(static_cast<AST::LogicalOperationExpr*>(raw));
@@ -1692,7 +1851,7 @@ Types::TypeRef Checker::checkExpr(const AST::NodePtr& node) {
                     if (s.name == sty->name) { info = &s; break; }
                 }
             }
-            for (const auto& fv : si->fieldValues) {
+            for (auto& fv : si->fieldValues) {
                 Types::TypeRef vt = checkExpr(fv.value);
                 rejectImplicitCopy(fv.value, vt);
                 if (!info) continue;
@@ -1700,6 +1859,7 @@ Types::TypeRef Checker::checkExpr(const AST::NodePtr& node) {
                 for (const auto& f : info->fields) {
                     if (f.first == fv.name) { field = &f; break; }
                 }
+                if (field && field->second) vt = coerceToClosure(fv.value, field->second, vt);
                 if (!field) {
                     emit("E2007", "struct '" + info->name + "' has no field '" + fv.name + "'",
                          fv.value ? fv.value.get() : raw, "check the field name");
@@ -1779,6 +1939,7 @@ Types::TypeRef Checker::checkIdentifier(AST::IdentifierExpr* node) {
         return record(node, types_.functionType(fit->second.paramTypes,
                                                 fit->second.returnType));
     }
+    if (node->name == "null") return record(node, nullType());
     if (!alreadyErrored(node)) {
         emit("E2002", "unresolved name '" + node->name + "'", node,
              "this identifier is not declared in any enclosing scope");
@@ -1803,6 +1964,9 @@ Types::TypeRef Checker::checkUnary(AST::UnaryExpr* node) {
                  "got " + types_.toString(t));
             return record(node, types_.errorType());
         }
+        Types::TypeRef u = enumUnderlying(t);
+        node->checkOverflow = overflowChecks_ && !inUnchecked_ && u && u->isInteger() &&
+                              u->isSigned && u->bitWidth <= 64 && !isIntLiteral(node->operand);
         return record(node, t);
     }
     return record(node, t);
@@ -1810,6 +1974,26 @@ Types::TypeRef Checker::checkUnary(AST::UnaryExpr* node) {
 
 Types::TypeRef Checker::checkBinary(AST::BinaryOperationExpr* node) {
     if (!node) return types_.errorType();
+    // `+% -% *%` wrap on overflow; they are the plain operator without the check.
+    bool wrapping = false;
+    if (node->op.size() == 2 && node->op[1] == '%' &&
+        (node->op[0] == '+' || node->op[0] == '-' || node->op[0] == '*')) {
+        node->op.pop_back();
+        node->wraps = true;
+    }
+    wrapping = node->wraps;
+    node->checkOverflow = false;
+    Types::TypeRef r = checkBinaryTyped(node);
+    if (!wrapping && overflowChecks_ && !inUnchecked_ && r && r->isInteger() &&
+        r->bitWidth <= 64 &&
+        (node->op == "+" || node->op == "-" || node->op == "*" || node->op == "/") &&
+        !(isIntLiteral(node->lhs) && isIntLiteral(node->rhs))) {
+        node->checkOverflow = true;
+    }
+    return r;
+}
+
+Types::TypeRef Checker::checkBinaryTyped(AST::BinaryOperationExpr* node) {
     Types::TypeRef a = node->lhs ? checkExpr(node->lhs) : types_.errorType();
     Types::TypeRef b = node->rhs ? checkExpr(node->rhs) : types_.errorType();
     const std::string& op = node->op;
@@ -1900,8 +2084,13 @@ Types::TypeRef Checker::checkEquality(AST::EqualityCheckExpr* node) {
 
 Types::TypeRef Checker::checkLogical(AST::LogicalOperationExpr* node) {
     if (!node) return types_.errorType();
+    std::set<std::string> proven;
+    collectNonNull(node->left, node->op == "&&", proven);
     Types::TypeRef a = node->left ? checkExpr(node->left) : types_.errorType();
+    pushScope();
+    scopes_.back().nonNull = proven;
     Types::TypeRef b = node->right ? checkExpr(node->right) : types_.errorType();
+    popScope();
     auto okOperand = [](Types::TypeRef t) {
         return t->isError() || t->isInteger() || t->kind == Types::Kind::Bool;
     };
@@ -1968,6 +2157,86 @@ std::string Checker::funcValueHint(Types::TypeRef target, Types::TypeRef value) 
 
 Types::TypeRef Checker::coerceToClosure(AST::NodePtr& slot, Types::TypeRef expected,
                                         Types::TypeRef actual) {
+    // An `inout T` parameter takes a variable of the caller's, by reference.
+    if (slot && expected && actual && expected->kind == Types::Kind::Pointer &&
+        expected->isRef && !actual->isError() &&
+        !Types::TypeContext::equals(expected, actual)) {
+        if (!isAssignable(expected->element, actual, slot) ||
+            !Types::TypeContext::equals(expected->element, actual)) {
+            return actual;
+        }
+        if (!isLValue(slot)) {
+            emit("E2033", "an inout parameter needs a variable, not a value", slot.get(),
+                 "store the value in a local first; the function may change it");
+            return expected;
+        }
+        if (const AST::IdentifierExpr* b = borrowedWriteRoot(slot)) {
+            emit("E2023", "'" + b->name + "' is borrowed read-only and cannot be passed as inout",
+                 slot.get(), "declare that parameter `inout` too");
+        }
+        auto addr = std::make_shared<AST::AddressOfExpr>();
+        addr->operand = slot;
+        addr->forInout = true;
+        addr->range = slot->range;
+        replaceNode(slot, addr);
+        return record(addr.get(), expected);
+    }
+    // `T? x = value` / `= null`: build the optional.
+    if (slot && expected && actual && !actual->isError() &&
+        Types::TypeContext::isOptional(expected) &&
+        !Types::TypeContext::equals(expected, actual)) {
+        Types::TypeRef payload = expected->element;
+        AST::NodePtr value;
+        if (!isNullType(actual)) {
+            Types::TypeRef inner = coerceToClosure(slot, payload, actual);
+            if (!inner || !isAssignable(payload, inner, slot)) return actual;
+            // A copy of an owning value, except `return local`, which moves it.
+            if (!(coercingReturn_ && slot->nodeType() == AST::NodeType::IdentifierExpr &&
+                  !borrowedParams_.count(static_cast<AST::IdentifierExpr&>(*slot).name))) {
+                rejectImplicitCopy(slot, inner);
+            }
+            value = slot;
+        }
+        auto lit = std::make_shared<AST::StructInstantiation>();
+        lit->typeName = types_.toString(expected);
+        lit->range = slot->range;
+        if (value) lit->fieldValues.push_back(AST::FieldValue{"__val", value});
+        auto has = std::make_shared<AST::BoolLiteral>();
+        has->value = value != nullptr;
+        has->range = slot->range;
+        record(has.get(), types_.boolType());
+        lit->fieldValues.push_back(AST::FieldValue{"__has", has});
+        replaceNode(slot, lit);
+        return record(lit.get(), expected);
+    }
+    // `Box<T> b = new T(...)`: a smart pointer (a `[deref]` class whose
+    // constructor takes the T*) built from a fresh `new`, which it then owns.
+    if (slot && expected && actual && expected->kind == Types::Kind::Class &&
+        actual->kind == Types::Kind::Pointer &&
+        slot->nodeType() == AST::NodeType::NewExpression) {
+        for (const auto& ci : result_.classes) {
+            if (ci.name != expected->name) continue;
+            if (ci.derefField.empty() || ci.constructorParams.size() != 1 ||
+                !Types::TypeContext::equals(ci.constructorParams[0], actual)) {
+                break;
+            }
+            auto call = std::make_shared<AST::FunctionCallExpr>();
+            auto callee = std::make_shared<AST::IdentifierExpr>();
+            auto origin = genericClassOrigin_.find(ci.name);
+            if (origin != genericClassOrigin_.end()) {
+                callee->name = origin->second.first;
+                call->genericArgs = origin->second.second;
+            } else {
+                callee->name = ci.name;
+            }
+            callee->range = slot->range;
+            call->callee = callee;
+            call->range = slot->range;
+            call->arguments.push_back(slot);
+            slot = call;
+            return checkExpr(slot);
+        }
+    }
     if (!slot || !expected || !actual || expected->kind != Types::Kind::Closure ||
         actual->kind != Types::Kind::Function || !expected->element ||
         !Types::TypeContext::equals(expected->element, actual)) {
@@ -2174,6 +2443,7 @@ bool Checker::inferGenericArgs(AST::FunctionCallExpr* node, AST::FunctionDeclara
                 auto ufcsRange = functionTable_.equal_range(name);
                 if (ufcsRange.first != ufcsRange.second) {
                     Types::TypeRef objType = checkExpr(m->object);
+                    if (derefSmartPointer(m, name)) objType = checkExpr(m->object);
                     // A method of the object's class (or of the class it points
                     // to) wins over a free function of the same name: `p.len()`
                     // on a String* must not become str::len(p).
@@ -2346,6 +2616,32 @@ bool Checker::inferGenericArgs(AST::FunctionCallExpr* node, AST::FunctionDeclara
                 }
             }
 
+            // `[send(T, ...)]`: those type arguments move to another thread.
+            for (const auto& a : tmpl->attributes) {
+                if (a.name != "send") continue;
+                std::string list = a.value;
+                size_t pos = 0;
+                while (pos <= list.size()) {
+                    size_t comma = list.find(',', pos);
+                    std::string g = list.substr(pos, comma == std::string::npos
+                                                         ? std::string::npos
+                                                         : comma - pos);
+                    pos = comma == std::string::npos ? list.size() + 1 : comma + 1;
+                    for (size_t i = 0; i < tmpl->genericParams.size(); ++i) {
+                        if (tmpl->genericParams[i] != g) continue;
+                        Types::TypeRef t = resolveTypeSpelling(node->genericArgs[i], node);
+                        std::string why;
+                        if (!isSendType(t, why)) {
+                            emit("E2034", "'" + name + "' moves its " + g +
+                                              " to another thread, and " +
+                                              types_.toString(t) + " cannot go: " + why,
+                                 node, "pass values the thread owns: numbers, structs, "
+                                       "String, Vector, Box; not pointers, slices or Shared");
+                        }
+                    }
+                }
+            }
+
             std::string mangled =
                 Sema::mangleGenericInstance(name, node->genericArgs);
 
@@ -2443,6 +2739,17 @@ bool Checker::inferGenericArgs(AST::FunctionCallExpr* node, AST::FunctionDeclara
                 objType = nullptr;
             } else {
                 objType = checkExpr(m->object);
+            }
+            if (objType && objType->kind == Types::Kind::Class &&
+                derefSmartPointer(m, name)) {
+                objType = checkExpr(m->object);
+            }
+            if (Types::TypeContext::isOptional(objType)) {
+                emit("E2030", "this may be null: it is a " + types_.toString(objType),
+                     m->object.get(),
+                     "use `?." + name + "(...)` to call it only when it is not null, `!!` to "
+                     "assert that it is not, or check `!= null` first");
+                return record(node, types_.errorType());
             }
             Types::TypeRef classType = objType;
             if (classType && classType->kind == Types::Kind::Pointer && classType->element) {
@@ -2761,6 +3068,25 @@ Types::TypeRef Checker::checkBuiltin(AST::BuiltinCallExpr* node) {
             // A struct, tuple or array holding an owning class is cloned field by
             // field: `S{ a: @clone(x.a), ... }`, `(@clone(x.0), ...)`,
             // `[@clone(x[0]), ...]`.
+            // An optional: `src?.(@clone(__it))`, its payload cloned when there.
+            if (isOwningType(t) && Types::TypeContext::isOptional(t)) {
+                auto it = std::make_shared<AST::IdentifierExpr>();
+                it->name = "__it";
+                it->range = node->range;
+                auto c = std::make_shared<AST::BuiltinCallExpr>();
+                c->name = "clone";
+                c->arguments.push_back(it);
+                c->range = node->range;
+                auto oe = std::make_shared<AST::OptionalExpr>();
+                oe->op = "?.";
+                oe->subject = node->arguments.front();
+                oe->binder = "__it";
+                oe->body = c;
+                oe->range = node->range;
+                replaceNode(node->lowered, oe);
+                Types::TypeRef lt = checkExpr(node->lowered);
+                return record(node, lt && !lt->isError() ? t : types_.errorType());
+            }
             if (isOwningType(t) && t->kind != Types::Kind::Class) {
                 const AST::NodePtr& src = node->arguments.front();
                 auto cloneOf = [&](AST::NodePtr part) {
@@ -3387,6 +3713,75 @@ Types::TypeRef Checker::checkLambda(AST::LambdaExpr* node) {
 
 Types::TypeRef Checker::checkAddressOf(AST::AddressOfExpr* node) {
     if (!node) return types_.errorType();
+    if (node->forInout) {
+        auto known = node->operand ? result_.exprTypes.find(node->operand.get())
+                                   : result_.exprTypes.end();
+        Types::TypeRef t = known != result_.exprTypes.end() ? known->second : nullptr;
+        return record(node, t ? types_.refType(t) : types_.errorType());
+    }
+    if (!node->genericArgs.empty()) {
+        // `&f<T>`: the instance of generic function f for T, as a func value.
+        const std::string name = node->operand && node->operand->nodeType() ==
+                                                      AST::NodeType::IdentifierExpr
+                                     ? static_cast<AST::IdentifierExpr&>(*node->operand).name
+                                     : std::string();
+        auto tIt = genericTemplates_.find(name);
+        if (tIt == genericTemplates_.end()) {
+            emit("E2002", "'" + name + "' is not a generic function", node,
+                 "`&f<T>` takes the address of generic function f's instance for T");
+            return record(node, types_.errorType());
+        }
+        AST::FunctionDeclaration* tmpl = tIt->second;
+        if (!currentSubst_.empty()) {
+            for (auto& a : node->genericArgs) {
+                for (const auto& [g, gt] : currentSubst_) {
+                    if (gt) a = substituteSpelling(a, g, types_.toString(gt));
+                }
+            }
+        }
+        if (node->genericArgs.size() != tmpl->genericParams.size()) {
+            emit("E2008", "wrong number of type arguments to generic function '" + name +
+                              "': expected " + std::to_string(tmpl->genericParams.size()) +
+                              ", got " + std::to_string(node->genericArgs.size()),
+                 node, "");
+            return record(node, types_.errorType());
+        }
+        auto substituteAll = [&](const std::string& spelling) {
+            std::string out = spelling;
+            for (size_t i = 0; i < tmpl->genericParams.size(); ++i) {
+                out = substituteSpelling(out, tmpl->genericParams[i], node->genericArgs[i]);
+            }
+            return out;
+        };
+        std::vector<Types::TypeRef> paramTypes;
+        std::vector<std::string> paramNames;
+        for (const auto& p : tmpl->parameters) {
+            paramNames.push_back(p.name);
+            paramTypes.push_back(resolveTypeSpelling(substituteAll(p.type), node));
+        }
+        Types::TypeRef returnType =
+            tmpl->returnType.empty() ? types_.voidType()
+                                     : resolveTypeSpelling(substituteAll(tmpl->returnType), node);
+        const std::string mangled = Sema::mangleGenericInstance(name, node->genericArgs);
+        bool exists = false;
+        for (const auto& gi : result_.genericInstantiations) {
+            if (gi.mangledName == mangled) exists = true;
+        }
+        if (!exists) {
+            GenericInstantiation inst;
+            inst.templateName = name;
+            inst.templateDecl = tmpl;
+            inst.typeArgs = node->genericArgs;
+            inst.mangledName = mangled;
+            inst.paramTypes = paramTypes;
+            inst.paramNames = paramNames;
+            inst.returnType = returnType;
+            inst.decl = AST::cloneFunctionDeclaration(*tmpl);
+            result_.genericInstantiations.push_back(std::move(inst));
+        }
+        node->instanceSymbol = mangled;
+        return record(node, types_.functionType(paramTypes, returnType));
+    }
     Types::TypeRef t = node->operand ? checkExpr(node->operand) : types_.errorType();
     if (!isLValue(node->operand)) {
         emit("E2007", "operator '&' requires an addressable operand (lvalue)", node, "");
@@ -3397,6 +3792,14 @@ Types::TypeRef Checker::checkAddressOf(AST::AddressOfExpr* node) {
 
 Types::TypeRef Checker::checkDeref(AST::DereferenceExpr* node) {
     if (!node) return types_.errorType();
+    if (node->viaInout) {
+        auto known = node->operand ? result_.exprTypes.find(node->operand.get())
+                                   : result_.exprTypes.end();
+        if (known == result_.exprTypes.end() || !known->second || !known->second->element) {
+            return record(node, types_.errorType());
+        }
+        return record(node, known->second->element);
+    }
     Types::TypeRef t = node->operand ? checkExpr(node->operand) : types_.errorType();
     if (!inUnsafe_) {
         emit("E2013", "pointer dereference requires an unsafe context", node,
@@ -3412,8 +3815,54 @@ Types::TypeRef Checker::checkDeref(AST::DereferenceExpr* node) {
     return record(node, types_.errorType());
 }
 
+// Box / Shared (`[deref(field)]` classes): `b.x`, where the class itself has
+// no member x, means `b.field.x`, x looked up on what the pointer field points
+// at. Rewrites m's object and returns true when it applies.
+bool Checker::derefSmartPointer(AST::MemberAccessExpr* m, const std::string& member) {
+    if (!m || !m->object || m->computed || member.empty()) return false;
+    // The callers checked the object already: checking it again would repeat
+    // its diagnostics.
+    auto known = result_.exprTypes.find(m->object.get());
+    Types::TypeRef objType = known != result_.exprTypes.end() ? known->second
+                                                              : checkExpr(m->object);
+    if (!objType || objType->kind != Types::Kind::Class) return false;
+    const ClassInfo* info = nullptr;
+    for (const auto& ci : result_.classes) {
+        if (ci.name == objType->name) { info = &ci; break; }
+    }
+    if (!info || info->derefField.empty()) return false;
+    if (info->methodMangled.count(member) || info->operatorMangled.count(member)) return false;
+    Types::TypeRef fieldTy = nullptr;
+    for (const auto& f : info->fields) {
+        if (f.first == member) return false;
+        if (f.first == info->derefField) fieldTy = f.second;
+    }
+    if (!fieldTy || fieldTy->kind != Types::Kind::Pointer) return false;
+    auto prop = std::make_shared<AST::IdentifierExpr>();
+    prop->name = info->derefField;
+    prop->range = m->object->range;
+    auto inner = std::make_shared<AST::MemberAccessExpr>();
+    inner->object = m->object;
+    inner->property = prop;
+    inner->range = m->object->range;
+    inner->viaSmartPointer = true;
+    record(inner.get(), fieldTy);
+    m->object = inner;
+    return true;
+}
+
 Types::TypeRef Checker::checkMember(AST::MemberAccessExpr* node) {
     if (!node) return types_.errorType();
+
+    if (node->optionalPart) {
+        Types::TypeRef ot = nullptr;
+        if (node->object) {
+            auto known = result_.exprTypes.find(node->object.get());
+            ot = known != result_.exprTypes.end() ? known->second : checkExpr(node->object);
+        }
+        if (!Types::TypeContext::isOptional(ot)) return record(node, types_.errorType());
+        return record(node, node->optionalPart == 3 ? types_.boolType() : ot->element);
+    }
 
     std::string member;
     if (node->property && node->property->nodeType() == AST::NodeType::IdentifierExpr) {
@@ -3506,6 +3955,15 @@ Types::TypeRef Checker::checkMember(AST::MemberAccessExpr* node) {
     }
 
     Types::TypeRef objType = node->object ? checkExpr(node->object) : types_.errorType();
+    if (!wantSize && !wantAlign && node->object && derefSmartPointer(node, member)) {
+        objType = checkExpr(node->object);
+    }
+    if (Types::TypeContext::isOptional(objType) && !wantSize && !wantAlign) {
+        emit("E2030", "this may be null: it is a " + types_.toString(objType), node->object.get(),
+             "use `?.` to reach '" + member + "' only when it is not null, `!!` to assert "
+             "that it is not, or check `!= null` first");
+        return record(node, types_.errorType());
+    }
 
     // `value.insize`: the size of the value's own type. Deliberately answered
     // before the pointer auto-deref below, so a pointer reports the size of the
@@ -3631,6 +4089,7 @@ Types::TypeRef Checker::checkMember(AST::MemberAccessExpr* node) {
 }
 
 Types::TypeRef Checker::checkIndex(AST::MemberAccessExpr* node) {
+    if (node) node->uncheckedBounds = inUnchecked_;
     if (!node) return types_.errorType();
     Types::TypeRef base = node->object ? checkExpr(node->object) : types_.errorType();
     if (node->property) checkExpr(node->property);
@@ -3674,6 +4133,7 @@ Types::TypeRef Checker::checkIndex(AST::MemberAccessExpr* node) {
 }
 
 Types::TypeRef Checker::checkSlice(AST::SliceExpr* node) {
+    if (node) node->uncheckedBounds = inUnchecked_;
     if (!node) return types_.errorType();
     Types::TypeRef base = node->object ? checkExpr(node->object) : types_.errorType();
 

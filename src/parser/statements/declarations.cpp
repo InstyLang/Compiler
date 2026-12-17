@@ -62,6 +62,10 @@ size_t scanType(Parser& parser, size_t i, bool& ok) {
         }
     }
 
+    if (parser.peek(k).type == TokenType::Question) {
+        ++k;
+    }
+
     return k;
 }
 }

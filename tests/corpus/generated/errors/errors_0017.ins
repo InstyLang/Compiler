@@ -1,6 +1,8 @@
 module main
 
 // expect-error: E2005
+// Hashes wrap, so overflow checks are off:
+// flags: --no-overflow-check
 
 struct S { i64 a }
 fun main() -> i32 {

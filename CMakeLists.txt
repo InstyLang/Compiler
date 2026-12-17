@@ -145,6 +145,7 @@ add_library(InstySema STATIC
     src/sema/analyzer.cpp
     src/sema/declarations.cpp
     src/sema/typecheck.cpp
+    src/sema/optional.cpp
     src/sema/diagnostics.cpp
 
     include/sema/sema.hpp

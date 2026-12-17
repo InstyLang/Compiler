@@ -1,0 +1,30 @@
+module main
+
+// Integer + - * trap on overflow while overflow checks are on (by default at
+// -O0); `+% -% *%` and `unchecked { }` wrap instead.
+
+fun mix(u64 h, u64 c) -> u64 {
+    return (h ^ c) *% 1099511628211
+}
+
+fun main() -> i32 {
+    i64 big = 9223372036854775807
+    i64 w = big +% 1
+    if w != 0 - 9223372036854775807 - 1 { return 1 }
+    u8 z = 0
+    u8 under = z -% 1
+    if under != 255 { return 2 }
+    i32 m = 65536
+    if m *% m != 0 { return 3 }
+    i64 u = 0
+    unchecked {
+        u = big + 2
+    }
+    if u != 0 - 9223372036854775807 { return 4 }
+    u64 h = 14695981039346656037
+    h = mix(h, 97)
+    if h == 0 { return 5 }
+    i64 n = 5
+    n += 37
+    return cast<i32>(n)
+}

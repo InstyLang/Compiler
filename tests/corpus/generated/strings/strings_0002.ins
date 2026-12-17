@@ -2,6 +2,8 @@ module main
 
 // Generated: std::string String edits and queries and std::str helpers,
 // checked against Python's str; run-time vs compile-time @hash.
+// Hashes wrap, so overflow checks are off:
+// flags: --no-overflow-check
 
 import std::string
 import std::str

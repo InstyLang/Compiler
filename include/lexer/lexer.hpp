@@ -90,6 +90,9 @@ enum class TokenType {
     At,
     Hash,
     Dollar,
+    Question,         // `?`: an optional type, `T?`
+    QuestionDot,      // `?.`: safe call
+    QuestionColon,    // `?:`: elvis
     // The verbatim body of an sm( ... ) block. Produced by the lexer so the
     // assembly inside is never interpreted as Insty source: quotes, apostrophes
     // and stray punctuation in a comment cannot break lexing.

@@ -95,6 +95,10 @@ class Checks:
 
 def program(header, decls, checks, imports=()):
     out = ["module main", ""]
+    if not any(line.startswith("flags:") for line in header):
+        # The programs hash with wrapping arithmetic.
+        header = list(header) + ["Hashes wrap, so overflow checks are off:",
+                                 "flags: --no-overflow-check"]
     for line in header:
         out.append("// " + line)
     if header:
@@ -264,7 +268,9 @@ def gen_intexpr(rng, idx):
         checks.raw("    u64 y%d = %s" % (i, hexu(expect(vals))))
         checks.fail("k%d() != cast<%s>(y%d)" % (i, t, i))
     return program(["Generated: integer expression trees over every width, at run",
-                    "time (e*) and over constants (k*)."], decls, checks)
+                    "time (e*) and over constants (k*). They wrap, so overflow",
+                    "checks are off:",
+                    "flags: --no-overflow-check"], decls, checks)
 
 
 # ---------------------------------------------------------------------------

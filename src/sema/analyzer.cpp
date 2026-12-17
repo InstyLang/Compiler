@@ -30,6 +30,7 @@ SemaResult Analyzer::analyze(const std::shared_ptr<AST::ProgramRoot>& program,
     result.moduleName = program->moduleName;
 
     Checker checker(types_, reporter_, result);
+    checker.setOverflowChecks(overflowChecks_);
     checker.run(program, importedFunctions, importedStructs,
                 importedClasses, importedEnums,
                 importedClassTemplates, importedFunctionTemplates,

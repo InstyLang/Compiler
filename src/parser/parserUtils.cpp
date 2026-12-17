@@ -257,6 +257,12 @@ std::string Parser::parseTypeName() {
         spelling += "]";
     }
 
+    // `T?`: an optional T, which may be null.
+    if (check(TokenType::Question)) {
+        advance();
+        spelling += "?";
+    }
+
     return spelling;
 }
 
@@ -293,7 +299,16 @@ std::vector<AST::Parameter> Parser::parseParameterList() {
         if (check(TokenType::KwVolatile)) {
             p.isVolatile = true;
         }
+        // `inout T name`: the caller's variable, by reference.
+        bool inout = false;
+        if (check(TokenType::Identifier) && current().value == "inout" &&
+            peek().type != TokenType::Comma && peek().type != TokenType::RParen &&
+            peek(2).type != TokenType::Comma && peek(2).type != TokenType::RParen) {
+            advance();
+            inout = true;
+        }
         p.type = parseTypeName();
+        if (inout) p.type = "inout " + p.type;
         if (check(TokenType::Identifier)) {
             p.name = current().value;
             advance();

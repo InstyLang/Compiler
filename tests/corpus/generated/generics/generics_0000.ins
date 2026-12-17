@@ -2,6 +2,8 @@ module main
 
 // Generated: Vector<i64>, Vector<String> and StringMap<i64> driven by
 // random operation sequences, checked against Python's list/dict.
+// Hashes wrap, so overflow checks are off:
+// flags: --no-overflow-check
 
 import std::vec
 import std::map

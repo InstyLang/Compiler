@@ -124,8 +124,14 @@ exception to "no linker": they still link through `ld64.lld`.
 - `-O0` .. `-O3`. `-O1` and up run peephole, dead-code and branch cleanups
   only; locals still live in stack slots, so expect roughly `gcc -O0` speed
   and little difference between levels.
-- `--bounds-check` - trap (`ud2`, exit by SIGILL) on an out-of-range slice/array
-  index or sub-slice. Off by default: indexing is unchecked.
+- `--no-bounds-check` - do not check indexing. By default an out-of-range
+  slice/array index or sub-slice traps (`ud2`: SIGILL on Linux,
+  `0xC000001D` on Windows, `unreachable` on wasm); `unchecked { }` turns the
+  check off for one block. `--bounds-check` is the default, kept for scripts.
+- `--overflow-check` / `--no-overflow-check` - integer `+ - *` (and `/` of the
+  minimum by -1) trap when the result does not fit its type. On by default at
+  `-O0`, off from `-O1`. `+% -% *%` always wrap, as does everything inside
+  `unchecked { }`.
 - `--entry <symbol>` - entry symbol (default: the generated `_start`, or the
   target's `entry`).
 - `--base-address <addr>` / `--load-address <addr>` - ELF image layout (see
@@ -356,7 +362,8 @@ in a hot loop unless they go straight into a call.
 ### Operators
 
 - Arithmetic `+ - * / %` (integer division truncates; `%` keeps the sign of
-  the left operand), unary `-`.
+  the left operand), unary `-`. With overflow checks on (the `-O0` default)
+  a result that does not fit traps; `+% -% *%` wrap instead (`h = h *% 31`).
 - Comparison `== != < > <= >=`; logical `&& ||` (short-circuit) and `!`.
 - Bitwise `& | ^ << >>`. There is **no bitwise not**: `~` is pointer
   dereference. Use `x ^ (0 - 1)`.
@@ -779,6 +786,8 @@ fun main() -> i32 {
   module's class fields.
 - Generic structs and enums are not supported.
 
+A generic function's address takes its type arguments: `&f<i64>`.
+
 ## Tuples
 
 ```ecx
@@ -838,7 +847,8 @@ fun main() -> i32 {
 - Sub-slicing `src[a..b]` (half-open; either bound optional) works on slices,
   fixed arrays, `text` (giving `u8[]`) and raw pointers (explicit end, inside
   `unsafe`). It never copies.
-- Indexing is unchecked unless compiled with `--bounds-check`.
+- Indexing slices and fixed arrays is checked (a trap when out of range)
+  unless compiled with `--no-bounds-check` or inside `unchecked { }`.
 - Pointer arithmetic (`p + n`, in elements) and pointer indexing (`p[i]`) need
   `unsafe`.
 
@@ -882,7 +892,8 @@ field named `insize` keeps the field.
   power-of-two size classes carved out of 1 MiB `mmap` arenas and are recycled
   through per-class free lists; larger blocks get their own mapping and are
   unmapped when freed. Every block has a 16-byte header, so pointers are
-  16-byte aligned and a double free is ignored. It is not thread-safe.
+  16-byte aligned and a double free is ignored. A spin lock makes it safe to
+  use from `std::thread` threads.
 - Windows: the process heap (`HeapAlloc`);
 - wasm: a bump allocator over linear memory.
 
@@ -1051,6 +1062,114 @@ extern fun write_raw(i64 fd, u8* buf, u64 n) -> i64      // resolved by the link
   the built-in linker's `__ins_*` symbols; a static ELF build reports any other
   unresolved name.
 - Calling an extern requires `unsafe` only if it is marked `[unsafe(on)]`.
+
+## Safety
+
+Insty aims at memory safety without a borrow checker: values have one owner,
+references never outlive a call, and what can go wrong at run time traps.
+
+### Optionals
+
+`T?` is a `T` or `null`; a plain `T` is never null. An optional must be checked
+before its value is used:
+
+```ecx
+import std::string
+
+fun find(i32 k) -> i32? {
+    if k > 10 { return null }
+    return k * 2
+}
+
+fun first_or_zero(i32? x) -> i32 {
+    i32 v = x ?: return 0          // `?:` gives a default, or leaves
+    return v
+}
+
+fun main() -> i32 {
+    i32? a = find(3)
+    i32? b = find(20)
+    if a == null { return 1 }
+    i32 n = a + 1                  // smart cast: `a` is an i32 after the check
+    i32 m = b ?: 5                 // elvis: the value, or 5
+    String? s = null
+    i64 len = s?.len() ?: 0        // `?.` gives null when the left side is null
+    if a != 6 { return 2 }         // comparing with a value is allowed
+    i32? c = find(1)
+    return n + m + cast<i32>(len) + c!! + first_or_zero(b) + 28  // `!!` traps on null
+}
+```
+
+- A smart cast lasts while the local is not assigned; it also holds after
+  `if x == null { return }`, in `&&` chains and in `while x != null`.
+- Using a `T?` as a `T` is E2005, calling through it E2030, `?:` or `?.` on a
+  value that cannot be null E2031, comparing two optionals E2006.
+- Owning payloads (`String?`, `Box<T>?`) move in, are destroyed once and
+  copy only with `@clone`.
+
+### `inout` parameters
+
+An `inout T` parameter is the caller's variable itself, for the duration of the
+call. The argument must be a variable, field or element (E2033 otherwise).
+There are no reference types beyond that: a reference cannot be stored,
+returned or captured, so it never outlives what it refers to.
+
+```ecx
+fun bump(inout i32 n) -> void { n = n + 1 }
+
+fun main() -> i32 {
+    i32 a = 40
+    bump(a)
+    bump(a)
+    return a
+}
+```
+
+### `Box<T>`, `Shared<T>`, `Weak<T>`
+
+- `Box<T>` (`std::box`) owns one heap object: `Box<Node> b = new Node(1)`,
+  members reached through it (`b.value`), deleted when the box goes, copied
+  only by `.clone()`.
+- `Shared<T>` (`std::shared`) counts its owners; the object goes with the last
+  one (`s.clone()` adds an owner, `s.owners()`, `s.same(other)`). `s.weak()`
+  gives a `Weak<T>`, which refers without owning: `w.get()` is a
+  `Shared<T>?`, null once the object is gone (`w.alive()`). Counts are atomic
+  (plain on wasm).
+- A class marks the field it forwards members to with `[deref(field)]`.
+
+### Threads
+
+`std::thread`'s `spawn(&body, value)` runs `body(value)` on a new thread and
+returns a `Thread` (`join()`; the destructor joins too). The value is moved to
+the new thread, so it must be sendable (E2034 otherwise): numbers, structs,
+tuples and arrays of sendable parts, and owning classes such as `String`,
+`Vector<T>` and `Box<T>`, but not raw pointers, slices, `text`, closures or
+`Shared<T>`. A class decides with `[send(on)]` / `[send(off)]`; a generic
+function lists the type arguments it sends with `[send(T)]`. Windows and Linux
+only.
+
+```ecx
+import std::thread
+import std::string
+
+fun work(String s) -> void {
+    s.append("!")
+}
+
+fun main() -> i32 {
+    String s = String()
+    s.append("hi")
+    Thread t = spawn(&work, s)
+    t.join()
+    return cast<i32>(s.len())      // the thread worked on its own copy: 2
+}
+```
+
+### Bounds and overflow
+
+Indexing traps out of range and integer arithmetic traps on overflow in debug
+builds (see Flags). `unchecked { }` turns both checks off for a block; `+% -%
+*%` wrap anywhere.
 
 ## Unsafe
 
@@ -1221,6 +1340,8 @@ The library is `<insty dir>/libs/`; `import <dir>::<name>` loads
     gives; no inf/nan/hex).
   - `std::wide` - `to_wide` / `from_wide`: UTF-8 to and from UTF-16 for
     Win32 `*W` calls (Windows only).
+  - `std::box` - `Box<T>`, `std::shared` - `Shared<T>`/`Weak<T>`,
+    `std::thread` - `spawn`/`Thread` (see "Safety").
   - `std::alloc`, `std::fmt`, `std::ascii`, `std::coff`, `std::uefi`.
 - `net`: `net::tcp`, `net::udp`, `net::dial`, `net::http`, `net::https`,
   `net::quic`, `net::ws`, `net::wss`.

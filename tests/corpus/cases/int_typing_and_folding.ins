@@ -7,6 +7,8 @@ module main
 //    unsigned 128-bit pattern, so `(0 - 5) / 2` "did not fit" an i64 and
 //    `i64 q = (0 - 5) / 2` was rejected;
 //  - f64 -> u64 for values >= 2^63 gave 2^63 (x86) or 2^63 - 1 (wasm).
+// They check wrapping, so overflow checks are off:
+// flags: --no-overflow-check
 
 fun take(i64 x) -> i64 {
     return x

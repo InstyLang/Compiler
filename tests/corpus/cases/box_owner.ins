@@ -1,0 +1,50 @@
+module main
+
+// Box<T>: one owner, deref through the box, clone, destroyed once.
+
+import std::box
+import std::string
+
+i32 dropped = 0
+
+class Node {
+    i32 value
+    String name
+    constructor(i32 v) {
+        this.value = v
+        this.name = String()
+        this.name.append("n")
+    }
+    fun twice() -> i32 { return this.value * 2 }
+    fun clone() -> Node {
+        Node n = Node(this.value)
+        return n
+    }
+    destructor() -> void { dropped = dropped + 1 }
+}
+
+fun make(i32 v) -> Box<Node> {
+    Box<Node> b = new Node(v)
+    return b
+}
+
+fun scope() -> i32 {
+    i32 r = 0
+        Box<Node> b = new Node(5)
+        b.value = b.value + 1
+        r = b.twice()                 // 12
+        Box<Node> c = b.clone()
+        c.value = 100
+        if b.value != 6 { return -1 }
+        if c.name.len() != 1 { return -2 }
+        Box<Node> d = make(7)
+        r = r + d.value               // 19
+    return r
+}
+
+fun main() -> i32 {
+    i32 r = scope()
+    if r < 0 { return 0 - r }
+    if dropped != 3 { return 50 + dropped }
+    return r + 23                     // 42
+}

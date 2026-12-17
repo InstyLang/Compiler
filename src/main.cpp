@@ -45,7 +45,9 @@ void printUsage() {
         "  --raw-binary           emit a flat binary\n"
         "  --multiboot2           put a Multiboot2 header at the start of the image\n"
         "  -O0 -O1 -O2 -O3        optimization level\n"
-        "  --bounds-check         trap on out-of-range slice/array indexing\n"
+        "  --no-bounds-check      do not check slice/array indexing (checked by default)\n"
+        "  --overflow-check       trap on integer overflow (default at -O0 only)\n"
+        "  --no-overflow-check    let integer arithmetic wrap\n"
         "  --dump-mir             also print each function's Machine IR per backend pass\n"
     "  -v, --verbose          verbose output\n"
     "  -h, --help             show this help\n";
@@ -147,6 +149,12 @@ int main(int argc, char** argv) {
             config.verbose = true;
         } else if (arg == "--bounds-check") {
             config.boundsCheck = true;
+        } else if (arg == "--no-bounds-check") {
+            config.boundsCheck = false;
+        } else if (arg == "--overflow-check") {
+            config.overflowCheck = 1;
+        } else if (arg == "--no-overflow-check") {
+            config.overflowCheck = 0;
         } else if (arg == "--dump-mir") {
             config.dumpMir = true;
         } else if (arg == "-L" || arg == "--module-path") {

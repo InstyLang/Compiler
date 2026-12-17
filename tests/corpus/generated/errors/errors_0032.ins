@@ -1,6 +1,8 @@
 module main
 
 // expect-error: E2014
+// Hashes wrap, so overflow checks are off:
+// flags: --no-overflow-check
 
 enum E { A(i64), B, C }
 fun f(E e) -> i64 {

@@ -1,6 +1,8 @@
 module main
 
 // expect-error: E2014
+// Hashes wrap, so overflow checks are off:
+// flags: --no-overflow-check
 
 fun f() -> void { }
 fun main() -> i32 {

@@ -65,7 +65,7 @@ fun [name(__ins_fmt_int)] fmt_int(u8* buf, i64 cap, i64 off, i64 n, bool is_sign
         if is_signed {
             if v < 0 {
                 neg = true
-                v = 0 - v
+                v = 0 -% v
             }
         }
         // Generate digits (reversed). At least one digit (handles 0).
@@ -657,26 +657,36 @@ fun [name(__ins_realloc)] realloc(u8* ptr, u64 old_size, u64 new_size, u64 align
 //
 // State lives at __ins_heap_state, 128 bytes of .bss the backend defines when
 // these functions are linked in: slots 0..11 are the free-list heads, 12 the
-// arena cursor, 13 the arena end. Not thread-safe (Insty has no threads).
+// arena cursor, 13 the arena end, 14 a spin lock.
 extern fun __ins_heap_state() -> void
 
 fun [name(__ins_heap_alloc)] heap_alloc(u64 size) -> u8* {
     unsafe {
         u64* st = cast<u64*>(&__ins_heap_state)
+        // Slot 14: a spin lock, as std::thread's threads share the heap.
+        u64* lock = st + 14
+        while !atomicCompareExchange<u64>(lock, 0, 1, "acquire") {
+            while atomicLoad<u64>(lock, "relaxed") != 0 {
+                asm(pause)
+            }
+        }
         u64 need = size + 16
         if need < size {
+            atomicStore<u64>(lock, 0, "release")
             return cast<u8*>(0)
         }
         if need > 65536 {
             u64 total = (need + 4095) / 4096 * 4096
             u64 big = cast<u64>(@malloc(total))
             if cast<i64>(big) <= 0 {
+                atomicStore<u64>(lock, 0, "release")
                 return cast<u8*>(0)
             }
             u64* bh = cast<u64*>(big)
             ~bh = total
             u64* btag = bh + 1
             ~btag = 1279349319
+            atomicStore<u64>(lock, 0, "release")
             return cast<u8*>(big + 16)
         }
         u64 k = 0
@@ -696,6 +706,7 @@ fun [name(__ins_heap_alloc)] heap_alloc(u64 size) -> u8* {
             if ~cur + bsize > ~end {
                 u64 chunk = cast<u64>(@malloc(1048576))
                 if cast<i64>(chunk) <= 0 {
+                    atomicStore<u64>(lock, 0, "release")
                     return cast<u8*>(0)
                 }
                 ~cur = chunk
@@ -708,6 +719,7 @@ fun [name(__ins_heap_alloc)] heap_alloc(u64 size) -> u8* {
         ~h = k
         u64* tag = h + 1
         ~tag = 1396788300
+        atomicStore<u64>(lock, 0, "release")
         return cast<u8*>(blk + 16)
     }
 }
@@ -719,21 +731,30 @@ fun [name(__ins_heap_free)] heap_free(u8* ptr) -> void {
             return
         }
         u64* h = cast<u64*>(p - 16)
+        u64* st = cast<u64*>(&__ins_heap_state)
+        u64* lock = st + 14
+        while !atomicCompareExchange<u64>(lock, 0, 1, "acquire") {
+            while atomicLoad<u64>(lock, "relaxed") != 0 {
+                asm(pause)
+            }
+        }
         u64* tag = h + 1
         if ~tag == 1279349319 {
             ~tag = 0
+            atomicStore<u64>(lock, 0, "release")
             @free(cast<u8*>(h), ~h, 16)
             return
         }
         if ~tag != 1396788300 {
+            atomicStore<u64>(lock, 0, "release")
             return
         }
         // Clearing the tag turns a second free of this block into a no-op.
         ~tag = 0
-        u64* st = cast<u64*>(&__ins_heap_state)
         u64* head = st + ~h
         ~h = ~head
         ~head = cast<u64>(h)
+        atomicStore<u64>(lock, 0, "release")
     }
 }
 

@@ -68,6 +68,7 @@ std::string mangleGenericInstance(const std::string& templateName,
         for (char ch : arg) {
             switch (ch) {
                 case '*': m += "ptr"; break;
+                case '?': m += "opt"; break;
                 case '[':
                 case ']':
                 case ' ': break;

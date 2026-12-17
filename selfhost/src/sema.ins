@@ -56,6 +56,8 @@ class FieldList {
 
 class Scope {
     Map<Type*> vars
+    // Optional locals known not to be null here (smart casts).
+    Vector<String> non_null
     // Function-local `type` aliases declared here and what each name meant
     // before (`had` false: nothing), restored when the scope closes.
     Vector<String> shadowed_names
@@ -63,6 +65,7 @@ class Scope {
     Vector<String> shadowed_values
     constructor() {
         this.vars = Map<Type*>()
+        this.non_null = Vector<String>()
         this.shadowed_names = Vector<String>()
         this.shadowed_had = Vector<bool>()
         this.shadowed_values = Vector<String>()
@@ -255,6 +258,12 @@ export class Checker {
     NameSet borrowed
     Type* current_return
     bool in_unsafe
+    bool in_unchecked                    // inside `unchecked { }`
+    bool coercing_return                 // coercing a `return` value
+    // Generic class instance (`Box_Node`) -> its template and type arguments.
+    Map<i64> class_origin
+    Vector<String> class_origin_tmpl
+    Vector<Vector<String>> class_origin_args
     // Return-type inference for lambda bodies.
     bool infer_return
     Type* inferred_return
@@ -293,6 +302,11 @@ export class Checker {
         this.borrowed = NameSet()
         this.current_return = no_type()
         this.in_unsafe = false
+        this.in_unchecked = false
+        this.coercing_return = false
+        this.class_origin = Map<i64>()
+        this.class_origin_tmpl = Vector<String>()
+        this.class_origin_args = Vector<Vector<String>>()
         this.infer_return = false
         this.inferred_return = no_type()
         this.inferred_from_literal = false
@@ -400,6 +414,26 @@ export class Checker {
     fun resolve_type(String* spelling, Node at) -> Type* {
         if spelling.len() == 0 {
             return this.types.void_t
+        }
+
+        // `inout T` (parameters only): a reference to the caller's T.
+        if spelling.starts_with("inout ") {
+            String rest = from(spelling, 6)
+            Type* inner = this.resolve_type(&rest, at)
+            if is_null(inner) || inner.is_error() { return this.error_type() }
+            return this.types.ref_type(inner)
+        }
+
+        // `T?`: an optional T.
+        if true {
+            i64 e = spelling.len()
+            while e > 0 && spelling.byte_at(e - 1) == ' ' { e-- }
+            if e > 0 && spelling.byte_at(e - 1) == '?' {
+                String inner_s = sub(spelling, 0, e - 1)
+                Type* inner = this.resolve_type(&inner_s, at)
+                if is_null(inner) || inner.is_error() { return this.error_type() }
+                return this.optional_of(inner, at)
+            }
         }
 
         // Aliases, also under `volatile`, `*`s and one `[...]`.
@@ -678,6 +712,9 @@ export class Checker {
         }
 
         String mangled = mangle_generic_instance(template_name.cstr(), type_args)
+        this.class_origin_tmpl.push(template_name.clone())
+        this.class_origin_args.push(type_args.clone())
+        this.class_origin.set(mangled.cstr(), this.class_origin_tmpl.len() - 1)
         String display = template_name.clone()
         display.push('<')
         for i in 0..type_args.len() {
@@ -723,6 +760,7 @@ export class Checker {
 
         ClassInfo* cinfo = new ClassInfo()
         cinfo.name = mangled.clone()
+        this.class_attrs(cinfo, &tmpl.attrs)
         for i in 0..fields.names.len() {
             cinfo.field_names.push(fields.names.get(i))
             cinfo.field_types.push(fields.types.get(i))
@@ -1212,7 +1250,7 @@ export class Checker {
                 this.emit("E2005", &m, at, h.cstr())
             }
             info.variants.set(vname.cstr(), value)
-            next = value + 1
+            next = value +% 1
             this.enum_constants.set(vname.cstr(), enum_type)
         }
         this.result.enums.push(info)
@@ -1258,6 +1296,25 @@ export class Checker {
         }
     }
 
+    // `[deref(field)]` and `[send(on|off)]`.
+    fun class_attrs(ClassInfo* cinfo, Vector<Attr>* attrs) -> void {
+        for i in 0..attrs.len() {
+            Attr at = attrs.get(i)
+            if this.a.eq(at.name, "deref") {
+                cinfo.deref_field = String()
+                if at.value.len == 0 {
+                    cinfo.deref_field.append("ptr")
+                } else {
+                    cinfo.deref_field = this.str(at.value)
+                }
+            }
+            if this.a.eq(at.name, "send") {
+                cinfo.send_set = true
+                cinfo.send = !this.a.eq(at.value, "off")
+            }
+        }
+    }
+
     fun declare_class(ClassN* node) -> void {
         String cname = this.str(node.name)
         if node.generic_params.len() > 0 {
@@ -1285,6 +1342,7 @@ export class Checker {
         ClassInfo* cinfo = new ClassInfo()
         cinfo.name = cname.clone()
         cinfo.is_exported = node.is_exported
+        this.class_attrs(cinfo, &node.attrs)
         for i in 0..fields.names.len() {
             cinfo.field_names.push(fields.names.get(i))
             cinfo.field_types.push(fields.types.get(i))
@@ -2238,11 +2296,18 @@ export class Checker {
 
     fun check_block(Vector<Node>* body) -> void {
         for i in 0..body.len() {
-            this.check_statement(body.get(i))
+            this.check_statement_at(body.get_ptr(i))
         }
     }
 
     fun check_statement(Node n) -> void {
+        Node tmp = n
+        this.check_statement_at(&tmp)
+    }
+
+    fun check_statement_at(Node* slot) -> void {
+        Node n = Node.NoNode
+        unsafe { n = ~slot }
         switch n {
             NoNode => return
             VarDecl(v) => this.check_var_decl(v)
@@ -2274,7 +2339,7 @@ export class Checker {
             Unsafe(u) => this.check_unsafe(u)
             Break(b) => {}
             Skip(b) => {}
-            _ => this.check_expr(n)
+            _ => this.check_at(slot)
         }
     }
 
@@ -2292,8 +2357,11 @@ export class Checker {
         }
 
         Type* init_type = no_type()
+        if is_none(node.init) && is_optional(declared) && node.ctor_args.len() == 0 {
+            node.init = this.ident_node("null", node.range)
+        }
         if !is_none(node.init) {
-            init_type = this.check_expr(node.init)
+            init_type = this.check_at(&node.init)
             init_type = this.coerce_to_closure(&node.init, declared, init_type)
         }
         // `T* p = new T[n]` means `(new T[n]).ptr`: the allocation stays a slice.
@@ -2310,7 +2378,7 @@ export class Checker {
             init_type = this.record(node.init, declared)
         }
         for i in 0..node.ctor_args.len() {
-            this.check_expr(node.ctor_args.get(i))
+            this.check_at(node.ctor_args.get_ptr(i))
         }
 
         if is_auto && is_none(node.init) {
@@ -2346,7 +2414,7 @@ export class Checker {
     fun check_destructure(DestructN* node) -> void {
         Node self = Node.Destructure(node)
         Type* val = this.error_type()
-        if !is_none(node.value) { val = this.check_expr(node.value) }
+        if !is_none(node.value) { val = this.check_at(&node.value) }
         if is_null(val) || val.is_error() { return }
         if val.kind != KStruct && val.kind != KClass && val.kind != KTuple { return }
         Vector<Type*> fields = Vector<Type*>()
@@ -2398,10 +2466,31 @@ export class Checker {
 
     fun check_assignment(AssignN* node) -> void {
         Node self = Node.Assign(node)
+        Type* pre_checked = no_type()
+        // Assigning to a smart-cast local: a non-null value keeps it non-null;
+        // anything else ends the smart cast.
+        switch node.target {
+            Ident(tid) => {
+                String tn = this.str(tid.name)
+                if !is_none(node.value) && !this.is_null_literal(node.value) {
+                    if this.is_smart_cast(tn.cstr()) {
+                        Type* t = this.lookup_local(tn.cstr())
+                        Type* vt = this.check_at(&node.value)
+                        pre_checked = vt
+                        if !(is_optional(t) && !is_null(vt) && this.is_assignable(t.element, vt, node.value)) {
+                            this.drop_smart_cast(tn.cstr())
+                        }
+                    }
+                } else {
+                    this.drop_smart_cast(tn.cstr())
+                }
+            }
+            _ => {}
+        }
         Type* target = no_type()
-        if !is_none(node.target) { target = this.check_expr(node.target) }
-        Type* value = no_type()
-        if !is_none(node.value) { value = this.check_expr(node.value) }
+        if !is_none(node.target) { target = this.check_at(&node.target) }
+        Type* value = pre_checked
+        if is_null(value) && !is_none(node.value) { value = this.check_at(&node.value) }
         value = this.coerce_to_closure(&node.value, target, value)
 
         if !this.is_lvalue(node.target) {
@@ -2437,9 +2526,12 @@ export class Checker {
         }
     }
 
-    fun check_condition(Node cond) -> void {
+    fun check_condition(Node* slot) -> void {
+        Node cond = Node.NoNode
+        unsafe { cond = ~slot }
         if is_none(cond) { return }
-        Type* c = this.check_expr(cond)
+        Type* c = this.check_at(slot)
+        unsafe { cond = ~slot }
         if !is_null(c) && !c.is_error() && !(c.is_integer() || c.kind == KBool) {
             String m = text_string("condition must be bool or integer")
             String cs = this.types.to_string(c)
@@ -2449,18 +2541,37 @@ export class Checker {
     }
 
     fun check_if(IfN* node) -> void {
-        this.check_condition(node.cond)
+        Vector<String> when_true = Vector<String>()
+        Vector<String> when_false = Vector<String>()
+        this.collect_non_null(node.cond, true, &when_true)
+        this.collect_non_null(node.cond, false, &when_false)
+        this.check_condition(&node.cond)
         this.push_scope()
+        this.set_non_null(&when_true)
         this.check_block(&node.then_body)
         this.pop_scope()
         this.push_scope()
+        this.set_non_null(&when_false)
         this.check_block(&node.else_body)
         this.pop_scope()
+        // `if x == null { return }`: x is not null after it.
+        if this.scopes.len() > 0 {
+            bool then_leaves = this.block_leaves(&node.then_body)
+            bool else_leaves = node.else_body.len() > 0 && this.block_leaves(&node.else_body)
+            if then_leaves && !else_leaves {
+                this.set_non_null(&when_false)
+            } else if else_leaves && !then_leaves {
+                this.set_non_null(&when_true)
+            }
+        }
     }
 
     fun check_while(CondBodyN* node) -> void {
-        this.check_condition(node.cond)
+        Vector<String> when_true = Vector<String>()
+        this.collect_non_null(node.cond, true, &when_true)
+        this.check_condition(&node.cond)
         this.push_scope()
+        this.set_non_null(&when_true)
         this.check_block(&node.body)
         this.pop_scope()
     }
@@ -2486,9 +2597,9 @@ export class Checker {
         Type* var_type = this.error_type()
         if node.is_range {
             Type* ts = this.error_type()
-            if !is_none(node.range_start) { ts = this.check_expr(node.range_start) }
+            if !is_none(node.range_start) { ts = this.check_at(&node.range_start) }
             Type* te = this.error_type()
-            if !is_none(node.range_end) { te = this.check_expr(node.range_end) }
+            if !is_none(node.range_end) { te = this.check_at(&node.range_end) }
             this.require_int_bound(ts, node.range_start)
             this.require_int_bound(te, node.range_end)
             // The counter spans both bounds: their unified integer type.
@@ -2499,7 +2610,7 @@ export class Checker {
             }
         } else {
             Type* it = this.error_type()
-            if !is_none(node.iterable) { it = this.check_expr(node.iterable) }
+            if !is_none(node.iterable) { it = this.check_at(&node.iterable) }
             if !is_null(it) && !it.is_error() {
                 if it.kind == KSlice || it.kind == KArray {
                     var_type = it.element
@@ -2531,7 +2642,7 @@ export class Checker {
     }
 
     fun check_when(CondBodyN* node) -> void {
-        if !is_none(node.cond) { this.check_expr(node.cond) }
+        if !is_none(node.cond) { this.check_at(&node.cond) }
         this.push_scope()
         this.check_block(&node.body)
         this.pop_scope()
@@ -2595,7 +2706,7 @@ export class Checker {
     fun check_switch(SwitchN* node) -> void {
         Node self = Node.Switch(node)
         Type* subj = no_type()
-        if !is_none(node.subject) { subj = this.check_expr(node.subject) }
+        if !is_none(node.subject) { subj = this.check_at(&node.subject) }
         SumTypeInfo* st = this.sum_type_by_name("")
         if !is_null(subj) && !subj.is_error() { st = this.sum_type_by_name(subj.name.cstr()) }
         if is_null(subj) || subj.is_error() || subj.name.len() == 0 {
@@ -2775,7 +2886,7 @@ export class Checker {
         // concrete type wins over an integer literal's, and integers widen.
         if this.infer_return {
             Type* vt = this.types.void_t
-            if !is_none(node.value) { vt = this.check_expr(node.value) }
+            if !is_none(node.value) { vt = this.check_at(&node.value) }
             bool lit = !is_none(node.value) && this.is_int_literal(node.value)
             if is_null(this.inferred_return) {
                 this.inferred_return = vt
@@ -2803,8 +2914,10 @@ export class Checker {
             }
             return
         }
-        Type* vt = this.check_expr(node.value)
+        Type* vt = this.check_at(&node.value)
+        this.coercing_return = true
         vt = this.coerce_to_closure(&node.value, this.current_return, vt)
+        this.coercing_return = false
         if ret.is_void() {
             String m = text_string("returning a value from a void function")
             this.emit("E2010", &m, self, "remove the return value or change the return type")
@@ -2845,6 +2958,15 @@ export class Checker {
     }
 
     fun check_unsafe(BodyN* node) -> void {
+        if node.unchecked {
+            bool prev_unchecked = this.in_unchecked
+            this.in_unchecked = true
+            this.push_scope()
+            this.check_block(&node.body)
+            this.pop_scope()
+            this.in_unchecked = prev_unchecked
+            return
+        }
         bool prev = this.in_unsafe
         this.in_unsafe = true
         this.push_scope()
@@ -2879,7 +3001,17 @@ export class Checker {
 
     // --- expressions --------------------------------------------------------------------
 
+    // Checks the expression a copy of: rewrites of it are not kept.
     fun check_expr(Node n) -> Type* {
+        Node tmp = n
+        return this.check_at(&tmp)
+    }
+
+    // Checks the expression in `slot`, which sema may rewrite (smart casts,
+    // `inout` reads, null compares, `!!`), as the C++ checkExpr does.
+    fun check_at(Node* slot) -> Type* {
+        Node n = Node.NoNode
+        unsafe { n = ~slot }
         switch n {
             NoNode => return this.error_type()
             Int(il) => {
@@ -2910,10 +3042,39 @@ export class Checker {
                 }
                 return this.record(n, this.types.text_t)
             }
-            Ident(id) => return this.check_identifier(id)
+            Ident(id) => {
+                String nm = this.str(id.name)
+                // A smart cast: an optional local known not to be null here
+                // reads as its payload.
+                if this.is_smart_cast(nm.cstr()) {
+                    Type* t = this.lookup_local(nm.cstr())
+                    if is_optional(t) {
+                        this.record(n, t)
+                        MemberN* access = this.optional_part_of(n, 1)
+                        unsafe { ~slot = Node.Member(access) }
+                        return this.record(Node.Member(access), t.element)
+                    }
+                }
+                Type* lt = this.lookup_local(nm.cstr())
+                if !is_null(lt) && lt.kind == KPointer && lt.is_ref {
+                    // An `inout` parameter reads and writes the caller's variable.
+                    this.record(n, lt)
+                    OperandN* d = new OperandN()
+                    d.operand = n
+                    d.via_inout = true
+                    d.range = id.range
+                    unsafe { ~slot = Node.Deref(d) }
+                    return this.record(Node.Deref(d), lt.element)
+                }
+                return this.check_identifier(id)
+            }
+            Optional(o) => return this.check_optional(slot)
             Unary(u) => return this.check_unary(u)
             Binary(b) => return this.check_binary(b)
-            Equality(b) => return this.check_equality(b)
+            Equality(b) => {
+                if this.rewrite_null_compare(slot) { return this.check_at(slot) }
+                return this.check_equality(b)
+            }
             Logical(b) => return this.check_logical(b)
             Shift(b) => return this.check_shift(b)
             Call(c) => return this.check_call(c)
@@ -2936,7 +3097,7 @@ export class Checker {
                     String m = text_string("inline asm requires an unsafe context")
                     this.emit("E2013", &m, n, "wrap this in `unsafe { ... }` or mark the function unsafe(on)")
                 }
-                for i in 0..a.inputs.len() { this.check_expr(a.inputs.get(i)) }
+                for i in 0..a.inputs.len() { this.check_at(a.inputs.get_ptr(i)) }
                 Type* rt = this.types.void_t
                 if a.return_type.len > 0 { rt = this.resolve(a.return_type, n) }
                 return this.record(n, rt)
@@ -2944,7 +3105,7 @@ export class Checker {
             Object(o) => {
                 for i in 0..o.elements.len() {
                     switch o.elements.get(i) {
-                        Prop(p) => this.check_expr(p.value)
+                        Prop(p) => this.check_at(&p.value)
                         _ => {}
                     }
                 }
@@ -2953,8 +3114,8 @@ export class Checker {
             Tuple(t) => {
                 Vector<Type*> elems = Vector<Type*>()
                 for i in 0..t.elements.len() {
+                    Type* et = this.check_at(t.elements.get_ptr(i))
                     Node e = t.elements.get(i)
-                    Type* et = this.check_expr(e)
                     elems.push(et)
                     this.reject_implicit_copy(e, et)
                 }
@@ -2962,15 +3123,15 @@ export class Checker {
             }
             StructLit(si) => return this.check_struct_literal(si)
             New(ne) => {
-                if !is_none(ne.initializer) { this.check_expr(ne.initializer) }
+                if !is_none(ne.initializer) { this.check_at(&ne.initializer) }
                 if !is_none(ne.array_size) {
-                    Type* count = this.check_expr(ne.array_size)
+                    Type* count = this.check_at(&ne.array_size)
                     if !is_null(count) && !count.is_error() && (!count.is_integer() || count.bit_width > 64) {
                         String m = text_string("new[] size must be an integer of at most 64 bits")
                         this.emit("E2005", &m, ne.array_size, "use a nonnegative element count representable as i64")
                     }
                 }
-                for i in 0..ne.args.len() { this.check_expr(ne.args.get(i)) }
+                for i in 0..ne.args.len() { this.check_at(ne.args.get_ptr(i)) }
                 Type* inner = this.resolve(ne.type_name, n)
                 if !is_none(ne.array_size) {
                     return this.record(n, this.types.slice_type(inner))
@@ -2979,7 +3140,7 @@ export class Checker {
             }
             Delete(d) => {
                 Type* t = no_type()
-                if !is_none(d.operand) { t = this.check_expr(d.operand) }
+                if !is_none(d.operand) { t = this.check_at(&d.operand) }
                 if !is_null(t) && !t.is_error() && t.kind != KPointer && t.kind != KSlice {
                     String m = text_string("delete requires a pointer or an allocation slice")
                     this.emit("E2005", &m, n, "delete the original new allocation, not an array or scalar value")
@@ -2989,8 +3150,8 @@ export class Checker {
             Array(al) => {
                 Type* elem = no_type()
                 for i in 0..al.elements.len() {
+                    Type* et = this.check_at(al.elements.get_ptr(i))
                     Node e = al.elements.get(i)
-                    Type* et = this.check_expr(e)
                     this.reject_implicit_copy(e, et)
                     if is_null(elem) { elem = et }
                 }
@@ -3000,6 +3161,474 @@ export class Checker {
             _ => return this.record(n, this.error_type())
         }
         return this.error_type()
+    }
+
+    // --- null safety (`T?`): a port of src/sema/optional.cpp -------------------------
+
+    fun optional_of(Type* t, Node at) -> Type* {
+        if is_null(t) || t.is_error() { return this.error_type() }
+        if t.is_void() || is_optional(t) || this.is_null_type(t) {
+            String ts = this.types.to_string(t)
+            String m = concat("'", ts.cstr())
+            m.append("?' is not a type")
+            if t.is_void() {
+                this.emit("E2032", &m, at, "void has no value to be optional")
+            } else {
+                this.emit("E2032", &m, at, "an optional of an optional is the optional itself")
+            }
+            return this.error_type()
+        }
+        Vector<String> args = Vector<String>()
+        args.push(this.types.to_string(t))
+        String name = mangle_generic_instance("__opt", &args)
+        Type* opt = this.types.optional_type(t, name.cstr())
+        this.types.register_named(name.cstr(), KStruct)
+        for i in 0..this.result.structs.len() {
+            StructInfo* s = this.result.structs.get(i)
+            if s.name.equals(name.cstr()) { return opt }
+        }
+        StructInfo* si = new StructInfo()
+        si.name = name.clone()
+        si.field_names.push(text_string("__val"))
+        si.field_types.push(t)
+        si.field_names.push(text_string("__has"))
+        si.field_types.push(this.types.bool_t)
+        this.result.structs.push(si)
+        return opt
+    }
+
+    fun null_type() -> Type* {
+        return this.types.named_type(KStruct, "__null")
+    }
+
+    fun is_null_type(Type* t) -> bool {
+        return !is_null(t) && t.kind == KStruct && is_null(t.element) && t.name.equals("__null")
+    }
+
+    fun is_null_literal(Node n) -> bool {
+        switch n {
+            Ident(id) => return this.a.eq(id.name, "null") && is_null(this.lookup_local("null"))
+            _ => return false
+        }
+        return false
+    }
+
+    fun ident_node(text name, Range r) -> Node {
+        IdentN* id = new IdentN()
+        id.name = this.a.add_text(name)
+        id.range = r
+        return Node.Ident(id)
+    }
+
+    fun bool_node(bool v, Range r) -> Node {
+        BoolN* b = new BoolN()
+        b.value = v
+        b.range = r
+        return Node.Bool(b)
+    }
+
+    fun optional_part_of(Node subject, i64 part) -> MemberN* {
+        Range r = no_range()
+        if !is_none(subject) { r = range_of(subject) }
+        MemberN* m = new MemberN()
+        if part == 3 {
+            m.property = this.ident_node("__has", r)
+        } else {
+            m.property = this.ident_node("__val", r)
+        }
+        m.object = subject
+        m.optional_part = part
+        m.range = r
+        return m
+    }
+
+    // `x == null` / `x != null` on an optional, and `x == v` with x a T?.
+    fun rewrite_null_compare(Node* slot) -> bool {
+        Node cur = Node.NoNode
+        unsafe { cur = ~slot }
+        BinaryN* eq = no_binary()
+        switch cur {
+            Equality(b) => eq = b
+            _ => return false
+        }
+        bool is_eq = this.a.eq(eq.op, "==")
+        if !is_eq && !this.a.eq(eq.op, "!=") { return false }
+        bool left_null = this.is_null_literal(eq.lhs)
+        bool right_null = this.is_null_literal(eq.rhs)
+        if !left_null && !right_null {
+            Type* lt = this.check_at(&eq.lhs)
+            Type* rt = this.check_at(&eq.rhs)
+            bool lo = is_optional(lt)
+            bool ro = is_optional(rt)
+            if lo == ro || is_null(lt) || is_null(rt) || lt.is_error() || rt.is_error() {
+                if lo && ro {
+                    String op = this.str(eq.op)
+                    String m = concat("two optionals cannot be compared with '", op.cstr())
+                    m.push('\'')
+                    this.emit("E2006", &m, cur, "compare their values: `a != null && b != null && a!! == b!!`")
+                }
+                return false
+            }
+            Node opt = eq.rhs
+            Node val = eq.lhs
+            if lo {
+                opt = eq.lhs
+                val = eq.rhs
+            }
+            Node it = this.ident_node("__it", range_of(opt))
+            BinaryN* inner = new BinaryN()
+            inner.op = eq.op
+            if lo {
+                inner.lhs = it
+                inner.rhs = val
+            } else {
+                inner.lhs = val
+                inner.rhs = it
+            }
+            inner.range = eq.range
+            OptionalN* safe = new OptionalN()
+            safe.op = this.a.add_text("?.")
+            safe.subject = opt
+            safe.binder = this.a.add_text("__it")
+            safe.body = Node.Equality(inner)
+            safe.range = eq.range
+            OptionalN* elvis = new OptionalN()
+            elvis.op = this.a.add_text("?:")
+            elvis.subject = Node.Optional(safe)
+            elvis.body = this.bool_node(!is_eq, eq.range)
+            elvis.range = eq.range
+            unsafe { ~slot = Node.Optional(elvis) }
+            return true
+        }
+        if left_null && right_null {
+            unsafe { ~slot = this.bool_node(is_eq, eq.range) }
+            return true
+        }
+        Node* other = &eq.lhs
+        if left_null { other = &eq.rhs }
+        Type* ot = this.check_at(other)
+        Node on = Node.NoNode
+        unsafe { on = ~other }
+        if !is_null(ot) && ot.is_error() {
+            unsafe { ~slot = this.bool_node(false, eq.range) }
+            return true
+        }
+        if !is_optional(ot) {
+            String ts = this.types.to_string(ot)
+            String m = concat("only an optional (T?) can be compared with null; this is ", ts.cstr())
+            this.emit("E2031", &m, on, "a value of a non-optional type is never null")
+            unsafe { ~slot = this.bool_node(false, eq.range) }
+            return true
+        }
+        MemberN* has = this.optional_part_of(on, 3)
+        has.range = eq.range
+        if is_eq {
+            UnaryN* un = new UnaryN()
+            un.op = this.a.add_text("!")
+            un.operand = Node.Member(has)
+            un.range = eq.range
+            unsafe { ~slot = Node.Unary(un) }
+        } else {
+            unsafe { ~slot = Node.Member(has) }
+        }
+        return true
+    }
+
+    fun add_name(Vector<String>* out, String* name) -> void {
+        for i in 0..out.len() {
+            String* n = out.get_ptr(i)
+            if n.equals(name.cstr()) { return }
+        }
+        out.push(name.clone())
+    }
+
+    // Names of optional locals that `cond` proves non-null when it is `when_true`.
+    fun collect_non_null(Node cond, bool when_true, Vector<String>* out) -> void {
+        switch cond {
+            Equality(eq) => {
+                if when_true {
+                    if !this.a.eq(eq.op, "!=") { return }
+                } else {
+                    if !this.a.eq(eq.op, "==") { return }
+                }
+                Node other = Node.NoNode
+                if this.is_null_literal(eq.rhs) {
+                    other = eq.lhs
+                } else if this.is_null_literal(eq.lhs) {
+                    other = eq.rhs
+                }
+                switch other {
+                    Ident(id) => {
+                        String name = this.str(id.name)
+                        if is_optional(this.lookup_local(name.cstr())) { this.add_name(out, &name) }
+                    }
+                    _ => {}
+                }
+            }
+            Logical(lo) => {
+                bool wanted = this.a.eq(lo.op, "||")
+                if when_true { wanted = this.a.eq(lo.op, "&&") }
+                if wanted {
+                    this.collect_non_null(lo.lhs, when_true, out)
+                    this.collect_non_null(lo.rhs, when_true, out)
+                }
+            }
+            Unary(un) => {
+                if this.a.eq(un.op, "!") { this.collect_non_null(un.operand, !when_true, out) }
+            }
+            _ => {}
+        }
+    }
+
+    fun set_non_null(Vector<String>* names) -> void {
+        Scope* top = this.scopes.get(this.scopes.len() - 1)
+        for i in 0..names.len() {
+            String* n = names.get_ptr(i)
+            this.add_name(&top.non_null, n)
+        }
+    }
+
+    fun is_smart_cast(text name) -> bool {
+        i64 i = this.scopes.len() - 1
+        while i >= 0 {
+            Scope* s = this.scopes.get(i)
+            for k in 0..s.non_null.len() {
+                String* n = s.non_null.get_ptr(k)
+                if n.equals(name) { return true }
+            }
+            if s.vars.has(name) { return false }
+            i--
+        }
+        return false
+    }
+
+    fun drop_smart_cast(text name) -> void {
+        i64 i = this.scopes.len() - 1
+        while i >= 0 {
+            Scope* s = this.scopes.get(i)
+            Vector<String> kept = Vector<String>()
+            for k in 0..s.non_null.len() {
+                String* n = s.non_null.get_ptr(k)
+                if !n.equals(name) { kept.push(n.clone()) }
+            }
+            s.non_null = kept.clone()
+            if s.vars.has(name) { return }
+            i--
+        }
+    }
+
+    // Whether running `body` never reaches its end.
+    fun block_leaves(Vector<Node>* body) -> bool {
+        if body.len() == 0 { return false }
+        Node last = body.get(body.len() - 1)
+        switch last {
+            Return(r) => return true
+            Break(b) => return true
+            Skip(b) => return true
+            If(s) => return this.block_leaves(&s.then_body) && this.block_leaves(&s.else_body)
+            Unsafe(u) => return this.block_leaves(&u.body)
+            _ => return false
+        }
+        return false
+    }
+
+    fun leaves_node(Node n) -> bool {
+        switch n {
+            Return(r) => return true
+            Break(b) => return true
+            Skip(b) => return true
+            _ => return false
+        }
+        return false
+    }
+
+    fun check_optional(Node* slot) -> Type* {
+        Node cur = Node.NoNode
+        unsafe { cur = ~slot }
+        OptionalN* oe = no_optional()
+        switch cur {
+            Optional(o) => oe = o
+            _ => return this.error_type()
+        }
+        Node self = Node.Optional(oe)
+        Type* st = this.error_type()
+        if !is_none(oe.subject) { st = this.check_at(&oe.subject) }
+        // A smart-cast local is still an optional to these operators.
+        switch oe.subject {
+            Member(m) => {
+                if m.optional_part == 1 {
+                    oe.subject = m.object
+                    st = this.type_of(oe.subject)
+                    if is_null(st) { st = this.error_type() }
+                }
+            }
+            _ => {}
+        }
+        bool leaves = this.leaves_node(oe.body)
+        String op = this.str(oe.op)
+        if !is_null(st) && !st.is_error() && !is_optional(st) {
+            String ts = this.types.to_string(st)
+            String m = concat("'", op.cstr())
+            m.append("' needs an optional (T?); this is ")
+            m.append(ts.cstr())
+            if op.equals("!!") {
+                this.emit("E2031", &m, oe.subject, "it is never null: use the value directly")
+            } else if op.equals("?.") {
+                this.emit("E2031", &m, oe.subject, "it is never null: use '.'")
+            } else {
+                this.emit("E2031", &m, oe.subject, "it is never null: the fallback is never used")
+            }
+            st = this.error_type()
+        }
+        if is_null(st) || st.is_error() {
+            if !is_none(oe.body) && op.equals("?:") {
+                if leaves {
+                    this.check_statement_at(&oe.body)
+                } else {
+                    this.check_at(&oe.body)
+                }
+            }
+            return this.record(self, this.error_type())
+        }
+        Type* payload = st.element
+
+        if op.equals("!!") {
+            MemberN* access = this.optional_part_of(oe.subject, 2)
+            access.range = oe.range
+            unsafe { ~slot = Node.Member(access) }
+            return this.record(Node.Member(access), payload)
+        }
+
+        if op.equals("?.") {
+            if oe.binder.len == 0 { oe.binder = this.a.add_text("__it") }
+            this.push_scope()
+            Scope* top = this.scopes.get(this.scopes.len() - 1)
+            String b = this.str(oe.binder)
+            top.vars.set(b.cstr(), payload)
+            Type* bt = this.error_type()
+            if !is_none(oe.body) { bt = this.check_at(&oe.body) }
+            this.pop_scope()
+            if is_null(bt) || bt.is_error() { return this.record(self, this.error_type()) }
+            if bt.is_void() { return this.record(self, this.types.void_t) }
+            if is_optional(bt) { return this.record(self, bt) }
+            this.reject_implicit_copy(oe.body, bt)
+            return this.record(self, this.optional_of(bt, self))
+        }
+
+        // "?:"
+        oe.binder = this.a.add_text("__it")
+        if leaves {
+            this.check_statement_at(&oe.body)
+        } else if !is_none(oe.body) {
+            Type* ft = this.check_at(&oe.body)
+            ft = this.coerce_to_closure(&oe.body, payload, ft)
+            if !is_null(ft) && !ft.is_error() && !this.is_assignable(payload, ft, oe.body) {
+                String ps = this.types.to_string(payload)
+                String fs = this.types.to_string(ft)
+                String m = concat("the fallback of '?:' must be a ", ps.cstr())
+                m.append(", not ")
+                m.append(fs.cstr())
+                this.emit("E2005", &m, oe.body, "`x ?: y` is x's value when x is not null, else y")
+            }
+            this.reject_implicit_copy(oe.body, ft)
+        }
+        if this.is_owning_type(payload, 0) && this.is_lvalue(oe.subject) {
+            String ps = this.types.to_string(payload)
+            String m = concat("cannot copy the value out of an optional: ", ps.cstr())
+            m.append(" owns resources, and a bitwise copy would free them twice")
+            this.emit("E2024", &m, oe.subject, "use `x?.clone() ?: ...`, or `x!!.clone()`")
+        }
+        return this.record(self, payload)
+    }
+
+    // Whether a value of t may move to another thread.
+    fun is_send_type(Type* t, String* why, i64 depth) -> bool {
+        if is_null(t) || t.is_error() || depth > 32 { return true }
+        if t.kind == KPointer || t.kind == KText || t.kind == KSlice || t.kind == KClosure {
+            String ts = this.types.to_string(t)
+            why.clear()
+            why.append(ts.cstr())
+            why.append(" borrows memory another thread could change")
+            return false
+        }
+        if t.kind == KTuple {
+            for i in 0..t.params.len() {
+                if !this.is_send_type(t.params.get(i), why, depth + 1) { return false }
+            }
+            return true
+        }
+        if t.kind == KArray { return this.is_send_type(t.element, why, depth + 1) }
+        if t.kind == KStruct {
+            for i in 0..this.result.structs.len() {
+                StructInfo* si = this.result.structs.get(i)
+                if !si.name.equals(t.name.cstr()) { skip }
+                for f in 0..si.field_types.len() {
+                    if !this.is_send_type(si.field_types.get(f), why, depth + 1) { return false }
+                }
+            }
+            return true
+        }
+        if t.kind == KClass {
+            for i in 0..this.result.classes.len() {
+                ClassInfo* ci = this.result.classes.get(i)
+                if !ci.name.equals(t.name.cstr()) { skip }
+                if ci.send_set {
+                    if !ci.send {
+                        String ts = this.types.to_string(t)
+                        why.clear()
+                        why.append(ts.cstr())
+                        why.append(" is not thread-safe")
+                    }
+                    return ci.send
+                }
+                bool owns = this.is_owning_type(t, 0)
+                for f in 0..ci.field_types.len() {
+                    Type* ft = ci.field_types.get(f)
+                    if owns && !is_null(ft) && (ft.kind == KPointer || ft.kind == KText || ft.kind == KSlice) {
+                        skip
+                    }
+                    if !this.is_send_type(ft, why, depth + 1) { return false }
+                }
+            }
+            return true
+        }
+        return true
+    }
+
+    // Box / Shared (`[deref(field)]` classes): `b.x`, where the class has no
+    // member x, means `b.field.x`. Rewrites m's object; true when it applies.
+    fun deref_smart_pointer(MemberN* m, String* member) -> bool {
+        if is_none(m.object) || m.computed || member.len() == 0 { return false }
+        Type* obj = this.type_of(m.object)
+        if is_null(obj) { obj = this.check_at(&m.object) }
+        if is_null(obj) || obj.kind != KClass { return false }
+        ClassInfo* info = no_class_info()
+        bool found = false
+        for i in 0..this.result.classes.len() {
+            ClassInfo* ci = this.result.classes.get(i)
+            if ci.name.equals(obj.name.cstr()) {
+                info = ci
+                found = true
+                break
+            }
+        }
+        if !found || info.deref_field.len() == 0 { return false }
+        if info.method_mangled.has(member.cstr()) || info.operator_mangled.has(member.cstr()) { return false }
+        Type* field_ty = no_type()
+        for f in 0..info.field_names.len() {
+            String* fname = info.field_names.get_ptr(f)
+            if fname.equals(member.cstr()) { return false }
+            if fname.equals(info.deref_field.cstr()) { field_ty = info.field_types.get(f) }
+        }
+        if is_null(field_ty) || field_ty.kind != KPointer { return false }
+        Range r = range_of(m.object)
+        MemberN* inner = new MemberN()
+        inner.object = m.object
+        inner.property = this.ident_node(info.deref_field.cstr(), r)
+        inner.range = r
+        this.record(Node.Member(inner), field_ty)
+        m.object = Node.Member(inner)
+        return true
     }
 
     fun check_struct_literal(StructLitN* si) -> Type* {
@@ -3017,8 +3646,8 @@ export class Checker {
             }
         }
         for i in 0..si.fields.len() {
-            FieldValue fv = si.fields.get(i)
-            Type* vt = this.check_expr(fv.value)
+            FieldValue* fv = si.fields.get_ptr(i)
+            Type* vt = this.check_at(&fv.value)
             this.reject_implicit_copy(fv.value, vt)
             if is_no_struct(info) { skip }
             String fname = this.str(fv.name)
@@ -3029,6 +3658,10 @@ export class Checker {
                     at_f = f
                     break
                 }
+            }
+            if at_f >= 0 {
+                Type* ft0 = info.field_types.get(at_f)
+                if !is_null(ft0) { vt = this.coerce_to_closure(&fv.value, ft0, vt) }
             }
             Node where = fv.value
             if is_none(where) { where = self }
@@ -3072,6 +3705,7 @@ export class Checker {
             FunctionInfo* f = list.get(0)
             return this.record(self, this.types.function_type(&f.param_types, f.return_type))
         }
+        if name.equals("null") { return this.record(self, this.null_type()) }
         if !this.already_errored(self) {
             String m = concat("unresolved name '", name.cstr())
             m.push('\'')
@@ -3084,7 +3718,7 @@ export class Checker {
     fun check_unary(UnaryN* node) -> Type* {
         Node self = Node.Unary(node)
         Type* t = this.error_type()
-        if !is_none(node.operand) { t = this.check_expr(node.operand) }
+        if !is_none(node.operand) { t = this.check_at(&node.operand) }
         if this.a.eq(node.op, "!") {
             if !is_null(t) && !t.is_error() && !(t.is_integer() || t.kind == KBool) {
                 String m = text_string("operator '!' requires an integer or bool operand")
@@ -3118,11 +3752,19 @@ export class Checker {
     }
 
     fun check_binary(BinaryN* node) -> Type* {
+        // `+% -% *%` wrap on overflow; they are the plain operator without the
+        // check, so the tree records the plain one.
+        if node.op.len == 2 && this.a.at(node.op.off + 1) == '%' {
+            u8 c0 = this.a.at(node.op.off)
+            if c0 == '+' || c0 == '-' || c0 == '*' {
+                node.op = Str{ off: node.op.off, len: 1 }
+            }
+        }
         Node self = Node.Binary(node)
         Type* a = this.error_type()
-        if !is_none(node.lhs) { a = this.check_expr(node.lhs) }
+        if !is_none(node.lhs) { a = this.check_at(&node.lhs) }
         Type* b = this.error_type()
-        if !is_none(node.rhs) { b = this.check_expr(node.rhs) }
+        if !is_none(node.rhs) { b = this.check_at(&node.rhs) }
         String op = this.str(node.op)
 
         if !is_null(a) && a.kind == KClass {
@@ -3187,9 +3829,9 @@ export class Checker {
     fun check_equality(BinaryN* node) -> Type* {
         Node self = Node.Equality(node)
         Type* a = this.error_type()
-        if !is_none(node.lhs) { a = this.check_expr(node.lhs) }
+        if !is_none(node.lhs) { a = this.check_at(&node.lhs) }
         Type* b = this.error_type()
-        if !is_none(node.rhs) { b = this.check_expr(node.rhs) }
+        if !is_none(node.rhs) { b = this.check_at(&node.rhs) }
         String op = this.str(node.op)
         if !a.is_error() && !b.is_error() {
             Type* ad = this.enum_underlying(a)
@@ -3232,10 +3874,15 @@ export class Checker {
 
     fun check_logical(BinaryN* node) -> Type* {
         Node self = Node.Logical(node)
+        Vector<String> proven = Vector<String>()
+        this.collect_non_null(node.lhs, this.a.eq(node.op, "&&"), &proven)
         Type* a = this.error_type()
-        if !is_none(node.lhs) { a = this.check_expr(node.lhs) }
+        if !is_none(node.lhs) { a = this.check_at(&node.lhs) }
+        this.push_scope()
+        this.set_non_null(&proven)
         Type* b = this.error_type()
-        if !is_none(node.rhs) { b = this.check_expr(node.rhs) }
+        if !is_none(node.rhs) { b = this.check_at(&node.rhs) }
+        this.pop_scope()
         if !this.logical_operand(a) || !this.logical_operand(b) {
             String op = this.str(node.op)
             String m = concat("logical operator '", op.cstr())
@@ -3249,9 +3896,9 @@ export class Checker {
     fun check_shift(BinaryN* node) -> Type* {
         Node self = Node.Shift(node)
         Type* a = this.error_type()
-        if !is_none(node.lhs) { a = this.check_expr(node.lhs) }
+        if !is_none(node.lhs) { a = this.check_at(&node.lhs) }
         Type* b = this.error_type()
-        if !is_none(node.rhs) { b = this.check_expr(node.rhs) }
+        if !is_none(node.rhs) { b = this.check_at(&node.rhs) }
         String op = this.str(node.op)
         if !a.is_error() && !a.is_integer() {
             String m = concat("shift operator '", op.cstr())
@@ -3322,7 +3969,7 @@ export class Checker {
     // bare name to put in quotes.
     fun check_argument(CallN* node, i64 i, Type* pt, String* what, bool quoted) -> void {
         Type* at = this.error_type()
-        if !is_none(node.args.get(i)) { at = this.check_expr(node.args.get(i)) }
+        if !is_none(node.args.get(i)) { at = this.check_at(node.args.get_ptr(i)) }
         at = this.coerce_to_closure(node.args.get_ptr(i), pt, at)
         Node arg = node.args.get(i)
         if !is_null(at) && !is_null(pt) && !at.is_error() && !pt.is_error() &&
@@ -3349,6 +3996,102 @@ export class Checker {
     fun coerce_to_closure(Node* slot, Type* expected, Type* actual) -> Type* {
         Node cur = Node.NoNode
         unsafe { cur = ~slot }
+        // An `inout T` parameter takes a variable of the caller's, by reference.
+        if !is_none(cur) && !is_null(expected) && !is_null(actual) && expected.kind == KPointer &&
+           expected.is_ref && !actual.is_error() && !type_equals(expected, actual) {
+            if !this.is_assignable(expected.element, actual, cur) || !type_equals(expected.element, actual) {
+                return actual
+            }
+            if !this.is_lvalue(cur) {
+                String m = text_string("an inout parameter needs a variable, not a value")
+                this.emit("E2033", &m, cur, "store the value in a local first; the function may change it")
+                return expected
+            }
+            switch this.borrowed_write_root(cur) {
+                Ident(bid) => {
+                    String bn = this.str(bid.name)
+                    String m = concat("'", bn.cstr())
+                    m.append("' is borrowed read-only and cannot be passed as inout")
+                    this.emit("E2023", &m, cur, "declare that parameter `inout` too")
+                }
+                _ => {}
+            }
+            OperandN* addr = new OperandN()
+            addr.operand = cur
+            addr.for_inout = true
+            addr.range = range_of(cur)
+            unsafe { ~slot = Node.AddrOf(addr) }
+            return this.record(Node.AddrOf(addr), expected)
+        }
+        // `T? x = value` / `= null`: build the optional.
+        if !is_none(cur) && !is_null(expected) && !is_null(actual) && !actual.is_error() &&
+           is_optional(expected) && !type_equals(expected, actual) {
+            Type* payload = expected.element
+            bool has_value = false
+            Node value = Node.NoNode
+            if !this.is_null_type(actual) {
+                Type* inner = this.coerce_to_closure(slot, payload, actual)
+                unsafe { cur = ~slot }
+                if is_null(inner) || !this.is_assignable(payload, inner, cur) { return actual }
+                // A copy of an owning value, except `return local`, which moves it.
+                bool moves = false
+                if this.coercing_return {
+                    switch cur {
+                        Ident(vid) => {
+                            String vn = this.str(vid.name)
+                            moves = !this.borrowed.has(vn.cstr())
+                        }
+                        _ => {}
+                    }
+                }
+                if !moves { this.reject_implicit_copy(cur, inner) }
+                value = cur
+                has_value = true
+            }
+            Range r = range_of(cur)
+            StructLitN* lit = new StructLitN()
+            String es = this.types.to_string(expected)
+            lit.type_name = this.a.add_text(es.cstr())
+            lit.range = r
+            if has_value { lit.fields.push(FieldValue{ name: this.a.add_text("__val"), value: value }) }
+            Node has = this.bool_node(has_value, r)
+            this.record(has, this.types.bool_t)
+            lit.fields.push(FieldValue{ name: this.a.add_text("__has"), value: has })
+            unsafe { ~slot = Node.StructLit(lit) }
+            return this.record(Node.StructLit(lit), expected)
+        }
+        // `Box<T> b = new T(...)`: a `[deref]` class whose constructor takes
+        // the T*, built from a fresh `new`, which it then owns.
+        if !is_null(expected) && !is_null(actual) && expected.kind == KClass && actual.kind == KPointer &&
+           is_new(cur) {
+            for i in 0..this.result.classes.len() {
+                ClassInfo* ci = this.result.classes.get(i)
+                if !ci.name.equals(expected.name.cstr()) { skip }
+                if ci.deref_field.len() == 0 || ci.ctor_params.len() != 1 ||
+                   !type_equals(ci.ctor_params.get(0), actual) {
+                    break
+                }
+                Range r = range_of(cur)
+                CallN* call = new CallN()
+                i64 oi = this.class_origin.find(ci.name.cstr())
+                if oi >= 0 {
+                    i64 k = this.class_origin.value(oi)
+                    String* tn = this.class_origin_tmpl.get_ptr(k)
+                    call.callee = this.ident_node(tn.cstr(), r)
+                    Vector<String>* targs = this.class_origin_args.get_ptr(k)
+                    for g in 0..targs.len() {
+                        String* ga = targs.get_ptr(g)
+                        call.generic_args.push(this.a.add_text(ga.cstr()))
+                    }
+                } else {
+                    call.callee = this.ident_node(ci.name.cstr(), r)
+                }
+                call.range = r
+                call.args.push(cur)
+                unsafe { ~slot = Node.Call(call) }
+                return this.check_at(slot)
+            }
+        }
         if is_none(cur) || is_null(expected) || is_null(actual) || expected.kind != KClosure ||
            actual.kind != KFunction || is_null(expected.element) || !type_equals(expected.element, actual) {
             return actual
@@ -3506,7 +4249,10 @@ export class Checker {
                 _ => {}
             }
             Type* at = no_type()
-            if !is_none(arg) { at = this.check_expr(arg) }
+            if !is_none(arg) {
+                at = this.check_at(node.args.get_ptr(i))
+                arg = node.args.get(i)
+            }
             this.unify(tmpl, &sp, at, literal, &bound, &from_literal, &conflict)
         }
         if conflict.len() > 0 {
@@ -3637,7 +4383,8 @@ export class Checker {
                         _ => {}
                     }
                     if !module_object && this.has_function(name.cstr()) {
-                        Type* obj_type = this.check_expr(m.object)
+                        Type* obj_type = this.check_at(&m.object)
+                        if this.deref_smart_pointer(m, &name) { obj_type = this.check_at(&m.object) }
                         // A method of the object's class wins over a free function.
                         bool has_method = this.class_has_method(obj_type, &name)
                         if !is_null(obj_type) && !obj_type.is_error() && !has_method {
@@ -3650,7 +4397,7 @@ export class Checker {
             _ => {}
         }
 
-        for i in 0..node.args.len() { this.check_expr(node.args.get(i)) }
+        for i in 0..node.args.len() { this.check_at(node.args.get_ptr(i)) }
 
         // `E.Variant(args)`: sum-type construction.
         switch node.callee {
@@ -3677,8 +4424,8 @@ export class Checker {
                         this.emit("E2008", &msg, self, "")
                     } else {
                         for i in 0..node.args.len() {
+                            Type* at = this.check_at(node.args.get_ptr(i))
                             Node arg = node.args.get(i)
-                            Type* at = this.check_expr(arg)
                             Type* pt = variant.payload.get(i)
                             if !is_null(at) && !is_null(pt) && !at.is_error() && !pt.is_error() &&
                                !this.is_assignable(pt, at, arg) {
@@ -3706,7 +4453,7 @@ export class Checker {
         }
 
         if name.len() == 0 {
-            if !is_none(node.callee) { this.check_expr(node.callee) }
+            if !is_none(node.callee) { this.check_at(&node.callee) }
             return this.record(self, this.error_type())
         }
 
@@ -3813,14 +4560,25 @@ export class Checker {
                         _ => {}
                     }
                     if !checked_plain {
-                        if !is_scope_path(m.object) { obj_type = this.check_expr(m.object) }
+                        if !is_scope_path(m.object) { obj_type = this.check_at(&m.object) }
+                    }
+                    if !is_null(obj_type) && obj_type.kind == KClass && this.deref_smart_pointer(m, &name) {
+                        obj_type = this.check_at(&m.object)
+                    }
+                    if is_optional(obj_type) {
+                        String os = this.types.to_string(obj_type)
+                        String msg = concat("this may be null: it is a ", os.cstr())
+                        String h = concat("use `?.", name.cstr())
+                        h.append("(...)` to call it only when it is not null, `!!` to assert that it is not, or check `!= null` first")
+                        this.emit("E2030", &msg, m.object, h.cstr())
+                        return this.record(self, this.error_type())
                     }
                     Type* class_type = obj_type
                     if !is_null(class_type) && class_type.kind == KPointer && !is_null(class_type.element) {
                         class_type = class_type.element
                     }
                     if !is_null(class_type) && class_type.kind == KClass {
-                        this.check_expr(m.object)
+                        this.check_at(&m.object)
                         for i in 0..this.result.classes.len() {
                             ClassInfo* ci = this.result.classes.get(i)
                             if !ci.name.equals(class_type.name.cstr()) { skip }
@@ -3844,7 +4602,7 @@ export class Checker {
                         }
                     }
                     if !m.is_scope && !is_scope_path(m.object) && this.has_function(name.cstr()) {
-                        obj_type = this.check_expr(m.object)
+                        obj_type = this.check_at(&m.object)
                         if !is_null(obj_type) && !obj_type.is_error() {
                             Type* out = no_type()
                             if this.try_ufcs(node, m, &name, obj_type, &out) { return out }
@@ -4023,6 +4781,49 @@ export class Checker {
                 this.check_argument(node, i, param_types.get(i), name, true)
             }
         }
+        // `[send(T, ...)]`: those type arguments move to another thread.
+        for ai in 0..tmpl.attrs.len() {
+            Attr at = tmpl.attrs.get(ai)
+            if !this.a.eq(at.name, "send") { skip }
+            String list = this.str(at.value)
+            i64 pos = 0
+            while pos <= list.len() {
+                i64 comma = 0 - 1
+                i64 k = pos
+                while k < list.len() {
+                    if list.byte_at(k) == ',' {
+                        comma = k
+                        break
+                    }
+                    k++
+                }
+                i64 end = list.len()
+                if comma >= 0 { end = comma }
+                String g = sub(&list, pos, end)
+                if comma < 0 {
+                    pos = list.len() + 1
+                } else {
+                    pos = comma + 1
+                }
+                for gi in 0..tmpl.generic_params.len() {
+                    if !this.a.eq(tmpl.generic_params.get(gi), g.cstr()) { skip }
+                    Type* t = this.resolve(node.generic_args.get(gi), self)
+                    String why = String()
+                    if !this.is_send_type(t, &why, 0) {
+                        String ts = this.types.to_string(t)
+                        String m = concat("'", name.cstr())
+                        m.append("' moves its ")
+                        m.append(g.cstr())
+                        m.append(" to another thread, and ")
+                        m.append(ts.cstr())
+                        m.append(" cannot go: ")
+                        m.append(why.cstr())
+                        this.emit("E2034", &m, self, "pass values the thread owns: numbers, structs, String, Vector, Box; not pointers, slices or Shared")
+                    }
+                }
+            }
+        }
+
         String mangled = mangle_generic_instance(name.cstr(), &type_args)
         bool exists = false
         for i in 0..this.result.instantiations.len() {
@@ -4112,7 +4913,7 @@ export class Checker {
     fun check_builtin(BuiltinN* node) -> Type* {
         Node self = Node.Builtin(node)
         Vector<Type*> arg_types = Vector<Type*>()
-        for i in 0..node.args.len() { arg_types.push(this.check_expr(node.args.get(i))) }
+        for i in 0..node.args.len() { arg_types.push(this.check_at(node.args.get_ptr(i))) }
         String bname = this.str(node.name)
         BuiltinSpec spec = builtin_spec(&bname)
         if spec.id == BUnknown {
@@ -4199,7 +5000,7 @@ export class Checker {
             deref.operand = node.args.get(0)
             deref.range = node.range
             node.lowered = Node.Deref(deref)
-            this.check_expr(node.lowered)
+            this.check_at(&node.lowered)
             return this.record(self, first.element)
         }
         if id == BPlace {
@@ -4246,6 +5047,19 @@ export class Checker {
         if is_null(t) || t.is_error() { return this.record(self, this.error_type()) }
         Range r = node.range
         Node src = node.args.get(0)
+        // An optional: `src?.(@clone(__it))`, its payload cloned when there.
+        if this.is_owning_type(t, 0) && is_optional(t) {
+            OptionalN* oe = new OptionalN()
+            oe.op = this.a.add_text("?.")
+            oe.subject = src
+            oe.binder = this.a.add_text("__it")
+            oe.body = clone_of(this.ident_node("__it", r), r, this.a)
+            oe.range = r
+            node.lowered = Node.Optional(oe)
+            Type* lt = this.check_at(&node.lowered)
+            if is_null(lt) || lt.is_error() { return this.record(self, this.error_type()) }
+            return this.record(self, t)
+        }
         if this.is_owning_type(t, 0) && t.kind != KClass {
             if t.kind == KStruct {
                 StructLitN* lit = new StructLitN()
@@ -4287,7 +5101,7 @@ export class Checker {
                 }
                 node.lowered = Node.Array(lit)
             }
-            Type* lt = this.check_expr(node.lowered)
+            Type* lt = this.check_at(&node.lowered)
             // An array literal is typed from its first element; it is t.
             if t.kind == KArray { this.record(node.lowered, t) }
             if !is_null(lt) && !lt.is_error() { return this.record(self, t) }
@@ -4327,7 +5141,7 @@ export class Checker {
             call.callee = member_of(src, this.a.add_text("clone"), r)
             call.range = r
             node.lowered = Node.Call(call)
-            this.check_expr(node.lowered)
+            this.check_at(&node.lowered)
         }
         return this.record(self, t)
     }
@@ -4335,7 +5149,7 @@ export class Checker {
     fun check_cast(CastN* node) -> Type* {
         Node self = Node.Cast(node)
         Type* from_t = this.error_type()
-        if !is_none(node.expr) { from_t = this.check_expr(node.expr) }
+        if !is_none(node.expr) { from_t = this.check_at(&node.expr) }
         Type* to = this.resolve(node.target_type, self)
         // Closures and objects are pointers underneath: making one from
         // anything else forges it (a later call jumps wherever its bits say).
@@ -4526,8 +5340,98 @@ export class Checker {
 
     fun check_address_of(OperandN* node) -> Type* {
         Node self = Node.AddrOf(node)
+        if node.for_inout {
+            Type* known = no_type()
+            if !is_none(node.operand) { known = this.type_of(node.operand) }
+            if is_null(known) { return this.record(self, this.error_type()) }
+            return this.record(self, this.types.ref_type(known))
+        }
+        if node.generic_args.len() > 0 {
+            // `&f<T>`: the instance of generic function f for T, as a func value.
+            String name = String()
+            switch node.operand {
+                Ident(oid) => name = this.str(oid.name)
+                _ => {}
+            }
+            i64 ti = this.generic_templates.find(name.cstr())
+            if ti < 0 {
+                String m = concat("'", name.cstr())
+                m.append("' is not a generic function")
+                this.emit("E2002", &m, self, "`&f<T>` takes the address of generic function f's instance for T")
+                return this.record(self, this.error_type())
+            }
+            FunctionN* tmpl = this.generic_templates.value(ti)
+            Vector<String> args = Vector<String>()
+            for i in 0..node.generic_args.len() {
+                String arg = this.str(node.generic_args.get(i))
+                for k in 0..this.current_subst.len() {
+                    Type* gt = this.current_subst.value(k)
+                    if is_null(gt) { skip }
+                    String* g = this.current_subst.key(k)
+                    String gs = this.types.to_string(gt)
+                    arg = substitute_spelling(&arg, g.cstr(), gs.cstr())
+                }
+                args.push(arg)
+            }
+            if this.current_subst.len() > 0 {
+                Vector<Str> stored = Vector<Str>()
+                for i in 0..args.len() {
+                    String* arg = args.get_ptr(i)
+                    stored.push(this.a.add_text(arg.cstr()))
+                }
+                node.generic_args = stored.clone()
+            }
+            if args.len() != tmpl.generic_params.len() {
+                String m = concat("wrong number of type arguments to generic function '", name.cstr())
+                m.append("': expected ")
+                m.append_int(tmpl.generic_params.len())
+                m.append(", got ")
+                m.append_int(args.len())
+                this.emit("E2008", &m, self, "")
+                return this.record(self, this.error_type())
+            }
+            Map<String> spellings = Map<String>()
+            for i in 0..tmpl.generic_params.len() {
+                String g = this.str(tmpl.generic_params.get(i))
+                String* arg = args.get_ptr(i)
+                spellings.set(g.cstr(), arg.clone())
+            }
+            Vector<Type*> param_types = Vector<Type*>()
+            Vector<String> param_names = Vector<String>()
+            for i in 0..tmpl.params.len() {
+                Param p = tmpl.params.get(i)
+                param_names.push(this.str(p.name))
+                String sp = this.substitute_fn(tmpl, &spellings, p.ty)
+                param_types.push(this.resolve_type(&sp, self))
+            }
+            Type* ret = this.types.void_t
+            if tmpl.return_type.len > 0 {
+                String rs = this.substitute_fn(tmpl, &spellings, tmpl.return_type)
+                ret = this.resolve_type(&rs, self)
+            }
+            String mangled = mangle_generic_instance(name.cstr(), &args)
+            bool exists = false
+            for i in 0..this.result.instantiations.len() {
+                GenericInstantiation* gi = this.result.instantiations.get(i)
+                if gi.mangled.equals(mangled.cstr()) { exists = true }
+            }
+            if !exists {
+                GenericInstantiation* inst = new GenericInstantiation()
+                inst.template_name = name.clone()
+                inst.template_decl = tmpl
+                inst.type_args = args.clone()
+                inst.mangled = mangled.clone()
+                inst.param_types = param_types.clone()
+                inst.param_names = param_names.clone()
+                inst.return_type = ret
+                inst.decl = clone_function(tmpl)
+                this.result.instantiations.push(inst)
+            }
+            node.instance_symbol = this.a.add_text(mangled.cstr())
+            return this.record(self, this.types.function_type(&param_types, ret))
+        }
         Type* t = this.error_type()
-        if !is_none(node.operand) { t = this.check_expr(node.operand) }
+        if !is_none(node.operand) { t = this.check_at(&node.operand) }
         if !this.is_lvalue(node.operand) {
             String m = text_string("operator '&' requires an addressable operand (lvalue)")
             this.emit("E2007", &m, self, "")
@@ -4538,8 +5442,14 @@ export class Checker {
 
     fun check_deref(OperandN* node) -> Type* {
         Node self = Node.Deref(node)
+        if node.via_inout {
+            Type* known = no_type()
+            if !is_none(node.operand) { known = this.type_of(node.operand) }
+            if is_null(known) || is_null(known.element) { return this.record(self, this.error_type()) }
+            return this.record(self, known.element)
+        }
         Type* t = this.error_type()
-        if !is_none(node.operand) { t = this.check_expr(node.operand) }
+        if !is_none(node.operand) { t = this.check_at(&node.operand) }
         if !this.in_unsafe {
             String m = text_string("pointer dereference requires an unsafe context")
             this.emit("E2013", &m, self, "wrap this in `unsafe { ... }` or mark the function unsafe(on)")
@@ -4559,6 +5469,16 @@ export class Checker {
 
     fun check_member(MemberN* node) -> Type* {
         Node self = Node.Member(node)
+        if node.optional_part != 0 {
+            Type* ot = no_type()
+            if !is_none(node.object) {
+                ot = this.type_of(node.object)
+                if is_null(ot) { ot = this.check_at(&node.object) }
+            }
+            if !is_optional(ot) { return this.record(self, this.error_type()) }
+            if node.optional_part == 3 { return this.record(self, this.types.bool_t) }
+            return this.record(self, ot.element)
+        }
         String member = String()
         switch node.property {
             Ident(p) => member = this.str(p.name)
@@ -4648,7 +5568,18 @@ export class Checker {
         }
 
         Type* obj = this.error_type()
-        if !is_none(node.object) { obj = this.check_expr(node.object) }
+        if !is_none(node.object) { obj = this.check_at(&node.object) }
+        if !want_size && !want_align && !is_none(node.object) && this.deref_smart_pointer(node, &member) {
+            obj = this.check_at(&node.object)
+        }
+        if is_optional(obj) && !want_size && !want_align {
+            String os = this.types.to_string(obj)
+            String msg = concat("this may be null: it is a ", os.cstr())
+            String h = concat("use `?.` to reach '", member.cstr())
+            h.append("' only when it is not null, `!!` to assert that it is not, or check `!= null` first")
+            this.emit("E2030", &msg, node.object, h.cstr())
+            return this.record(self, this.error_type())
+        }
 
         // `value.insize`: the value's own type, before the pointer auto-deref
         // (a pointer reports its own size). A real field of that name wins.
@@ -4773,8 +5704,8 @@ export class Checker {
     fun check_index(MemberN* node) -> Type* {
         Node self = Node.Member(node)
         Type* base = this.error_type()
-        if !is_none(node.object) { base = this.check_expr(node.object) }
-        if !is_none(node.property) { this.check_expr(node.property) }
+        if !is_none(node.object) { base = this.check_at(&node.object) }
+        if !is_none(node.property) { this.check_at(&node.property) }
         if !is_null(base) && !base.is_error() {
             if (base.kind == KPointer || base.kind == KText) && !this.in_unsafe {
                 String m = text_string("indexing through a pointer requires an unsafe context")
@@ -4806,9 +5737,12 @@ export class Checker {
         return this.record(self, this.error_type())
     }
 
-    fun check_slice_bound(Node b) -> void {
+    fun check_slice_bound(Node* slot) -> void {
+        Node b = Node.NoNode
+        unsafe { b = ~slot }
         if is_none(b) { return }
-        Type* t = this.check_expr(b)
+        Type* t = this.check_at(slot)
+        unsafe { b = ~slot }
         if !is_null(t) && !t.is_error() && !t.is_integer() {
             String m = text_string("slice bound must be an integer")
             String ts = this.types.to_string(t)
@@ -4820,9 +5754,9 @@ export class Checker {
     fun check_slice(SliceN* node) -> Type* {
         Node self = Node.Slice(node)
         Type* base = this.error_type()
-        if !is_none(node.object) { base = this.check_expr(node.object) }
-        this.check_slice_bound(node.start)
-        this.check_slice_bound(node.end)
+        if !is_none(node.object) { base = this.check_at(&node.object) }
+        this.check_slice_bound(&node.start)
+        this.check_slice_bound(&node.end)
         if is_null(base) || base.is_error() { return this.record(self, this.error_type()) }
         if base.kind == KSlice || base.kind == KArray {
             return this.record(self, this.types.slice_type(base.element))
@@ -4856,9 +5790,9 @@ export class Checker {
 
     fun check_interpolation(StringN* node) -> void {
         for i in 0..node.expr_parts.len() {
+            if is_none(node.expr_parts.get(i)) { skip }
+            Type* t = this.check_at(node.expr_parts.get_ptr(i))
             Node part = node.expr_parts.get(i)
-            if is_none(part) { skip }
-            Type* t = this.check_expr(part)
             if is_null(t) || t.is_error() { skip }
             if !this.is_formattable(t) && !this.already_errored(part) {
                 String ts = this.types.to_string(t)
@@ -5435,4 +6369,16 @@ export fun analyze(Types* t, Arena* a, ProgramN* program, Imports* imp, SemaResu
     result.module_name = a.copy(program.module_name)
     Checker c = Checker(t, a, result, diags)
     c.run(program, imp)
+}
+
+fun no_binary() -> BinaryN* {
+    unsafe { return cast<BinaryN*>(0) }
+}
+
+fun no_optional() -> OptionalN* {
+    unsafe { return cast<OptionalN*>(0) }
+}
+
+fun no_class_info() -> ClassInfo* {
+    unsafe { return cast<ClassInfo*>(0) }
 }

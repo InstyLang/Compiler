@@ -1,0 +1,56 @@
+module main
+
+// Shared<T>/Weak<T>: counted owners, weak upgrade after the last drop,
+// owning optionals and @clone.
+
+import std::shared
+import std::string
+
+i32 dropped = 0
+
+class Node {
+    i32 value
+    constructor(i32 v) { this.value = v }
+    destructor() -> void { dropped = dropped + 1 }
+}
+
+fun owningOpt(bool b) -> String? {
+    if !b { return null }
+    String s = String()
+    s.append("hey")
+    return s
+}
+
+fun main() -> i32 {
+    Weak<Node> w = Weak<Node>()
+    if true {
+        Shared<Node> a = new Node(10)
+        Shared<Node> b = a.clone()
+        b.value = 20
+        if a.value != 20 { return 1 }
+        if a.owners() != 2 { return 2 }
+        w = a.weak()
+        Shared<Node>? g = w.get()
+        if g == null { return 3 }
+        if g!!.value != 20 { return 4 }
+        if a.owners() != 3 { return 5 }
+    }
+    if dropped != 1 { return 6 }
+    if w.alive() { return 7 }
+    if w.get() != null { return 8 }
+
+    String? s = owningOpt(true)
+    String? t = owningOpt(false)
+    i64 n = s?.len() ?: -1
+    i64 m = t?.len() ?: -1
+    if n != 3 { return 9 }
+    if m != -1 { return 10 }
+    String u = owningOpt(true) ?: String()
+    if u.len() != 3 { return 11 }
+    String? c = @clone(s)
+    if c?.len() != 3 { return 12 }
+    if s != null {
+        if s.len() != 3 { return 13 }
+    }
+    return 42
+}

@@ -32,6 +32,7 @@ export enum TK : u8 {
     TCompoundAssign, TPlusPlus, TMinusMinus, TPlus, TMinus, TStar, TSlash,
     TPercent, TAmp, TPipe, TCaret, TTilde, TBang, TLt, TGt, TLe, TGe, TEqEq,
     TNotEq, TAmpAmp, TPipePipe, TShl, TShr, TAt, THash, TDollar,
+    TQuestion, TQuestionDot, TQuestionColon,
     // The verbatim body of an `asm( ... )` block.
     TAsmBody,
 
@@ -689,6 +690,18 @@ class Lexer {
             return
         }
 
+        // `+%` `-%` `*%`: the wrapping operators, lexed as the plain operator's
+        // token with the two-character spelling.
+        if (c == '+' || c == '-' || c == '*') && n == '%' && this.peek(2) != '=' {
+            this.take()
+            this.take()
+            TK wk = TStar
+            if c == '+' { wk = TPlus }
+            if c == '-' { wk = TMinus }
+            this.emit(wk, v, start, line, column)
+            return
+        }
+
         TK two = TInvalid
         if c == '-' && n == '>' {
             two = TArrow
@@ -722,6 +735,10 @@ class Lexer {
             two = TColonColon
         } else if c == '.' && n == '.' {
             two = TDotDot
+        } else if c == '?' && n == '.' {
+            two = TQuestionDot
+        } else if c == '?' && n == ':' {
+            two = TQuestionColon
         }
         if two != TInvalid {
             this.take()
@@ -770,6 +787,7 @@ fun single_kind(u8 c) -> TK {
     if c == '@' { return TAt }
     if c == '#' { return THash }
     if c == '$' { return TDollar }
+    if c == '?' { return TQuestion }
     return TInvalid
 }
 
@@ -864,6 +882,9 @@ export fun tk_name(TK k) -> text {
         TAt => return "At"
         THash => return "Hash"
         TDollar => return "Dollar"
+        TQuestion => return "Question"
+        TQuestionDot => return "QuestionDot"
+        TQuestionColon => return "QuestionColon"
         TAsmBody => return "AsmBody"
         TNewline => return "Newline"
         TEndOfFile => return "EndOfFile"

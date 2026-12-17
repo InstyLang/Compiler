@@ -40,6 +40,9 @@ struct Type {
 
     TypeRef element = nullptr;
     bool isVolatile = false;
+    // A pointer that is an `inout` parameter: read and written as the T it
+    // points at, passed a variable of the caller's.
+    bool isRef = false;
 
     int64_t arrayLength = 0;
 
@@ -81,11 +84,17 @@ public:
     TypeRef intType(int bitWidth, bool isSigned);
     TypeRef floatType(int bitWidth);
     TypeRef pointerType(TypeRef element, bool isVolatile = false);
+    TypeRef refType(TypeRef element);
     TypeRef arrayType(TypeRef element, int64_t length);
     TypeRef sliceType(TypeRef element);
     TypeRef functionType(const std::vector<TypeRef>& params, TypeRef returnType);
     TypeRef tupleType(const std::vector<TypeRef>& elements);
     TypeRef namedType(Kind kind, const std::string& name);
+    // `T?`: a struct `{ T __val; bool __has }` named `name`, with element T.
+    TypeRef optionalType(TypeRef element, const std::string& name);
+    static bool isOptional(TypeRef t) {
+        return t && t->kind == Kind::Struct && t->element != nullptr;
+    }
 
     TypeRef fromString(const std::string& spelling);
 

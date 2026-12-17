@@ -3,6 +3,8 @@ module main
 // Generated: destructor order of owning class values through nested
 // scopes, loops with break/skip, early returns, temporaries,
 // reassignment and by-value returns (log = log * 131 + id).
+// Hashes wrap, so overflow checks are off:
+// flags: --no-overflow-check
 
 i64 log = 0
 i64 live = 0

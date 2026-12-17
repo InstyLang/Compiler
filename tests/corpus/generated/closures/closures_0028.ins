@@ -2,6 +2,8 @@ module main
 
 // Generated: closures capturing copies of locals (expression and block
 // bodies), and non-capturing lambdas passed as func<> values.
+// Hashes wrap, so overflow checks are off:
+// flags: --no-overflow-check
 
 type Op = func<(i64, i64) -> i64>
 

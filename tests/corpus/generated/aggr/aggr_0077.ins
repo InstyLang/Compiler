@@ -2,6 +2,8 @@ module main
 
 // Generated: struct/array value semantics (copies, by-value calls),
 // pointers and slices that alias, nested and array fields.
+// Hashes wrap, so overflow checks are off:
+// flags: --no-overflow-check
 
 struct P {
     i64 x,

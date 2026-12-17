@@ -1,0 +1,10 @@
+module main
+
+// expect-error: E2033
+
+fun bump(inout i32 n) -> void { n = n + 1 }
+
+fun main() -> i32 {
+    bump(3)
+    return 0
+}

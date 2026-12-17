@@ -570,6 +570,18 @@ void Lexer::lexOperator(std::vector<Token>& out) {
         return;
     }
 
+    // `+%` `-%` `*%`: the wrapping operators. They lex as the plain operator's
+    // token with the two-character spelling, which becomes the node's op.
+    if ((c == '+' || c == '-' || c == '*') && n == '%' && peek(2) != '=') {
+        std::string text;
+        text.push_back(advance());
+        text.push_back(advance());
+        out.push_back(makeToken(c == '+' ? TokenType::Plus
+                                : c == '-' ? TokenType::Minus : TokenType::Star,
+                                std::move(text), startOffset, startLine, startColumn));
+        return;
+    }
+
     TokenType twoType = TokenType::Invalid;
     bool two = true;
     if (c == '-' && n == '>') twoType = TokenType::Arrow;
@@ -591,6 +603,8 @@ void Lexer::lexOperator(std::vector<Token>& out) {
     else if (c == '>' && n == '>') twoType = TokenType::Shr;
     else if (c == ':' && n == ':') twoType = TokenType::ColonColon;
     else if (c == '.' && n == '.') twoType = TokenType::DotDot;
+    else if (c == '?' && n == '.') twoType = TokenType::QuestionDot;
+    else if (c == '?' && n == ':') twoType = TokenType::QuestionColon;
     else two = false;
 
     if (two) {
@@ -630,6 +644,7 @@ void Lexer::lexOperator(std::vector<Token>& out) {
         case '@': oneType = TokenType::At; break;
         case '#': oneType = TokenType::Hash; break;
         case '$': oneType = TokenType::Dollar; break;
+        case '?': oneType = TokenType::Question; break;
         default: oneType = TokenType::Invalid; break;
     }
 

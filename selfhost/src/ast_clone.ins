@@ -95,6 +95,17 @@ fun clone_body(BodyN* n) -> BodyN* {
     BodyN* out = new BodyN()
     out.range = n.range
     out.body = clone_list(&n.body)
+    out.unchecked = n.unchecked
+    return out
+}
+
+fun clone_optional(OptionalN* n) -> OptionalN* {
+    OptionalN* out = new OptionalN()
+    out.range = n.range
+    out.op = n.op
+    out.subject = clone_node(n.subject)
+    out.body = clone_node(n.body)
+    out.binder = n.binder
     return out
 }
 
@@ -108,6 +119,7 @@ fun clone_operand(OperandN* n) -> OperandN* {
     OperandN* out = new OperandN()
     out.range = n.range
     out.operand = clone_node(n.operand)
+    for i in 0..n.generic_args.len() { out.generic_args.push(n.generic_args.get(i)) }
     return out
 }
 
@@ -282,6 +294,7 @@ export fun clone_node(Node node) -> Node {
         }
         AddrOf(n) => return Node.AddrOf(clone_operand(n))
         Deref(n) => return Node.Deref(clone_operand(n))
+        Optional(n) => return Node.Optional(clone_optional(n))
         Member(n) => {
             MemberN* out = new MemberN()
             out.range = n.range

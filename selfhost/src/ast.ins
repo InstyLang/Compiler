@@ -183,7 +183,8 @@ export enum Node {
     Class(ClassN*),
     CompIf(CompIfN*),
     TypeAlias(TypeAliasN*),
-    Destructure(DestructN*)
+    Destructure(DestructN*),
+    Optional(OptionalN*)
 }
 
 export fun is_none(Node n) -> bool {
@@ -326,9 +327,11 @@ export class CondBodyN {
 export class BodyN {
     Range range
     Vector<Node> body
+    bool unchecked      // an `unchecked { }` block (Unsafe only)
     constructor() {
         this.range = no_range()
         this.body = Vector<Node>()
+        this.unchecked = false
     }
 }
 
@@ -514,9 +517,35 @@ export class CastN {
 export class OperandN {
     Range range
     Node operand
+    Vector<Str> generic_args   // `&f<T>` (AddrOf only)
+    // Set by sema: a Deref reading an `inout` parameter, an AddrOf passing a
+    // variable as one, and the instance `&f<T>` names.
+    bool via_inout
+    bool for_inout
+    Str instance_symbol
     constructor() {
         this.range = no_range()
         this.operand = Node.NoNode
+        this.generic_args = Vector<Str>()
+        this.via_inout = false
+        this.for_inout = false
+        this.instance_symbol = no_str()
+    }
+}
+
+// `x!!`, `x?.rest` (binder `__it` stands for x's value in body) and `x ?: y`.
+export class OptionalN {
+    Range range
+    Str op
+    Node subject
+    Node body
+    Str binder
+    constructor() {
+        this.range = no_range()
+        this.op = no_str()
+        this.subject = Node.NoNode
+        this.body = Node.NoNode
+        this.binder = no_str()
     }
 }
 
@@ -526,12 +555,16 @@ export class MemberN {
     Node property
     bool computed
     bool is_scope
+    // Set by sema: 1 a smart-cast read, 2 `!!` (both the payload `__val`),
+    // 3 the `__has` flag of an optional.
+    i64 optional_part
     constructor() {
         this.range = no_range()
         this.object = Node.NoNode
         this.property = Node.NoNode
         this.computed = false
         this.is_scope = false
+        this.optional_part = 0
     }
 }
 
@@ -828,6 +861,7 @@ export fun node_addr(Node n) -> u64 {
             CompIf(p) => return cast<u64>(p)
             TypeAlias(p) => return cast<u64>(p)
             Destructure(p) => return cast<u64>(p)
+            Optional(p) => return cast<u64>(p)
         }
     }
     return 0
@@ -883,6 +917,7 @@ export fun range_of(Node n) -> Range {
         CompIf(p) => return p.range
         TypeAlias(p) => return p.range
         Destructure(p) => return p.range
+        Optional(p) => return p.range
     }
     return no_range()
 }

@@ -1,0 +1,9 @@
+module main
+
+// A T? is not a T until it is checked.
+// expect-error: E2030
+
+fun main() -> i32 {
+    i32? o = null
+    return o.foo()
+}

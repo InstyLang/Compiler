@@ -334,7 +334,7 @@ private:
     // expressions: evaluate into a fresh virtual register, return its id
     VReg selExpr(const AST::NodePtr& expr);
     VReg selBinary(const std::string& op, const AST::NodePtr& l, const AST::NodePtr& r,
-                   Types::TypeRef resultTy);
+                   Types::TypeRef resultTy, bool checkOverflow = false);
     VReg selShift(const AST::ShiftOperationExpr& sh);
     VReg selUnary(const AST::UnaryExpr& un);
     // Short-circuit logical && / || via a result stack slot + control flow.
@@ -546,6 +546,17 @@ private:
     // UGE (idx >= len; unsigned, so a negative signed index also fails); slice
     // range checks use UGT. Only emitted under `--bounds-check`.
     void emitBoundsTrap(VReg a, VReg b, Cond trapCond);
+    // Null safety: `x!!` / `x?.rest` / `x ?: y`, the result written at `dest`
+    // (kInvalidVReg for a void `?.`).
+    void selOptionalInto(const AST::OptionalExpr& oe, VReg dest);
+    // Stores `value` (of a type assignable to `ty`) at dest + off: built in
+    // place when it is a fresh aggregate, copied otherwise.
+    bool emitStoreValueAt(Types::TypeRef ty, const AST::NodePtr& value, VReg dest,
+                          std::int64_t off);
+    // Destroys and forgets the temporaries registered since `mark`.
+    void flushTemporariesFrom(std::size_t mark);
+    // Traps (ud2) when `res`, the result of `lv mop rv` at width `w`, overflowed.
+    void emitOverflowTrap(MOpcode mop, VReg lv, VReg rv, VReg res, unsigned w, bool isSigned);
     // Byte size of the element a pointer/array/text refers to (1 for text).
     unsigned elementSizeOf(Types::TypeRef ptrLike) const;
 

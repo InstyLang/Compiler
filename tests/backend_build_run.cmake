@@ -13,8 +13,17 @@ if(NOT DEFINED INSTY_TARGET OR INSTY_TARGET STREQUAL "")
     set(INSTY_TARGET "x86_64_windows")
 endif()
 
+# A `// flags: ...` line in the fixture adds compiler flags (as tests/corpus/run.py).
+file(STRINGS "${SRC}" _flag_lines REGEX "^// flags: ")
+set(INSTY_FIXTURE_FLAGS)
+foreach(_l ${_flag_lines})
+    string(REGEX REPLACE "^// flags: " "" _f "${_l}")
+    separate_arguments(_fl UNIX_COMMAND "${_f}")
+    list(APPEND INSTY_FIXTURE_FLAGS ${_fl})
+endforeach()
+
 execute_process(
-    COMMAND "${INSTY}" ${INSTY_STD_FLAG} "--target" "${INSTY_TARGET}"
+    COMMAND "${INSTY}" ${INSTY_STD_FLAG} ${INSTY_FIXTURE_FLAGS} "--target" "${INSTY_TARGET}"
             "-O0" "-o" "${EXE}" "${SRC}"
     RESULT_VARIABLE build_rc
     OUTPUT_VARIABLE build_out

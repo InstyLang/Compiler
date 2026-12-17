@@ -333,11 +333,11 @@ export fun to_i64(text s) -> i64 {
         }
         i64 value = 0
         while is_digit(p[i]) {
-            value = value * 10 + cast<i64>(p[i] - 48)
+            value = value *% 10 +% cast<i64>(p[i] - 48)
             i = i + 1
         }
         if neg {
-            return 0 - value
+            return 0 -% value
         }
         return value
     }

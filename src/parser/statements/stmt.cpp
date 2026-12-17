@@ -63,6 +63,18 @@ AST::NodePtr Parser::parseTopLevel() {
 }
 
 AST::NodePtr Parser::parseStatement() {
+    // `unchecked { ... }`: a contextual keyword, so `unchecked` stays usable as
+    // a name everywhere else.
+    if (check(TokenType::Identifier) && current().value == "unchecked" &&
+        peek().type == TokenType::LBrace) {
+        const Token start = current();
+        advance();
+        auto node = std::make_shared<AST::UnsafeBlock>();
+        node->unchecked = true;
+        node->body = parseBlock();
+        fillRange(*node, start);
+        return node;
+    }
     switch (current().type) {
         case TokenType::KwIf:
             return parseIf();

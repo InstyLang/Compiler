@@ -89,7 +89,7 @@ export class String {
         // Work in unsigned magnitude so i64 min does not overflow on negation.
         u64 mag = 0
         if neg {
-            mag = cast<u64>(0 - value)
+            mag = cast<u64>(0 -% value)
         } else {
             mag = cast<u64>(value)
         }

@@ -40,7 +40,10 @@ struct CompilerConfig {
     bool multiboot2 = false;
     bool rawBinary = false;
     bool verbose = false;
-    bool boundsCheck = false;
+    // Slice/array indexing traps when out of range (`--no-bounds-check` off).
+    bool boundsCheck = true;
+    // Integer + - * and negation trap on overflow: -1 means "at -O0 only".
+    int overflowCheck = -1;
     // `--dump-mir`: print each function's Machine IR as the backend runs.
     bool dumpMir = false;
     int optLevel = 0;

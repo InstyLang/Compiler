@@ -2,6 +2,8 @@ module main
 
 // Generated: f64/f32 arithmetic and comparisons (bit-exact against
 // IEEE-754) and float<->integer conversions.
+// Hashes wrap, so overflow checks are off:
+// flags: --no-overflow-check
 
 fun e0(f64 a, f64 b, f64 c, f64 d) -> f64 {
     f64 r = b

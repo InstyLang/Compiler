@@ -82,7 +82,7 @@ export fun writeI64(i64 fd, i64 value) -> bool {
     u64 m = cast<u64>(n)
     if n < 0 {
         neg = true
-        m = cast<u64>(0) - m
+        m = cast<u64>(0) -% m
     }
     unsafe {
         while m > 0 && pos >= 0 {

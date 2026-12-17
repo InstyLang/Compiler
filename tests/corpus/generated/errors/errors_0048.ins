@@ -1,6 +1,8 @@
 module main
 
 // expect-error: E2019
+// Hashes wrap, so overflow checks are off:
+// flags: --no-overflow-check
 
 type Op = func<(Op) -> i64>
 fun f(Op x) -> i64 { return 0 }

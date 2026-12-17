@@ -43,6 +43,9 @@ export class Type {
     bool is_signed
     Type* element                        // pointer, array, slice; closure: its func
     bool is_volatile
+    // A pointer that is an `inout` parameter: read and written as the T it
+    // points at.
+    bool is_ref
     i64 array_length
     String name                          // struct, enum, class, generic
     Vector<Type*> params                 // function parameters, tuple elements
@@ -57,6 +60,7 @@ export class Type {
             this.return_type = cast<Type*>(0)
         }
         this.is_volatile = false
+        this.is_ref = false
         this.array_length = 0
         this.name = String()
         this.params = Vector<Type*>()
@@ -78,6 +82,11 @@ export fun is_null(Type* t) -> bool {
     unsafe { return cast<u64>(t) == 0 }
 }
 
+// `T?`: a struct `{ T __val; bool __has }` whose element is T.
+export fun is_optional(Type* t) -> bool {
+    return !is_null(t) && t.kind == KStruct && !is_null(t.element)
+}
+
 fun same_name(String* a, String* b) -> bool {
     return a.equals(b.cstr())
 }
@@ -92,7 +101,8 @@ export fun type_equals(Type* a, Type* b) -> bool {
     switch a.kind {
         KInt => return a.bit_width == b.bit_width && a.is_signed == b.is_signed
         KFloat => return a.bit_width == b.bit_width
-        KPointer => return a.is_volatile == b.is_volatile && type_equals(a.element, b.element)
+        KPointer => return a.is_volatile == b.is_volatile && a.is_ref == b.is_ref &&
+                           type_equals(a.element, b.element)
         KSlice => return type_equals(a.element, b.element)
         KArray => return a.array_length == b.array_length && type_equals(a.element, b.element)
         KStruct | KEnum | KClass | KGeneric => return same_name(&a.name, &b.name)
@@ -234,6 +244,29 @@ export class Types {
         t.element = element
         t.is_volatile = vol
         return this.intern(t)
+    }
+
+    fun ref_type(Type* element) -> Type* {
+        Type* t = new Type(KPointer)
+        t.element = element
+        t.is_ref = true
+        return this.intern(t)
+    }
+
+    // TypeContext::optionalType: the struct named `name`, element T.
+    fun optional_type(Type* element, text name) -> Type* {
+        for i in 0..this.pool.len() {
+            Type* t = this.pool.get(i)
+            if t.kind == KStruct && t.name.equals(name) {
+                t.element = element
+                return t
+            }
+        }
+        Type* t = new Type(KStruct)
+        t.name.append(name)
+        t.element = element
+        this.pool.push(t)
+        return t
     }
 
     fun array_type(Type* element, i64 length) -> Type* {
@@ -527,8 +560,13 @@ export class Types {
                 out.append_int(t.bit_width)
             }
             KPointer => {
-                this.append_type(out, t.element)
-                out.push('*')
+                if t.is_ref {
+                    out.append("inout ")
+                    this.append_type(out, t.element)
+                } else {
+                    this.append_type(out, t.element)
+                    out.push('*')
+                }
             }
             KArray => {
                 this.append_type(out, t.element)
@@ -540,7 +578,17 @@ export class Types {
                 this.append_type(out, t.element)
                 out.append("[]")
             }
-            KStruct | KEnum | KClass | KGeneric => out.append(t.name.cstr())
+            KStruct => {
+                if !is_null(t.element) {
+                    this.append_type(out, t.element)
+                    out.push('?')
+                } else if t.name.equals("__null") {
+                    out.append("null")
+                } else {
+                    out.append(t.name.cstr())
+                }
+            }
+            KEnum | KClass | KGeneric => out.append(t.name.cstr())
             KFunction => {
                 out.append("func<(")
                 for i in 0..t.params.len() {

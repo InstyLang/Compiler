@@ -1,6 +1,8 @@
 module main
 
 // expect-error: E2010
+// Hashes wrap, so overflow checks are off:
+// flags: --no-overflow-check
 
 fun f() -> void {
     return 5

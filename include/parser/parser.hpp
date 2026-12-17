@@ -81,7 +81,8 @@ public:
     AST::NodePtr parseAdditive();
     AST::NodePtr parseMultiplicative();
     AST::NodePtr parseUnary();
-    AST::NodePtr parsePostfix(AST::NodePtr base);
+    AST::NodePtr parsePostfix(AST::NodePtr base, bool inSafeChain = false);
+    AST::NodePtr parseElvis();
     AST::NodePtr parsePrimary();
     AST::NodePtr parseLambda();
     AST::NodeList parseArguments();

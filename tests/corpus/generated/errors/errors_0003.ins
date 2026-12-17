@@ -1,6 +1,8 @@
 module main
 
 // expect-error: E2008
+// Hashes wrap, so overflow checks are off:
+// flags: --no-overflow-check
 
 fun f(i64 a, i64 b) -> i64 { return a + b }
 fun main() -> i32 {

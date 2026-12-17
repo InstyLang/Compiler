@@ -1,0 +1,9 @@
+module main
+
+// expect-error: E2005
+
+fun main() -> i32 {
+    i32? o = null
+    i32 y = o
+    return y
+}

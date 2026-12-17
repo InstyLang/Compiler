@@ -1,7 +1,9 @@
 module main
 
 // Generated: integer expression trees over every width, at run
-// time (e*) and over constants (k*).
+// time (e*) and over constants (k*). They wrap, so overflow
+// checks are off:
+// flags: --no-overflow-check
 
 fun e0(u8 a, u8 b, u8 c, u8 d) -> u8 {
     u8 r = ((((cast<u8>(75) * c) + d) / ((((cast<u8>(54) - a) - (d | b)) & 15) + 1)) | (((cast<u8>(16) ^ 255) >> ((d ^ c) & 7)) - ((a % ((c & 15) + 1)) & (a - d))))

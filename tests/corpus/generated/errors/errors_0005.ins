@@ -1,6 +1,8 @@
 module main
 
 // expect-error: E2013
+// Hashes wrap, so overflow checks are off:
+// flags: --no-overflow-check
 
 fun [unsafe(on)] danger() -> i64 { return 1 }
 fun main() -> i32 {

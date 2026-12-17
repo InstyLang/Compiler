@@ -192,6 +192,7 @@ NodePtr cloneNode(const NodePtr& node) {
             const auto& n = static_cast<const UnsafeBlock&>(*node);
             auto out = make<UnsafeBlock>(n);
             out->body = cloneNodeList(n.body);
+            out->unchecked = n.unchecked;
             return out;
         }
         case NodeType::IntegerLiteral: {
@@ -243,6 +244,7 @@ NodePtr cloneNode(const NodePtr& node) {
             const auto& n = static_cast<const BinaryOperationExpr&>(*node);
             auto out = make<BinaryOperationExpr>(n);
             out->op = n.op;
+            out->wraps = n.wraps;
             out->lhs = cloneNode(n.lhs);
             out->rhs = cloneNode(n.rhs);
             return out;
@@ -298,11 +300,14 @@ NodePtr cloneNode(const NodePtr& node) {
             const auto& n = static_cast<const AddressOfExpr&>(*node);
             auto out = make<AddressOfExpr>(n);
             out->operand = cloneNode(n.operand);
+            out->genericArgs = n.genericArgs;
+            out->forInout = n.forInout;
             return out;
         }
         case NodeType::DereferenceExpr: {
             const auto& n = static_cast<const DereferenceExpr&>(*node);
             auto out = make<DereferenceExpr>(n);
+            out->viaInout = n.viaInout;
             out->operand = cloneNode(n.operand);
             return out;
         }
@@ -356,6 +361,17 @@ NodePtr cloneNode(const NodePtr& node) {
             out->initializer = cloneNode(n.initializer);
             out->arraySize = cloneNode(n.arraySize);
             out->arguments = cloneNodeList(n.arguments);
+            return out;
+        }
+        case NodeType::OptionalExpr: {
+            const auto& n = static_cast<const OptionalExpr&>(*node);
+            auto out = make<OptionalExpr>(n);
+            out->op = n.op;
+            out->subject = cloneNode(n.subject);
+            out->body = cloneNode(n.body);
+            out->binder = n.binder;
+            out->wrapBody = n.wrapBody;
+            out->moveOut = n.moveOut;
             return out;
         }
         case NodeType::DeleteExpression: {

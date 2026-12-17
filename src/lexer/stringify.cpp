@@ -91,6 +91,9 @@ std::string tokenTypeName(TokenType type) {
         case TokenType::At:              return "At";
         case TokenType::Hash:            return "Hash";
         case TokenType::Dollar:          return "Dollar";
+        case TokenType::Question:        return "Question";
+        case TokenType::QuestionDot:     return "QuestionDot";
+        case TokenType::QuestionColon:   return "QuestionColon";
         case TokenType::AsmBody:         return "AsmBody";
 
         case TokenType::Newline:         return "Newline";

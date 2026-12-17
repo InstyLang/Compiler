@@ -1,0 +1,39 @@
+// Insty standard library: box
+//
+// Box<T>: the single owner of a T on the heap. It is built from a `new`
+// (`Box<Node> b = new Node(1)`), frees what it holds when it goes out of scope,
+// and is never copied (move it, or clone what it holds). Members of T are
+// reached through it directly: `b.value`, `b.method()`.
+
+module box
+
+export class [deref(ptr), send(on)] Box<T> {
+    T* ptr
+
+    // Takes ownership of `p`, which must come from `new T`.
+    constructor(T* p) {
+        this.ptr = p
+    }
+
+    // A new Box holding a copy of this one's value.
+    fun clone() -> Box<T> {
+        unsafe {
+            T* copy = cast<T*>(@malloc(T.insize + 16, 16))
+            @memset(copy, 0, T.insize + 16)
+            u64* header = cast<u64*>(copy)
+            ~header = 1
+            ~(header + 1) = T.insize + 16
+            T* slot = cast<T*>(cast<u8*>(copy) + 16)
+            @place(slot, @clone(~this.ptr))
+            return Box<T>(slot)
+        }
+    }
+
+    destructor() -> void {
+        unsafe {
+            if this.ptr != cast<T*>(0) {
+                delete this.ptr
+            }
+        }
+    }
+}

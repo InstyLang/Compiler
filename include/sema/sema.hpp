@@ -48,6 +48,13 @@ struct ClassInfo {
     std::map<std::string, std::string> methodMangled;
     std::map<std::string, std::string> operatorMangled;
     bool isExported = false;
+    // `[deref(field)]`: a smart pointer (Box, Shared): a member the class does
+    // not have is looked up on what `field` (a T*) points at.
+    std::string derefField;
+    // `[send(on|off)]`: may (or may not) be moved to another thread whatever
+    // its fields say. Unset: decided from the fields.
+    bool sendSet = false;
+    bool send = false;
 };
 
 struct EnumInfo {
@@ -174,10 +181,15 @@ public:
                        const std::vector<GlobalInfo>& importedGlobals = {},
                        const std::vector<std::pair<std::string, std::string>>& importedTypeAliases = {});
 
+    // Integer `+ - *` and negation trap on overflow in this module's code
+    // (outside `unchecked { }` and the wrapping operators).
+    void setOverflowChecks(bool on) { overflowChecks_ = on; }
+
 private:
     class Impl;
     Types::TypeContext& types_;
     ErrorReporting::ErrorReporter* reporter_;
+    bool overflowChecks_ = false;
 };
 
 std::string mangleFunction(const std::string& moduleName, const std::string& functionName);

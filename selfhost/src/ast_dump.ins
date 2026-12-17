@@ -570,7 +570,11 @@ class Dumper {
                 this.end()
             }
             Unsafe(p) => {
-                this.head("UnsafeBlock", p.range)
+                if p.unchecked {
+                    this.head("UncheckedBlock", p.range)
+                } else {
+                    this.head("UnsafeBlock", p.range)
+                }
                 this.end()
                 this.list(ind, "body", &p.body)
             }
@@ -671,8 +675,19 @@ class Dumper {
             }
             AddrOf(p) => {
                 this.head("AddressOfExpr", p.range)
+                if p.generic_args.len() > 0 {
+                    this.strs("genericArgs", &p.generic_args)
+                }
                 this.end()
                 this.child(ind, "operand", p.operand)
+            }
+            Optional(p) => {
+                this.head("OptionalExpr", p.range)
+                this.str("op", p.op)
+                this.str("binder", p.binder)
+                this.end()
+                this.child(ind, "subject", p.subject)
+                this.child(ind, "body", p.body)
             }
             Deref(p) => {
                 this.head("DereferenceExpr", p.range)

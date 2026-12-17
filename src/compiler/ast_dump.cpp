@@ -151,7 +151,7 @@ public:
                 return;
             case NodeType::UnsafeBlock: {
                 auto& p = static_cast<const UnsafeBlock&>(*n);
-                line(indent, head("UnsafeBlock", *n));
+                line(indent, head(p.unchecked ? "UncheckedBlock" : "UnsafeBlock", *n));
                 list(indent, "body", p.body);
                 return;
             }
@@ -250,7 +250,9 @@ public:
             }
             case NodeType::AddressOfExpr: {
                 auto& p = static_cast<const AddressOfExpr&>(*n);
-                line(indent, head("AddressOfExpr", *n));
+                line(indent, head("AddressOfExpr", *n) +
+                                 (p.genericArgs.empty() ? std::string()
+                                                        : strs("genericArgs", p.genericArgs)));
                 child(indent, "operand", p.operand);
                 return;
             }
@@ -316,6 +318,13 @@ public:
                 child(indent, "initializer", p.initializer);
                 child(indent, "arraySize", p.arraySize);
                 list(indent, "arguments", p.arguments);
+                return;
+            }
+            case NodeType::OptionalExpr: {
+                auto& p = static_cast<const OptionalExpr&>(*n);
+                line(indent, head("OptionalExpr", *n) + str("op", p.op) + str("binder", p.binder));
+                child(indent, "subject", p.subject);
+                child(indent, "body", p.body);
                 return;
             }
             case NodeType::DeleteExpression: {

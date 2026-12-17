@@ -324,6 +324,10 @@ void Checker::declareClass(AST::ClassDeclaration* node) {
     cinfo.name = node->name;
     cinfo.isExported = node->isExported;
     cinfo.fields = fields;
+    for (const auto& a : node->attributes) {
+        if (a.name == "deref") cinfo.derefField = a.value.empty() ? "ptr" : a.value;
+        if (a.name == "send") { cinfo.sendSet = true; cinfo.send = a.value != "off"; }
+    }
 
     Types::TypeRef classType = types_.namedType(Types::Kind::Class, node->name);
     Types::TypeRef classPtr = types_.pointerType(classType);

@@ -195,7 +195,7 @@ export class StrIndex {
         unsafe {
             i64 i = 0
             while key[i] != 0 {
-                h = (h ^ cast<u64>(key[i])) * cast<u64>(1099511628211)
+                h = (h ^ cast<u64>(key[i])) *% cast<u64>(1099511628211)
                 i++
             }
         }
@@ -291,7 +291,7 @@ export class AddrMap {
     fun probe(u64 key) -> i64 {
         u64 mask = cast<u64>(this.keys.len() - 1)
         // Addresses are 16-byte aligned: mix before masking.
-        u64 h = (key >> 4) * cast<u64>(6364136223846793005)
+        u64 h = (key >> 4) *% cast<u64>(6364136223846793005)
         i64 i = cast<i64>((h >> 20) & mask)
         loop {
             u64 k = this.keys.get(i)
@@ -449,9 +449,15 @@ export class ClassInfo {
     Map<String> method_mangled
     Map<String> operator_mangled
     bool is_exported
+    String deref_field                   // `[deref(field)]`: a smart pointer
+    bool send_set                        // `[send(on|off)]` given
+    bool send
 
     constructor() {
         this.name = String()
+        this.deref_field = String()
+        this.send_set = false
+        this.send = false
         this.field_names = Vector<String>()
         this.field_types = Vector<Type*>()
         this.method_names = Vector<String>()
@@ -475,6 +481,9 @@ export class ClassInfo {
         out.method_mangled = this.method_mangled.copy()
         out.operator_mangled = this.operator_mangled.copy()
         out.is_exported = this.is_exported
+        out.deref_field = this.deref_field.clone()
+        out.send_set = this.send_set
+        out.send = this.send
         return out
     }
 }

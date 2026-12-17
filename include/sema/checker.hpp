@@ -19,6 +19,9 @@ namespace Sema {
 
 struct Scope {
     std::map<std::string, Types::TypeRef> vars;
+    // Optional locals known not to be null here (smart casts): reading one
+    // reads its payload.
+    std::set<std::string> nonNull;
     // Function-local `type` aliases declared in this scope, with whatever each
     // name meant before (empty optional: nothing), restored when it closes.
     std::vector<std::pair<std::string, std::optional<std::string>>> shadowedAliases;
@@ -95,6 +98,7 @@ public:
     Types::TypeRef checkIdentifier(AST::IdentifierExpr* node);
     Types::TypeRef checkUnary(AST::UnaryExpr* node);
     Types::TypeRef checkBinary(AST::BinaryOperationExpr* node);
+    Types::TypeRef checkBinaryTyped(AST::BinaryOperationExpr* node);
     Types::TypeRef checkEquality(AST::EqualityCheckExpr* node);
     Types::TypeRef checkLogical(AST::LogicalOperationExpr* node);
     Types::TypeRef checkShift(AST::ShiftOperationExpr* node);
@@ -121,6 +125,19 @@ public:
     Types::TypeRef checkAddressOf(AST::AddressOfExpr* node);
     Types::TypeRef checkDeref(AST::DereferenceExpr* node);
     Types::TypeRef checkMember(AST::MemberAccessExpr* node);
+    bool derefSmartPointer(AST::MemberAccessExpr* m, const std::string& member);
+    // Null safety (`T?`).
+    Types::TypeRef optionalOf(Types::TypeRef t, const AST::ExprAST* at);
+    Types::TypeRef nullType();
+    static bool isNullType(Types::TypeRef t);
+    bool isNullLiteral(const AST::NodePtr& n);
+    Types::TypeRef checkOptional(AST::NodePtr& slot);
+    bool rewriteNullCompare(AST::NodePtr& slot);
+    std::shared_ptr<AST::MemberAccessExpr> optionalPartOf(const AST::NodePtr& subject, int part);
+    void collectNonNull(const AST::NodePtr& cond, bool whenTrue, std::set<std::string>& out);
+    bool isSmartCast(const std::string& name) const;
+    void dropSmartCast(const std::string& name);
+    static bool blockLeaves(const AST::NodeList& body);
     Types::TypeRef checkIndex(AST::MemberAccessExpr* node);
     Types::TypeRef checkSlice(AST::SliceExpr* node);
     void checkInterpolation(AST::StringLiteral* node);
@@ -151,6 +168,7 @@ public:
     const AST::IdentifierExpr* borrowedWriteRoot(const AST::NodePtr& target) const;
     // A class that owns resources: it has a destructor, or a class field that
     // does. Its values may not be copied bitwise (see rejectImplicitCopy).
+    bool isSendType(Types::TypeRef t, std::string& why, int depth = 0) const;
     bool isOwningType(Types::TypeRef t, int depth = 0) const;
     // Reports E2024 when `value` (of type `t`) would copy an owning class out of
     // existing storage. Returns true when it reported.
@@ -159,6 +177,7 @@ public:
     void checkCloneSignature(const std::string& className, const AST::Method& m,
                              Types::TypeRef returnType, const AST::ExprAST* at);
 
+    void setOverflowChecks(bool on) { overflowChecks_ = on; }
     Types::TypeRef record(const AST::ExprAST* node, Types::TypeRef type);
     // Replaces `slot` (a child sema rewrote) with `replacement`, keeping the old
     // node alive in SemaResult::retainedNodes: its recorded types stay keyed by
@@ -199,6 +218,8 @@ private:
     std::map<std::string, AST::FunctionDeclaration*> genericTemplates_;
     std::map<std::string, AST::ClassDeclaration*> genericClassTemplates_;
     std::map<std::string, bool> instantiatedGenericClasses_;
+    // Instance name (`Box_Node`) -> its template and type arguments.
+    std::map<std::string, std::pair<std::string, std::vector<std::string>>> genericClassOrigin_;
     std::vector<PendingGenericMethod> pendingGenericMethods_;
     // Spelling of the generic instantiation whose body is being checked (e.g.
     // `Vector<String>`), named in its diagnostics; empty outside one.
@@ -230,6 +251,10 @@ private:
     std::set<std::string> borrowedParams_;
     Types::TypeRef currentReturn_ = nullptr;
     bool inUnsafe_ = false;
+    // Inside `unchecked { }`: no bounds or overflow checks are asked for.
+    bool inUnchecked_ = false;
+    bool coercingReturn_ = false;
+    bool overflowChecks_ = false;
 
     // Return-type inference for `auto`-return functions (used by lambdas): when
     // set, the returned values' types are unified into the return type. A

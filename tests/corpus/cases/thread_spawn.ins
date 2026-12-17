@@ -1,0 +1,48 @@
+module main
+
+// std::thread: spawn moves an owned value to a new thread; join.
+// targets: windows linux
+
+import std::thread
+import std::string
+import std::vec
+
+i64 total = 0
+
+fun addAll(Vector<i64> items) -> void {
+    i64 sum = 0
+    for i in 0..items.len() { sum = sum + items.get(i) }
+    unsafe { atomicFetchAdd<i64>(&total, sum) }
+}
+
+fun shout(String s) -> void {
+    s.append("!!")
+    unsafe { atomicFetchAdd<i64>(&total, cast<i64>(s.len())) }
+}
+
+fun churn(i64 n) -> void {
+    for i in 0..n {
+        String s = String()
+        s.append("abcdefghij")
+        Vector<i64> v = Vector<i64>()
+        v.push(i)
+    }
+}
+
+fun main() -> i32 {
+    Vector<i64> items = Vector<i64>()
+    for i in 1..11 { items.push(i) }          // 55
+    Thread a = spawn(&addAll, items)
+    String s = String()
+    s.append("hi")                            // +4 in thread
+    Thread b = spawn(&shout, s)
+    Thread c = spawn(&churn, cast<i64>(20000))
+    Thread d = spawn(&churn, cast<i64>(20000))
+    churn(20000)
+    a.join()
+    b.join()
+    c.join()
+    if s.len() != 2 { return 1 }
+    if items.len() != 10 { return 2 }
+    unsafe { return cast<i32>(atomicLoad<i64>(&total)) - 17 }   // 59-17 = 42 (d joins on drop)
+}

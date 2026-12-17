@@ -3,6 +3,8 @@ module main
 // Compound assignment and ++/-- desugar to `x = x op (v)`: same typing and
 // wrapping as the spelled-out form, on locals, fields, pointers, indexing,
 // globals and owning classes with operators.
+// They check wrapping, so overflow checks are off:
+// flags: --no-overflow-check
 
 import std::string
 

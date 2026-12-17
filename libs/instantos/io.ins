@@ -63,7 +63,7 @@ export fun print_int(i64 n) -> void {
         bool neg = false
         if n < 0 {
             neg = true
-            v = cast<u64>(0) - v
+            v = cast<u64>(0) -% v
         }
         if v == 0 {
             p[i] = 48

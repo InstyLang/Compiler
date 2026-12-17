@@ -3,6 +3,8 @@ module main
 // Generated: tagged unions with 0-3 payload fields of mixed widths,
 // constructed and dispatched through switch (block and expression
 // arms, default arms).
+// Hashes wrap, so overflow checks are off:
+// flags: --no-overflow-check
 
 fun b2i(bool b) -> i64 {
     if b { return 1 }

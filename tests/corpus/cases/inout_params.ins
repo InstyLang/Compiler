@@ -1,0 +1,30 @@
+module main
+
+// `inout` parameters change the caller's variable; the call passes a variable.
+
+import std::string
+
+struct P { i32 x, i32 y }
+
+fun bump(inout i32 n) -> void { n = n + 1 }
+fun moveP(inout P p, i32 d) -> void {
+    p.x = p.x + d
+    bump(p.y)
+}
+fun grow(inout String s) -> void { s.append("!") }
+fun twice(inout i32 n) -> void {
+    bump(n)
+    bump(n)
+}
+
+fun main() -> i32 {
+    i32 a = 1
+    bump(a)
+    twice(a)
+    P p = P{ x: 10, y: 20 }
+    moveP(p, 5)
+    String s = String()
+    s.append("hi")
+    grow(s)
+    return a + p.x + p.y - 1 + cast<i32>(s.len())   // 4 + 15 + 21 - 1 + 3
+}

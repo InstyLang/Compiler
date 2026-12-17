@@ -1,7 +1,9 @@
 module main
 
 // Generated: integer expression trees over every width, at run
-// time (e*) and over constants (k*).
+// time (e*) and over constants (k*). They wrap, so overflow
+// checks are off:
+// flags: --no-overflow-check
 
 fun e0(u64 a, u64 b, u64 c, u64 d) -> u64 {
     u64 r = (((a + cast<u64>(76)) * (cast<u64>(29) + c)) % ((((cast<u64>(124) << (a & 63)) + (b << (c & 63))) & 15) + 1))

@@ -1,0 +1,180 @@
+// Insty standard library: shared
+//
+// Shared<T>: a T on the heap with several owners, freed when the last one goes.
+// Built from a `new` (`Shared<Node> a = new Node(1)`); `a.clone()` is another
+// owner of the same T (not a copy of it). Members of T are reached through it
+// directly: `a.value`, `a.method()`.
+//
+// Weak<T>: a reference that does not keep the T alive, for back links (a child's
+// parent, an observer). `w.get()` is a Shared<T> while the T is still alive and
+// null after.
+//
+// The counts are atomic, but what a Shared points at is not locked: a Shared
+// cannot be sent to another thread (use std::sync's Sync<T> for that).
+
+module shared
+
+// The counts are atomic where threads exist; a wasm module has none.
+export fun shared_count_add(i64* p, i64 d) -> i64 {
+    unsafe {
+        #if @targetIs("wasm") {
+            i64 old = ~p
+            ~p = old + d
+            return old
+        } #else {
+            return atomicFetchAdd<i64>(p, d)
+        }
+    }
+}
+
+export fun shared_count_load(i64* p) -> i64 {
+    unsafe {
+        #if @targetIs("wasm") {
+            return ~p
+        } #else {
+            return atomicLoad<i64>(p)
+        }
+    }
+}
+
+export fun shared_count_cas(i64* p, i64 expected, i64 desired) -> bool {
+    unsafe {
+        #if @targetIs("wasm") {
+            if ~p != expected { return false }
+            ~p = desired
+            return true
+        } #else {
+            return atomicCompareExchange<i64>(p, expected, desired)
+        }
+    }
+}
+
+export class [deref(ptr), send(off)] Shared<T> {
+    T* ptr
+    i64* counts    // [0]: owners; [1]: weak references, plus one while owners remain
+
+    // Takes ownership of `p`, which must come from `new T`.
+    constructor(T* p) {
+        this.ptr = p
+        unsafe {
+            this.counts = cast<i64*>(0)
+            if p != cast<T*>(0) {
+                this.counts = cast<i64*>(@malloc(16, 8))
+                ~this.counts = 1
+                ~(this.counts + 1) = 1
+            }
+        }
+    }
+
+    // Another owner of the same T.
+    fun clone() -> Shared<T> {
+        unsafe {
+            Shared<T> other = Shared<T>(cast<T*>(0))
+            if this.counts != cast<i64*>(0) {
+                shared_count_add(this.counts, 1)
+            }
+            other.ptr = this.ptr
+            other.counts = this.counts
+            return other
+        }
+    }
+
+    // A weak reference to the same T.
+    fun weak() -> Weak<T> {
+        Weak<T> w = Weak<T>()
+        unsafe {
+            if this.counts != cast<i64*>(0) {
+                shared_count_add(this.counts + 1, 1)
+            }
+        }
+        w.ptr = this.ptr
+        w.counts = this.counts
+        return w
+    }
+
+    // How many Shared<T> own the T.
+    fun owners() -> i64 {
+        unsafe {
+            if this.counts == cast<i64*>(0) { return 0 }
+            return shared_count_load(this.counts)
+        }
+    }
+
+    // Whether `other` owns the same T.
+    fun same(Shared<T> other) -> bool {
+        return this.counts == other.counts
+    }
+
+    destructor() -> void {
+        unsafe {
+            if this.counts != cast<i64*>(0) {
+                if shared_count_add(this.counts, -1) == 1 {
+                    delete this.ptr
+                    if shared_count_add(this.counts + 1, -1) == 1 {
+                        @free(cast<u8*>(this.counts), 16, 8)
+                    }
+                }
+            }
+        }
+    }
+}
+
+export class [send(off)] Weak<T> {
+    T* ptr
+    i64* counts
+
+    constructor() {
+        unsafe {
+            this.ptr = cast<T*>(0)
+            this.counts = cast<i64*>(0)
+        }
+    }
+
+    fun clone() -> Weak<T> {
+        Weak<T> w = Weak<T>()
+        unsafe {
+            if this.counts != cast<i64*>(0) {
+                shared_count_add(this.counts + 1, 1)
+            }
+        }
+        w.ptr = this.ptr
+        w.counts = this.counts
+        return w
+    }
+
+    // An owner of the T while it is alive, else null.
+    fun get() -> Shared<T>? {
+        unsafe {
+            if this.counts == cast<i64*>(0) { return null }
+            loop {
+                i64 n = shared_count_load(this.counts)
+                if n == 0 { return null }
+                if shared_count_cas(this.counts, n, n + 1) {
+                    Shared<T> s = Shared<T>(cast<T*>(0))
+                    s.ptr = this.ptr
+                    s.counts = this.counts
+                    return s
+                }
+            }
+        }
+        return null
+    }
+
+    // Whether the T is still alive.
+    fun alive() -> bool {
+        unsafe {
+            if this.counts == cast<i64*>(0) { return false }
+            return shared_count_load(this.counts) > 0
+        }
+    }
+
+    destructor() -> void {
+        unsafe {
+            if this.counts != cast<i64*>(0) {
+                if shared_count_add(this.counts + 1, -1) == 1 {
+                    @free(cast<u8*>(this.counts), 16, 8)
+                }
+            }
+        }
+    }
+}

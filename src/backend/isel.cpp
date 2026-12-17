@@ -1,3 +1,4 @@
+#include <limits>
 #include <backend/isel.hpp>
 
 #include <utilities/int128.hpp>
@@ -142,6 +143,32 @@ void InstructionSelector::emitDestroyAt(Types::TypeRef t, VReg addr) {
               {MOperand::defVReg(a), MOperand::useVReg(addr), MOperand::immediate(off)}});
         return a;
     };
+    if (Types::TypeContext::isOptional(t)) {
+        std::int64_t valOff = 0, hasOff = 0;
+        Types::TypeRef ft = nullptr;
+        if (!fieldOffsetOf(t, "__val", valOff, ft) || !fieldOffsetOf(t, "__has", hasOff, ft)) {
+            fail("selector: optional without its fields");
+            return;
+        }
+        VReg has = fn_->newVReg();
+        MInst ld{MOpcode::LoadInd,
+                 {MOperand::defVReg(has), MOperand::useVReg(addr), MOperand::immediate(hasOff)}};
+        ld.width = 1; ld.isSigned = false;
+        emit(ld);
+        VReg zero = fn_->newVReg();
+        emit({MOpcode::MovRI, {MOperand::defVReg(zero), MOperand::immediate(0)}});
+        std::uint32_t destroyB = fn_->addBlock();
+        std::uint32_t doneB = fn_->addBlock();
+        emit({MOpcode::Cmp, {MOperand::useVReg(has), MOperand::useVReg(zero)}});
+        { MInst j{MOpcode::Jcc, {MOperand::lbl(doneB)}}; j.cond = Cond::EQ; emit(j); }
+        emit({MOpcode::Jmp, {MOperand::lbl(destroyB)}});
+        curBlock_ = destroyB;
+        emitDestroyAt(t->element, fieldAt(valOff));
+        if (failed_) return;
+        emit({MOpcode::Jmp, {MOperand::lbl(doneB)}});
+        curBlock_ = doneB;
+        return;
+    }
     if (t->kind == Types::Kind::Struct) {
         const Sema::StructInfo* si = structInfoFor(t);
         if (!si) return;
@@ -1860,6 +1887,14 @@ void InstructionSelector::selReturn(const AST::ReturnStatement& ret) {
                 // NRVO: returning a named local moves it into the caller's
                 // storage, so suppress its destructor on this path.
                 movedSlot = movableReturnLocalSlot(ret.returnValue.get());
+            } else if (ret.returnValue->nodeType() == AST::NodeType::StructInstantiation &&
+                       Types::TypeContext::isOptional(concreteTypeOf(ret.returnValue.get()))) {
+                // `return local` from a function returning T?: the local moves
+                // into the optional.
+                for (const auto& fv : static_cast<const AST::StructInstantiation&>(
+                                          *ret.returnValue).fieldValues) {
+                    if (fv.name == "__val") movedSlot = movableReturnLocalSlot(fv.value.get());
+                }
             }
             if (failed_) return;
             // Per the ABI, return the result pointer in RAX.
@@ -3360,6 +3395,38 @@ VReg InstructionSelector::selExpr(const AST::NodePtr& expr) {
         case AST::NodeType::StringLiteral: {
             return selStringLiteral(static_cast<const AST::StringLiteral&>(*expr));
         }
+        case AST::NodeType::OptionalExpr: {
+            const auto& oe = static_cast<const AST::OptionalExpr&>(*expr);
+            Types::TypeRef rt = concreteTypeOf(&oe);
+            if (!rt || rt->isVoid()) {
+                selOptionalInto(oe, kInvalidVReg);
+                return kInvalidVReg;
+            }
+            unsigned sz = sizeOf(rt), al = alignOf(rt);
+            std::uint32_t slot = fn_->addFrameSlot(sz < 8 ? 8 : sz, al < 8 ? 8 : al, false);
+            VReg dst = fn_->newVReg();
+            emit({MOpcode::LeaSlot, {MOperand::defVReg(dst), MOperand::slot(slot)}});
+            selOptionalInto(oe, dst);
+            if (failed_) return kInvalidVReg;
+            if (isAggregateType(rt) || isSliceType(rt) || isInt128(rt) || isFloat128(rt)) {
+                registerTemporaryCleanup(rt, slot);
+                return dst;
+            }
+            if (isFloatType(rt)) {
+                VReg v = fn_->newVReg(RegClass::XMM);
+                emitFW(MOpcode::FLoadInd,
+                       {MOperand::defVReg(v), MOperand::useVReg(dst), MOperand::immediate(0)},
+                       floatWidthOf(rt));
+                return v;
+            }
+            VReg v = fn_->newVReg();
+            MInst ld{MOpcode::LoadInd,
+                     {MOperand::defVReg(v), MOperand::useVReg(dst), MOperand::immediate(0)}};
+            ld.width = static_cast<std::uint8_t>(widthOf(rt));
+            ld.isSigned = isSignedOf(rt);
+            emit(ld);
+            return v;
+        }
         case AST::NodeType::BuiltinCall: {
             return selBuiltinCall(static_cast<const AST::BuiltinCallExpr&>(*expr));
         }
@@ -3446,7 +3513,7 @@ VReg InstructionSelector::selExpr(const AST::NodePtr& expr) {
             if (b.op == "<" || b.op == "<=" || b.op == ">" || b.op == ">=") {
                 return selComparisonValue(b.lhs, b.rhs, b.op);
             }
-            return selBinary(b.op, b.lhs, b.rhs, concreteTypeOf(&b));
+            return selBinary(b.op, b.lhs, b.rhs, concreteTypeOf(&b), b.checkOverflow);
         }
         case AST::NodeType::EqualityCheck: {
             const auto& e = static_cast<const AST::EqualityCheckExpr&>(*expr);
@@ -3472,6 +3539,11 @@ VReg InstructionSelector::selExpr(const AST::NodePtr& expr) {
         }
         case AST::NodeType::AddressOfExpr: {
             const auto& a = static_cast<const AST::AddressOfExpr&>(*expr);
+            if (!a.instanceSymbol.empty()) {
+                VReg v = fn_->newVReg();
+                emit({MOpcode::Lea, {MOperand::defVReg(v), MOperand::sym(a.instanceSymbol)}});
+                return v;
+            }
             return selAddressOf(a);
         }
         case AST::NodeType::Lambda: {
@@ -3885,7 +3957,8 @@ VReg InstructionSelector::selExpr(const AST::NodePtr& expr) {
 }
 
 VReg InstructionSelector::selBinary(const std::string& op, const AST::NodePtr& l,
-                                    const AST::NodePtr& r, Types::TypeRef resultTy) {
+                                    const AST::NodePtr& r, Types::TypeRef resultTy,
+                                    bool checkOverflow) {
     // Operator overloading: if the lhs is a class with an `operator <op>` method,
     // dispatch to it (this = lhs, arg1 = rhs).
     {
@@ -3932,9 +4005,16 @@ VReg InstructionSelector::selBinary(const std::string& op, const AST::NodePtr& l
         di.clobbers = {PhysReg::RAX, PhysReg::RDX};
         emit(di);
         if (w < 8) {
+            // A narrow signed MIN / -1 does not fit: trap like the 64-bit idiv.
+            VReg full = kInvalidVReg;
+            if (checkOverflow && resSigned && op == "/") {
+                full = fn_->newVReg();
+                emit({MOpcode::MovRR, {MOperand::defVReg(full), MOperand::useVReg(res)}});
+            }
             MInst ext{MOpcode::Ext, {MOperand::useDefVReg(res)}};
             ext.width = w; ext.isSigned = resSigned;
             emit(ext);
+            if (full != kInvalidVReg) emitBoundsTrap(res, full, Cond::NE);
         }
         return res;
     }
@@ -3954,14 +4034,74 @@ VReg InstructionSelector::selBinary(const std::string& op, const AST::NodePtr& l
     emit({MOpcode::MovRR, {MOperand::defVReg(res), MOperand::useVReg(lv)}});
     emit({mop, {MOperand::useDefVReg(res), MOperand::useVReg(rv)}});
 
+    const bool trapOnOverflow =
+        checkOverflow && (mop == MOpcode::Add || mop == MOpcode::Sub || mop == MOpcode::IMul);
+    if (trapOnOverflow && w >= 8) {
+        emitOverflowTrap(mop, lv, rv, res, w, resSigned);
+        return res;
+    }
+
     // Re-extend the result to its declared width so narrower arithmetic wraps
     // correctly (e.g. i8 overflow) and stays canonical for later 64-bit use.
     if (w < 8) {
+        // Narrow operands are canonical 64-bit values, so the exact result is
+        // the 64-bit one: it overflowed when extending it changes it.
+        VReg full = kInvalidVReg;
+        if (trapOnOverflow) {
+            full = fn_->newVReg();
+            emit({MOpcode::MovRR, {MOperand::defVReg(full), MOperand::useVReg(res)}});
+        }
         MInst ext{MOpcode::Ext, {MOperand::useDefVReg(res)}};
         ext.width = w; ext.isSigned = resSigned;
         emit(ext);
+        if (full != kInvalidVReg) emitBoundsTrap(res, full, Cond::NE);
     }
     return res;
+}
+
+void InstructionSelector::emitOverflowTrap(MOpcode mop, VReg lv, VReg rv, VReg res,
+                                           unsigned /*w*/, bool isSigned) {
+    // 64-bit results; narrower ones are checked by re-extension in selBinary.
+    VReg zero = fn_->newVReg();
+    emit({MOpcode::MovRI, {MOperand::defVReg(zero), MOperand::immediate(0)}});
+    auto xorOf = [&](VReg a, VReg b) {
+        VReg t = fn_->newVReg();
+        emit({MOpcode::MovRR, {MOperand::defVReg(t), MOperand::useVReg(a)}});
+        emit({MOpcode::Xor, {MOperand::useDefVReg(t), MOperand::useVReg(b)}});
+        return t;
+    };
+    if (mop == MOpcode::Add || mop == MOpcode::Sub) {
+        if (isSigned) {
+            // add: the result's sign differs from both operands';
+            // sub: the operands' signs differ and the result's differs from lv's.
+            VReg t1 = mop == MOpcode::Add ? xorOf(lv, res) : xorOf(lv, rv);
+            VReg t2 = mop == MOpcode::Add ? xorOf(rv, res) : xorOf(lv, res);
+            emit({MOpcode::And, {MOperand::useDefVReg(t1), MOperand::useVReg(t2)}});
+            emitBoundsTrap(t1, zero, Cond::LT);
+        } else if (mop == MOpcode::Add) {
+            emitBoundsTrap(res, lv, Cond::ULT);   // carried out
+        } else {
+            emitBoundsTrap(lv, rv, Cond::ULT);    // borrowed
+        }
+        return;
+    }
+    // Multiplication: when lv != 0, res / lv must give rv back. (A signed
+    // MIN * -1 faults in the division itself, which is a trap too.)
+    std::uint32_t checkB = fn_->addBlock();
+    std::uint32_t doneB = fn_->addBlock();
+    emit({MOpcode::Cmp, {MOperand::useVReg(lv), MOperand::useVReg(zero)}});
+    { MInst j{MOpcode::Jcc, {MOperand::lbl(doneB)}}; j.cond = Cond::EQ; emit(j); }
+    emit({MOpcode::Jmp, {MOperand::lbl(checkB)}});
+    curBlock_ = checkB;
+    VReg q = fn_->newVReg();
+    MInst di{MOpcode::Div,
+             {MOperand::defVReg(q), MOperand::useVReg(res), MOperand::useVReg(lv)}};
+    di.isSigned = isSigned;
+    di.clobbers = {PhysReg::RAX, PhysReg::RDX};
+    emit(di);
+    emitBoundsTrap(q, rv, Cond::NE);
+    emit({MOpcode::Jmp, {MOperand::lbl(doneB)}});
+    curBlock_ = doneB;
 }
 
 // --- 128-bit integer support ----------------------------------------------
@@ -6201,6 +6341,13 @@ VReg InstructionSelector::selUnary(const AST::UnaryExpr& un) {
 
     if (un.op == "-") {
         emit({MOpcode::Neg, {MOperand::useDefVReg(res)}});
+        if (un.checkOverflow && w >= 8) {
+            // -MIN is MIN again: the only signed negation that overflows.
+            VReg minV = fn_->newVReg();
+            emit({MOpcode::MovRI, {MOperand::defVReg(minV),
+                                   MOperand::immediate(std::numeric_limits<std::int64_t>::min())}});
+            emitBoundsTrap(ov, minV, Cond::EQ);
+        }
     } else if (un.op == "~") {
         emit({MOpcode::Not, {MOperand::useDefVReg(res)}});
     } else if (un.op == "+") {
@@ -6211,9 +6358,15 @@ VReg InstructionSelector::selUnary(const AST::UnaryExpr& un) {
     }
 
     if (w < 8) {
+        VReg full = kInvalidVReg;
+        if (un.checkOverflow && un.op == "-") {
+            full = fn_->newVReg();
+            emit({MOpcode::MovRR, {MOperand::defVReg(full), MOperand::useVReg(res)}});
+        }
         MInst ext{MOpcode::Ext, {MOperand::useDefVReg(res)}};
         ext.width = w; ext.isSigned = resSigned;
         emit(ext);
+        if (full != kInvalidVReg) emitBoundsTrap(res, full, Cond::NE);
     }
     return res;
 }
@@ -6527,6 +6680,7 @@ bool InstructionSelector::isAggregatePrvalueTemp(const AST::ExprAST* node) {
         case AST::NodeType::StructInstantiation: // Point{ ... }
         case AST::NodeType::TupleLiteral:        // (a, b)
         case AST::NodeType::ArrayLiteral:        // [a, b, c]
+        case AST::NodeType::OptionalExpr:        // a ?: b, a?.b
             return true;
         default:
             return false;
@@ -6753,7 +6907,7 @@ InstructionSelector::computeElementAddr(const AST::MemberAccessExpr& m,
                   MOperand::immediate(0)}};
         ld.width = 8; ld.isSigned = false;
         emit(ld);
-        if (boundsCheck_) lenV = loadHalf(headerAddr, 8);
+        if (boundsCheck_ && !m.uncheckedBounds) lenV = loadHalf(headerAddr, 8);
     } else if (baseTy && baseTy->isPointerLike()) {
         base = selExpr(m.object);
         if (failed_) return {};
@@ -6767,7 +6921,8 @@ InstructionSelector::computeElementAddr(const AST::MemberAccessExpr& m,
         }
     }
 
-    const bool checkable = boundsCheck_ && (lenV != kInvalidVReg || staticLen >= 0);
+    const bool checkable = boundsCheck_ && !m.uncheckedBounds &&
+                           (lenV != kInvalidVReg || staticLen >= 0);
     const bool constIdx =
         m.property && m.property->nodeType() == AST::NodeType::IntegerLiteral;
 
@@ -6840,6 +6995,230 @@ bool InstructionSelector::isAggregateLiteral(const AST::ExprAST* e) {
            k == AST::NodeType::ArrayLiteral;
 }
 
+bool InstructionSelector::emitStoreValueAt(Types::TypeRef fieldTy, const AST::NodePtr& value,
+                                           VReg dest, std::int64_t off) {
+    if (isSliceType(fieldTy)) {
+        VReg dst = materializeAddr(ElemAddr{dest, off});
+        return emitSliceInitInto(dst, fieldTy, value);
+    }
+    if (fieldTy && (fieldTy->kind == Types::Kind::Struct ||
+                    fieldTy->kind == Types::Kind::Class ||
+                    fieldTy->kind == Types::Kind::Tuple ||
+                    fieldTy->kind == Types::Kind::Array)) {
+        VReg dst = materializeAddr(ElemAddr{dest, off});
+        if (failed_) return false;
+        if (!emitAggregatePrvalueInPlace(value, dst)) {
+            if (failed_) return false;
+            ElemAddr src = computeLValueAddr(value.get());
+            if (failed_) return false;
+            emitStructCopy(ElemAddr{dst, 0}, src, sizeOf(fieldTy));
+        }
+        return !failed_;
+    }
+    if (isInt128(fieldTy)) {
+        // A 16-byte integer is a memory value: an i128 expression yields its
+        // address (storing that as the field put a pointer in it), and a
+        // narrower one is widened first.
+        VReg src = selI128OperandAddr(value);
+        if (failed_) return false;
+        VReg dst = materializeAddr(ElemAddr{dest, off});
+        if (failed_) return false;
+        emitStructCopy(ElemAddr{dst, 0}, ElemAddr{src, 0}, 16);
+        return !failed_;
+    }
+    VReg v = selExpr(value);
+    if (failed_) return false;
+    Types::TypeRef exprTy = concreteTypeOf(value.get());
+    if (isFloatType(fieldTy)) {
+        if (exprTy && isFloatType(exprTy) && floatWidthOf(exprTy) != floatWidthOf(fieldTy)) {
+            VReg fv = fn_->newVReg(RegClass::XMM);
+            emitFW(MOpcode::CvtF2F, {MOperand::defVReg(fv), MOperand::useVReg(v)},
+                   floatWidthOf(fieldTy));
+            v = fv;
+        } else if (exprTy && !isFloatType(exprTy) &&
+                   (exprTy->kind == Types::Kind::Int || exprTy->kind == Types::Kind::Bool)) {
+            VReg fv = fn_->newVReg(RegClass::XMM);
+            emitFW(MOpcode::CvtI2F, {MOperand::defVReg(fv), MOperand::useVReg(v)},
+                   floatWidthOf(fieldTy));
+            v = fv;
+        }
+        emitFW(MOpcode::FStoreInd,
+               {MOperand::useVReg(dest), MOperand::immediate(off), MOperand::useVReg(v)},
+               floatWidthOf(fieldTy));
+        return true;
+    }
+    if (exprTy && isIntegerLike(exprTy) && isIntegerLike(fieldTy) &&
+        widthOf(exprTy) < widthOf(fieldTy)) {
+        MInst ext{MOpcode::Ext, {MOperand::useDefVReg(v)}};
+        ext.width = static_cast<std::uint8_t>(widthOf(exprTy));
+        ext.isSigned = isSignedOf(exprTy);
+        emit(ext);
+    }
+    MInst st{MOpcode::StoreInd,
+             {MOperand::useVReg(dest), MOperand::immediate(off), MOperand::useVReg(v)}};
+    st.width = static_cast<std::uint8_t>(widthOf(fieldTy));
+    st.isSigned = isSignedOf(fieldTy);
+    emit(st);
+    return true;
+}
+
+void InstructionSelector::flushTemporariesFrom(std::size_t mark) {
+    while (temporaryCleanups_.size() > mark) {
+        Cleanup c = temporaryCleanups_.back();
+        temporaryCleanups_.pop_back();
+        emitCleanup(c);
+        if (failed_) return;
+    }
+}
+
+void InstructionSelector::selOptionalInto(const AST::OptionalExpr& oe, VReg dest) {
+    Types::TypeRef optTy = concreteTypeOf(oe.subject.get());
+    if (!Types::TypeContext::isOptional(optTy)) {
+        fail("selector: optional operator on a value that is not optional");
+        return;
+    }
+    Types::TypeRef payload = optTy->element;
+    std::int64_t valOff = 0, hasOff = 0;
+    Types::TypeRef ft = nullptr;
+    if (!fieldOffsetOf(optTy, "__val", valOff, ft) || !fieldOffsetOf(optTy, "__has", hasOff, ft)) {
+        fail("selector: optional without its fields");
+        return;
+    }
+    ElemAddr subj = computeLValueAddr(oe.subject.get());
+    if (failed_) return;
+    VReg base = materializeAddr(subj);
+    if (failed_) return;
+    VReg has = fn_->newVReg();
+    {
+        MInst ld{MOpcode::LoadInd,
+                 {MOperand::defVReg(has), MOperand::useVReg(base), MOperand::immediate(hasOff)}};
+        ld.width = 1; ld.isSigned = false;
+        emit(ld);
+    }
+    VReg zero = fn_->newVReg();
+    emit({MOpcode::MovRI, {MOperand::defVReg(zero), MOperand::immediate(0)}});
+    std::uint32_t someB = fn_->addBlock();
+    std::uint32_t noneB = fn_->addBlock();
+    std::uint32_t joinB = fn_->addBlock();
+    emit({MOpcode::Cmp, {MOperand::useVReg(has), MOperand::useVReg(zero)}});
+    { MInst j{MOpcode::Jcc, {MOperand::lbl(noneB)}}; j.cond = Cond::EQ; emit(j); }
+    emit({MOpcode::Jmp, {MOperand::lbl(someB)}});
+
+    Types::TypeRef resTy = concreteTypeOf(&oe);
+    auto storeFlag = [&](VReg at, std::int64_t off, int v) {
+        VReg b = fn_->newVReg();
+        emit({MOpcode::MovRI, {MOperand::defVReg(b), MOperand::immediate(v)}});
+        MInst st{MOpcode::StoreInd,
+                 {MOperand::useVReg(at), MOperand::immediate(off), MOperand::useVReg(b)}};
+        st.width = 1; st.isSigned = false;
+        emit(st);
+    };
+
+    // The payload is there.
+    curBlock_ = someB;
+    {
+        VReg payloadAddr = fn_->newVReg();
+        emit({MOpcode::LeaDisp,
+              {MOperand::defVReg(payloadAddr), MOperand::useVReg(base),
+               MOperand::immediate(valOff)}});
+        if (oe.op == "?:") {
+            emitStructCopy(ElemAddr{dest, 0}, ElemAddr{payloadAddr, 0}, sizeOf(payload));
+            if (oe.moveOut) storeFlag(base, hasOff, 0);
+        } else {
+            const std::size_t mark = temporaryCleanups_.size();
+            pushScope();
+            // The binder: the payload in place (an aggregate) or its value.
+            const bool inPlace = payload->kind == Types::Kind::Struct ||
+                                 payload->kind == Types::Kind::Class ||
+                                 payload->kind == Types::Kind::Tuple ||
+                                 payload->kind == Types::Kind::Array;
+            if (inPlace) {
+                std::uint32_t slot = fn_->addFrameSlot(8, 8, false);
+                MInst st{MOpcode::Store, {MOperand::slot(slot), MOperand::useVReg(payloadAddr)}};
+                st.width = 8; st.isSigned = false;
+                emit(st);
+                declareLocal(oe.binder, slot, 8, false, LocalKind::AggregatePtr, false, payload);
+            } else if (isAggregateType(payload) || isSliceType(payload) || isInt128(payload) ||
+                       isFloat128(payload)) {
+                unsigned sz = sizeOf(payload);
+                std::uint32_t slot = fn_->addFrameSlot(sz ? sz : 8, 16, false);
+                VReg a = fn_->newVReg();
+                emit({MOpcode::LeaSlot, {MOperand::defVReg(a), MOperand::slot(slot)}});
+                emitStructCopy(ElemAddr{a, 0}, ElemAddr{payloadAddr, 0}, sz);
+                declareLocal(oe.binder, slot, 8, false, LocalKind::AggregateValue,
+                             isFloat128(payload), payload);
+            } else if (isFloatType(payload)) {
+                std::uint8_t fw = floatWidthOf(payload);
+                std::uint32_t slot = fn_->addFrameSlot(8, 8, false);
+                VReg v = fn_->newVReg(RegClass::XMM);
+                emitFW(MOpcode::FLoadInd,
+                       {MOperand::defVReg(v), MOperand::useVReg(payloadAddr), MOperand::immediate(0)}, fw);
+                emitFW(MOpcode::FStore, {MOperand::slot(slot), MOperand::useVReg(v)}, fw);
+                declareLocal(oe.binder, slot, fw, false, LocalKind::Scalar, true, payload);
+            } else {
+                std::uint8_t w = static_cast<std::uint8_t>(widthOf(payload));
+                bool sgn = isSignedOf(payload);
+                std::uint32_t slot = fn_->addFrameSlot(8, 8, false);
+                VReg v = fn_->newVReg();
+                MInst ld{MOpcode::LoadInd,
+                         {MOperand::defVReg(v), MOperand::useVReg(payloadAddr), MOperand::immediate(0)}};
+                ld.width = w; ld.isSigned = sgn;
+                emit(ld);
+                MInst st{MOpcode::Store, {MOperand::slot(slot), MOperand::useVReg(v)}};
+                st.width = w; st.isSigned = sgn;
+                emit(st);
+                declareLocal(oe.binder, slot, w, sgn, LocalKind::Scalar, false, payload);
+            }
+            if (!resTy || resTy->isVoid() || dest == kInvalidVReg) {
+                selExpr(oe.body);
+            } else if (oe.wrapBody) {
+                std::int64_t rv = 0, rh = 0;
+                Types::TypeRef rft = nullptr;
+                if (!fieldOffsetOf(resTy, "__val", rv, rft) || !fieldOffsetOf(resTy, "__has", rh, rft)) {
+                    fail("selector: optional result without its fields");
+                    return;
+                }
+                if (!emitStoreValueAt(resTy->element, oe.body, dest, rv)) return;
+                storeFlag(dest, rh, 1);
+            } else {
+                if (!emitStoreValueAt(resTy, oe.body, dest, 0)) return;
+            }
+            if (failed_) return;
+            flushTemporariesFrom(mark);
+            popScope();
+        }
+        if (failed_) return;
+        emit({MOpcode::Jmp, {MOperand::lbl(joinB)}});
+    }
+
+    // It is null.
+    curBlock_ = noneB;
+    {
+        const std::size_t mark = temporaryCleanups_.size();
+        if (oe.op == "?:") {
+            const auto k = oe.body ? oe.body->nodeType() : AST::NodeType::Unknown;
+            if (k == AST::NodeType::ReturnStatement || k == AST::NodeType::BreakStatement ||
+                k == AST::NodeType::SkipStatement) {
+                selStatement(oe.body);
+            } else if (!emitStoreValueAt(resTy, oe.body, dest, 0)) {
+                return;
+            }
+        } else if (resTy && !resTy->isVoid() && dest != kInvalidVReg) {
+            std::int64_t rh = 0;
+            Types::TypeRef rft = nullptr;
+            if (!fieldOffsetOf(resTy, "__has", rh, rft)) {
+                fail("selector: optional result without its fields");
+                return;
+            }
+            storeFlag(dest, rh, 0);
+        }
+        if (failed_) return;
+        flushTemporariesFrom(mark);
+        emit({MOpcode::Jmp, {MOperand::lbl(joinB)}});
+    }
+    curBlock_ = joinB;
+}
+
 bool InstructionSelector::emitAggregateLiteralInto(const AST::ExprAST* lit, VReg dest) {
     if (!isAggregateLiteral(lit)) return false;
     Types::TypeRef ty = concreteTypeOf(lit);
@@ -6851,69 +7230,7 @@ bool InstructionSelector::emitAggregateLiteralInto(const AST::ExprAST* lit, VReg
     // temporary would otherwise be destroyed after being copied in.
     auto storeAt = [&](Types::TypeRef fieldTy, const AST::NodePtr& value,
                        std::int64_t off) -> bool {
-        if (isSliceType(fieldTy)) {
-            VReg dst = materializeAddr(ElemAddr{dest, off});
-            return emitSliceInitInto(dst, fieldTy, value);
-        }
-        if (fieldTy && (fieldTy->kind == Types::Kind::Struct ||
-                        fieldTy->kind == Types::Kind::Class ||
-                        fieldTy->kind == Types::Kind::Tuple ||
-                        fieldTy->kind == Types::Kind::Array)) {
-            VReg dst = materializeAddr(ElemAddr{dest, off});
-            if (failed_) return false;
-            if (!emitAggregatePrvalueInPlace(value, dst)) {
-                if (failed_) return false;
-                ElemAddr src = computeLValueAddr(value.get());
-                if (failed_) return false;
-                emitStructCopy(ElemAddr{dst, 0}, src, sizeOf(fieldTy));
-            }
-            return !failed_;
-        }
-        if (isInt128(fieldTy)) {
-            // A 16-byte integer is a memory value: an i128 expression yields its
-            // address (storing that as the field put a pointer in it), and a
-            // narrower one is widened first.
-            VReg src = selI128OperandAddr(value);
-            if (failed_) return false;
-            VReg dst = materializeAddr(ElemAddr{dest, off});
-            if (failed_) return false;
-            emitStructCopy(ElemAddr{dst, 0}, ElemAddr{src, 0}, 16);
-            return !failed_;
-        }
-        VReg v = selExpr(value);
-        if (failed_) return false;
-        Types::TypeRef exprTy = concreteTypeOf(value.get());
-        if (isFloatType(fieldTy)) {
-            if (exprTy && isFloatType(exprTy) && floatWidthOf(exprTy) != floatWidthOf(fieldTy)) {
-                VReg fv = fn_->newVReg(RegClass::XMM);
-                emitFW(MOpcode::CvtF2F, {MOperand::defVReg(fv), MOperand::useVReg(v)},
-                       floatWidthOf(fieldTy));
-                v = fv;
-            } else if (exprTy && !isFloatType(exprTy) &&
-                       (exprTy->kind == Types::Kind::Int || exprTy->kind == Types::Kind::Bool)) {
-                VReg fv = fn_->newVReg(RegClass::XMM);
-                emitFW(MOpcode::CvtI2F, {MOperand::defVReg(fv), MOperand::useVReg(v)},
-                       floatWidthOf(fieldTy));
-                v = fv;
-            }
-            emitFW(MOpcode::FStoreInd,
-                   {MOperand::useVReg(dest), MOperand::immediate(off), MOperand::useVReg(v)},
-                   floatWidthOf(fieldTy));
-            return true;
-        }
-        if (exprTy && isIntegerLike(exprTy) && isIntegerLike(fieldTy) &&
-            widthOf(exprTy) < widthOf(fieldTy)) {
-            MInst ext{MOpcode::Ext, {MOperand::useDefVReg(v)}};
-            ext.width = static_cast<std::uint8_t>(widthOf(exprTy));
-            ext.isSigned = isSignedOf(exprTy);
-            emit(ext);
-        }
-        MInst st{MOpcode::StoreInd,
-                 {MOperand::useVReg(dest), MOperand::immediate(off), MOperand::useVReg(v)}};
-        st.width = static_cast<std::uint8_t>(widthOf(fieldTy));
-        st.isSigned = isSignedOf(fieldTy);
-        emit(st);
-        return true;
+        return emitStoreValueAt(fieldTy, value, dest, off);
     };
 
     switch (lit->nodeType()) {
@@ -7126,7 +7443,7 @@ InstructionSelector::materializeSliceExpr(const AST::SliceExpr& node) {
         basePtr = selExpr(node.object);
         if (failed_) return {};
         // The length is needed for an open end and for the bounds check.
-        if (!node.end || boundsCheck_) baseLen = emitStrlenOf(basePtr);
+        if (!node.end || (boundsCheck_ && !node.uncheckedBounds)) baseLen = emitStrlenOf(basePtr);
     } else if (baseTy && baseTy->kind == Types::Kind::Pointer) {
         basePtr = selExpr(node.object);
         if (failed_) return {};
@@ -7153,7 +7470,7 @@ InstructionSelector::materializeSliceExpr(const AST::SliceExpr& node) {
 
     // Bounds check: 0 <= start <= end <= len. `start`/`end` default to 0 / len,
     // which are trivially in range, so only explicit bounds need checking.
-    if (boundsCheck_) {
+    if (boundsCheck_ && !node.uncheckedBounds) {
         VReg startReg = start;
         if (startReg == kInvalidVReg) {
             startReg = fn_->newVReg();
@@ -7778,6 +8095,29 @@ InstructionSelector::computeLValueAddr(const AST::ExprAST* node) {
                     return materializeSumConstruct(*st, *v, {});
                 }
             }
+            // `x!!`: trap when x is null, then its payload.
+            if (m.optionalPart == 2) {
+                Types::TypeRef optTy = concreteTypeOf(m.object.get());
+                std::int64_t valOff = 0, hasOff = 0;
+                Types::TypeRef ft = nullptr;
+                if (!fieldOffsetOf(optTy, "__val", valOff, ft) ||
+                    !fieldOffsetOf(optTy, "__has", hasOff, ft)) {
+                    fail("selector: `!!` on a value that is not optional");
+                    return {};
+                }
+                ElemAddr aggr = computeLValueAddr(m.object.get());
+                if (failed_) return {};
+                VReg has = fn_->newVReg();
+                MInst ld{MOpcode::LoadInd,
+                         {MOperand::defVReg(has), MOperand::useVReg(aggr.base),
+                          MOperand::immediate(aggr.disp + hasOff)}};
+                ld.width = 1; ld.isSigned = false;
+                emit(ld);
+                VReg zero = fn_->newVReg();
+                emit({MOpcode::MovRI, {MOperand::defVReg(zero), MOperand::immediate(0)}});
+                emitBoundsTrap(has, zero, Cond::EQ);
+                return ElemAddr{aggr.base, aggr.disp + valOff};
+            }
             // a.field : address of the aggregate + field byte offset.
             std::string field;
             if (m.property && m.property->nodeType() == AST::NodeType::IdentifierExpr) {
@@ -7859,6 +8199,12 @@ InstructionSelector::computeLValueAddr(const AST::ExprAST* node) {
             // (sret temp). Evaluating it produces that address directly.
             const auto& c = static_cast<const AST::FunctionCallExpr&>(*node);
             VReg addr = selCall(c);
+            if (failed_) return {};
+            return ElemAddr{addr, 0};
+        }
+        case AST::NodeType::OptionalExpr: {
+            VReg addr = selExpr(std::const_pointer_cast<AST::ExprAST>(
+                std::shared_ptr<const AST::ExprAST>(std::shared_ptr<const AST::ExprAST>(), node)));
             if (failed_) return {};
             return ElemAddr{addr, 0};
         }
@@ -8672,6 +9018,10 @@ bool InstructionSelector::emitAggregatePrvalueInPlace(const AST::NodePtr& init,
         const auto& b = static_cast<const AST::BuiltinCallExpr&>(*init);
         if (b.name == "clone" && b.lowered) return emitAggregatePrvalueInPlace(b.lowered, destAddr);
         return false;
+    }
+    if (init && init->nodeType() == AST::NodeType::OptionalExpr) {
+        selOptionalInto(static_cast<const AST::OptionalExpr&>(*init), destAddr);
+        return true;
     }
     // Struct, tuple and array literals: build each field/element in place.
     if (init && emitAggregateLiteralInto(init.get(), destAddr)) return true;

@@ -247,6 +247,8 @@ bool CompilerDriver::compileFile(const std::string& path,
     }
 
     Sema::Analyzer analyzer(types_, ErrorReporting::globalErrorReporter.get());
+    analyzer.setOverflowChecks(config_.overflowCheck > 0 ||
+                               (config_.overflowCheck < 0 && config_.optLevel == 0));
     Sema::SemaResult sema = analyzer.analyze(ast, imported, importedStructs,
                                              importedClasses, importedEnums,
                                              importedClassTemplates,

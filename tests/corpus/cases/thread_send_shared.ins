@@ -1,0 +1,22 @@
+module main
+
+// Shared<T> is counted without a lock across threads only on wasm; spawn
+// refuses it.
+// expect-error: E2034
+// targets: windows linux
+
+import std::thread
+import std::shared
+
+class Node {
+    i32 v
+    constructor(i32 x) { this.v = x }
+}
+
+fun useShared(Shared<Node> s) -> void { }
+
+fun main() -> i32 {
+    Shared<Node> s = new Node(1)
+    Thread b = spawn(&useShared, s)
+    return 0
+}

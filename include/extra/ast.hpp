@@ -65,6 +65,7 @@ enum class NodeType {
     TypeAliasDeclaration,
     DestructureStatement,
     TupleLiteral,
+    OptionalExpr,
 
     Unknown
 };
@@ -225,6 +226,9 @@ struct SkipStatement : ExprAST {
 
 struct UnsafeBlock : ExprAST {
     NodeList body;
+    // `unchecked { ... }`: no bounds or overflow checks inside, and no unsafe
+    // permissions (sema checks the body as ordinary code).
+    bool unchecked = false;
     NodeType nodeType() const override { return NodeType::UnsafeBlock; }
 };
 
@@ -268,6 +272,8 @@ struct IdentifierExpr : ExprAST {
 struct UnaryExpr : ExprAST {
     std::string op;
     NodePtr operand;
+    // Set by sema: a signed negation that traps on overflow (`-MIN`).
+    bool checkOverflow = false;
     NodeType nodeType() const override { return NodeType::UnaryExpr; }
 };
 
@@ -275,6 +281,13 @@ struct BinaryOperationExpr : ExprAST {
     std::string op;
     NodePtr lhs;
     NodePtr rhs;
+    // Set by sema: integer `+ - *` that traps (ud2) when the result does not
+    // fit its type. Off for the wrapping operators (`+% -% *%`), inside
+    // `unchecked { }` and when overflow checks are disabled.
+    bool checkOverflow = false;
+    // Set by sema when the operator was `+% -% *%` (op then holds the plain one),
+    // so checking the node again keeps it wrapping.
+    bool wraps = false;
     NodeType nodeType() const override { return NodeType::BinaryOperation; }
 };
 
@@ -325,11 +338,18 @@ struct CastExpr : ExprAST {
 
 struct AddressOfExpr : ExprAST {
     NodePtr operand;
+    // Made by sema: a variable passed to an `inout` parameter.
+    bool forInout = false;
+    // `&f<T, ...>`: a generic function's instance; sema sets its symbol.
+    std::vector<std::string> genericArgs;
+    std::string instanceSymbol;
     NodeType nodeType() const override { return NodeType::AddressOfExpr; }
 };
 
 struct DereferenceExpr : ExprAST {
     NodePtr operand;
+    // Made by sema: a read or write of an `inout` parameter (safe).
+    bool viaInout = false;
     NodeType nodeType() const override { return NodeType::DereferenceExpr; }
 };
 
@@ -338,6 +358,14 @@ struct MemberAccessExpr : ExprAST {
     NodePtr property;
     bool computed = false;
     bool isScope = false;
+    // Indexing inside `unchecked { }`: no bounds check.
+    bool uncheckedBounds = false;
+    // Made by sema: a Box/Shared's pointer field, read to reach its target
+    // (safe: the smart pointer keeps the target alive).
+    bool viaSmartPointer = false;
+    // Made by sema for `T?` (property `__val` or `__has`): 1 the payload, 2 the
+    // payload after a null check that traps (`x!!`), 3 the has-a-value flag.
+    int optionalPart = 0;
     NodeType nodeType() const override { return NodeType::MemberAccess; }
 };
 
@@ -353,6 +381,7 @@ struct SliceExpr : ExprAST {
     NodePtr object;
     NodePtr start;  // may be null (defaults to 0)
     NodePtr end;    // may be null (defaults to source length)
+    bool uncheckedBounds = false;  // inside `unchecked { }`
     NodeType nodeType() const override { return NodeType::SliceExpr; }
 };
 
@@ -389,6 +418,22 @@ struct NewExpression : ExprAST {
     NodePtr arraySize;
     NodeList arguments;
     NodeType nodeType() const override { return NodeType::NewExpression; }
+};
+
+// Null safety. `x!!` (op "!!"): the payload of optional x, trapping when it is
+// null. `x?.rest` (op "?."): `rest` applied to the payload, which `body` reaches
+// through the name `binder`; null when x is. `x ?: y` (op "?:"): x's payload, or
+// y (`body`; also `return`/`break`/`skip`) when x is null.
+struct OptionalExpr : ExprAST {
+    std::string op;
+    NodePtr subject;
+    NodePtr body;
+    std::string binder;
+    // Set by sema. "?." whose body is not already optional: wrap its value.
+    bool wrapBody = false;
+    // The payload is moved out of a temporary subject (cleared after).
+    bool moveOut = false;
+    NodeType nodeType() const override { return NodeType::OptionalExpr; }
 };
 
 struct DeleteExpression : ExprAST {

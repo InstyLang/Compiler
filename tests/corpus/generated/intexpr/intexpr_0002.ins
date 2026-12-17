@@ -1,7 +1,9 @@
 module main
 
 // Generated: integer expression trees over every width, at run
-// time (e*) and over constants (k*).
+// time (e*) and over constants (k*). They wrap, so overflow
+// checks are off:
+// flags: --no-overflow-check
 
 fun e0(i32 a, i32 b, i32 c, i32 d) -> i32 {
     i32 r = ((cast<i32>(36) - c) >> ((a + d) & 31))

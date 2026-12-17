@@ -151,7 +151,7 @@ export fun i64_at(text s, i64 start, i64 base) -> I64Result {
         }
         i64 v = cast<i64>(u.value)
         if neg {
-            v = 0 - v
+            v = 0 -% v
         }
         return i64_result(true, v, u.end)
     }

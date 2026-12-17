@@ -85,6 +85,14 @@ TypeRef TypeContext::pointerType(TypeRef element, bool isVolatile) {
     return intern(t);
 }
 
+TypeRef TypeContext::refType(TypeRef element) {
+    Type t;
+    t.kind = Kind::Pointer;
+    t.element = element;
+    t.isRef = true;
+    return intern(t);
+}
+
 TypeRef TypeContext::arrayType(TypeRef element, int64_t length) {
     Type t;
     t.kind = Kind::Array;
@@ -128,6 +136,21 @@ TypeRef TypeContext::namedType(Kind kind, const std::string& name) {
     t.kind = kind;
     t.name = name;
     return intern(t);
+}
+
+TypeRef TypeContext::optionalType(TypeRef element, const std::string& name) {
+    for (auto& existing : pool_) {
+        if (existing->kind == Kind::Struct && existing->name == name) {
+            existing->element = element;
+            return existing.get();
+        }
+    }
+    Type t;
+    t.kind = Kind::Struct;
+    t.name = name;
+    t.element = element;
+    pool_.push_back(std::make_unique<Type>(std::move(t)));
+    return pool_.back().get();
 }
 
 void TypeContext::registerNamed(const std::string& name, Kind kind) {
@@ -358,10 +381,15 @@ std::string TypeContext::toString(TypeRef type) const {
         case Kind::Text: return "text";
         case Kind::Int: return (type->isSigned ? "i" : "u") + std::to_string(type->bitWidth);
         case Kind::Float: return "f" + std::to_string(type->bitWidth);
-        case Kind::Pointer: return toString(type->element) + "*";
+        case Kind::Pointer:
+            if (type->isRef) return "inout " + toString(type->element);
+            return toString(type->element) + "*";
         case Kind::Array: return toString(type->element) + "[" + std::to_string(type->arrayLength) + "]";
         case Kind::Slice: return toString(type->element) + "[]";
         case Kind::Struct:
+            if (type->element) return toString(type->element) + "?";
+            if (type->name == "__null") return "null";
+            return type->name;
         case Kind::Enum:
         case Kind::Class:
         case Kind::Generic: return type->name;
@@ -412,7 +440,8 @@ bool TypeContext::equals(TypeRef a, TypeRef b) {
         case Kind::Float:
             return a->bitWidth == b->bitWidth;
         case Kind::Pointer:
-            return a->isVolatile == b->isVolatile && equals(a->element, b->element);
+            return a->isVolatile == b->isVolatile && a->isRef == b->isRef &&
+                   equals(a->element, b->element);
         case Kind::Slice:
             return equals(a->element, b->element);
         case Kind::Array:

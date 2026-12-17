@@ -1,0 +1,13 @@
+module main
+
+// An overflowing + traps (ud2) while overflow checks are on.
+// targets: linux
+// opts: O0
+// expect: 132
+
+fun add(i64 a, i64 b) -> i64 { return a + b }
+
+fun main() -> i32 {
+    i64 r = add(9223372036854775807, 1)
+    return cast<i32>(r)
+}

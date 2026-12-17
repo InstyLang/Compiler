@@ -1,0 +1,15 @@
+module main
+
+// A raw pointer cannot move to another thread.
+// expect-error: E2034
+// targets: windows linux
+
+import std::thread
+
+fun usePtr(i32* p) -> void { }
+
+fun main() -> i32 {
+    i32 x = 1
+    unsafe { Thread a = spawn(&usePtr, &x) }
+    return 0
+}

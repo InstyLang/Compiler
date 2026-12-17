@@ -2,6 +2,8 @@ module main
 
 // Generated: i128/u128 arithmetic, bitwise, shift, division and
 // comparison trees, plus their decimal interpolation.
+// Hashes wrap, so overflow checks are off:
+// flags: --no-overflow-check
 
 fun mk128(u64 hi, u64 lo) -> i128 {
     i128 h = cast<i128>(hi)

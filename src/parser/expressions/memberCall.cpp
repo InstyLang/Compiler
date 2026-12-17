@@ -56,11 +56,45 @@ bool looksLikeGenericCall(Parser& parser) {
 }
 }
 
-AST::NodePtr Parser::parsePostfix(AST::NodePtr base) {
+AST::NodePtr Parser::parsePostfix(AST::NodePtr base, bool inSafeChain) {
     AST::NodePtr node = base;
 
     while (!atEnd()) {
-        if (check(TokenType::LParen)) {
+        if (check(TokenType::Bang) && peek().type == TokenType::Bang) {
+            // `x!!`. It ends a `?.` chain: `a?.b!!` is `(a?.b)!!`.
+            if (inSafeChain) break;
+            auto un = std::make_shared<AST::OptionalExpr>();
+            un->op = "!!";
+            un->subject = node;
+            if (node) un->range = node->range;
+            advance();
+            const Token second = current();
+            advance();
+            un->range.endOffset = second.end;
+            un->range.endLine = second.line;
+            un->range.endColumn = second.column;
+            node = un;
+        } else if (check(TokenType::QuestionDot)) {
+            // `x?.rest`: the rest of the chain applies to the payload, reached
+            // through the placeholder `__it`.
+            auto safe = std::make_shared<AST::OptionalExpr>();
+            safe->op = "?.";
+            safe->subject = node;
+            safe->binder = "__it";
+            if (node) safe->range = node->range;
+            auto it = std::make_shared<AST::IdentifierExpr>();
+            it->name = "__it";
+            it->range = safe->range;
+            tokens_[index_].type = TokenType::Dot;
+            tokens_[index_].value = ".";
+            safe->body = parsePostfix(it, true);
+            if (safe->body) {
+                safe->range.endOffset = safe->body->range.endOffset;
+                safe->range.endLine = safe->body->range.endLine;
+                safe->range.endColumn = safe->body->range.endColumn;
+            }
+            node = safe;
+        } else if (check(TokenType::LParen)) {
             node = ecxBuildCall(*this, node);
         } else if (check(TokenType::Lt) && looksLikeGenericCall(*this)) {
             node = ecxBuildCall(*this, node);
