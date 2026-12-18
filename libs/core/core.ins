@@ -47,7 +47,7 @@ fun [name(__ins_memset)] memset(u8* ptr, u8 value, u64 size) -> void {
 // past `cap`, returning the new offset (may equal cap once full).
 
 // Copy up to (cap-off) of the first `n` bytes of `src` into buf at off.
-fun [name(__ins_fmt_raw)] fmt_raw(u8* buf, i64 cap, i64 off, u8* src, i64 n) -> i64 {
+fun [name(__ins_fmt_raw)] fmtRaw(u8* buf, i64 cap, i64 off, u8* src, i64 n) -> i64 {
     unsafe {
         i64 i = 0
         i64 o = off
@@ -63,14 +63,14 @@ fun [name(__ins_fmt_raw)] fmt_raw(u8* buf, i64 cap, i64 off, u8* src, i64 n) -> 
     }
 }
 
-// Append the decimal representation of `n` (signed when is_signed is true).
-fun [name(__ins_fmt_int)] fmt_int(u8* buf, i64 cap, i64 off, i64 n, bool is_signed) -> i64 {
+// Append the decimal representation of `n` (signed when isSigned is true).
+fun [name(__ins_fmt_int)] fmtInt(u8* buf, i64 cap, i64 off, i64 n, bool isSigned) -> i64 {
     unsafe {
         u8[32] scratch
         u8* digits = cast<u8*>(&scratch)
         i64 v = n
         bool neg = false
-        if is_signed {
+        if isSigned {
             if v < 0 {
                 neg = true
                 v = 0 -% v
@@ -111,7 +111,7 @@ fun [name(__ins_fmt_int)] fmt_int(u8* buf, i64 cap, i64 off, i64 n, bool is_sign
 }
 
 // Append `v` with a fixed 6 fractional decimal places.
-fun [name(__ins_fmt_float)] fmt_float(u8* buf, i64 cap, i64 off, f64 v) -> i64 {
+fun [name(__ins_fmt_float)] fmtFloat(u8* buf, i64 cap, i64 off, f64 v) -> i64 {
     unsafe {
         f64 a = v
         i64 o = off
@@ -123,7 +123,7 @@ fun [name(__ins_fmt_float)] fmt_float(u8* buf, i64 cap, i64 off, f64 v) -> i64 {
             }
         }
         i64 ipart = cast<i64>(a)
-        o = fmt_int(buf, cap, o, ipart, false)
+        o = fmtInt(buf, cap, o, ipart, false)
         if o < cap {
             buf[o] = 46
             o = o + 1
@@ -148,7 +148,7 @@ fun [name(__ins_fmt_float)] fmt_float(u8* buf, i64 cap, i64 off, f64 v) -> i64 {
 }
 
 // Finalize: on overflow stamp a ".." marker, then NUL-terminate within bounds.
-fun [name(__ins_fmt_finish)] fmt_finish(u8* buf, i64 cap, i64 off) -> void {
+fun [name(__ins_fmt_finish)] fmtFinish(u8* buf, i64 cap, i64 off) -> void {
     unsafe {
         if off >= cap {
             buf[cap - 1] = 46
@@ -166,7 +166,7 @@ fun [name(__ins_fmt_finish)] fmt_finish(u8* buf, i64 cap, i64 off) -> void {
 //   SysV/Linux  mmap / munmap
 //
 // `realloc` takes the old allocation size so mmap-backed targets can release
-// the previous mapping. The legacy @realloc(ptr, new_size[, align]) builtin
+// the previous mapping. The legacy @realloc(ptr, newSize[, align]) builtin
 // remains accepted by sema, but cannot free on every target.
 
 fun [name(__ins_alloc)] alloc(u64 size, u64 align) -> u8* {
@@ -176,26 +176,26 @@ fun [name(__ins_alloc)] alloc(u64 size, u64 align) -> u8* {
 }
 
 // Linux brk bump allocator. brk syscall is number 12.
-fun [name(core_alloc_brk)] alloc_brk(u64 size, u64 align) -> u8* {
+fun [name(core_alloc_brk)] allocBrk(u64 size, u64 align) -> u8* {
     unsafe {
-        u64 eff_size = size
-        if eff_size == 0 {
-            eff_size = 1
+        u64 effSize = size
+        if effSize == 0 {
+            effSize = 1
         }
-        u64 eff_align = align
-        if eff_align < 16 {
-            eff_align = 16
+        u64 effAlign = align
+        if effAlign < 16 {
+            effAlign = 16
         }
-        u64 aligned = ((eff_size + eff_align - 1) / eff_align) * eff_align
+        u64 aligned = ((effSize + effAlign - 1) / effAlign) * effAlign
 
-        i64 old_break = asm<i64>("syscall", "={rax},{rax},{rdi},~{rcx},~{r11},~{memory}", 12, 0)
-        u64 ub = cast<u64>(old_break)
-        u64 new_break = ub + aligned
-        if new_break < ub {
+        i64 oldBreak = asm<i64>("syscall", "={rax},{rax},{rdi},~{rcx},~{r11},~{memory}", 12, 0)
+        u64 ub = cast<u64>(oldBreak)
+        u64 newBreak = ub + aligned
+        if newBreak < ub {
             return cast<u8*>(0)
         }
-        i64 ret = asm<i64>("syscall", "={rax},{rax},{rdi},~{rcx},~{r11},~{memory}", 12, cast<i64>(new_break))
-        if cast<u64>(ret) == new_break {
+        i64 ret = asm<i64>("syscall", "={rax},{rax},{rdi},~{rcx},~{r11},~{memory}", 12, cast<i64>(newBreak))
+        if cast<u64>(ret) == newBreak {
             return cast<u8*>(ub)
         }
         return cast<u8*>(0)
@@ -203,13 +203,13 @@ fun [name(core_alloc_brk)] alloc_brk(u64 size, u64 align) -> u8* {
 }
 
 // InstantOS mmap allocator (rax=num, rbx=addr, r10=len, rdx=prot); syscall 12.
-fun [name(core_alloc_mmap)] alloc_mmap(u64 size, u64 align) -> u8* {
+fun [name(core_alloc_mmap)] allocMmap(u64 size, u64 align) -> u8* {
     unsafe {
-        u64 eff_size = size
-        if eff_size == 0 {
-            eff_size = 1
+        u64 effSize = size
+        if effSize == 0 {
+            effSize = 1
         }
-        i64 r = asm<i64>("syscall", "={rax},{rax},{rbx},{r10},{rdx},~{rcx},~{r11},~{memory}", 12, 0, cast<i64>(eff_size), 0)
+        i64 r = asm<i64>("syscall", "={rax},{rax},{rbx},{r10},{rdx},~{rcx},~{r11},~{memory}", 12, 0, cast<i64>(effSize), 0)
         if cast<u64>(r) == cast<u64>(0 - 1) {
             return cast<u8*>(0)
         }
@@ -224,10 +224,10 @@ fun [name(__ins_free)] free(u8* ptr, u64 size, u64 align) -> void {
     return
 }
 
-// Reallocate: allocate a new block, copy min(old_size, new_size), free the old.
-fun [name(__ins_realloc)] realloc(u8* ptr, u64 old_size, u64 new_size, u64 align) -> u8* {
+// Reallocate: allocate a new block, copy min(oldSize, newSize), free the old.
+fun [name(__ins_realloc)] realloc(u8* ptr, u64 oldSize, u64 newSize, u64 align) -> u8* {
     unsafe {
-        return @realloc(ptr, old_size, new_size, align)
+        return @realloc(ptr, oldSize, newSize, align)
     }
 }
 
@@ -247,7 +247,7 @@ fun [name(__ins_realloc)] realloc(u8* ptr, u64 old_size, u64 new_size, u64 align
 // arena cursor, 13 the arena end, 14 a spin lock.
 extern fun __ins_heap_state() -> void
 
-fun [name(__ins_heap_alloc)] heap_alloc(u64 size) -> u8* {
+fun [name(__ins_heap_alloc)] heapAlloc(u64 size) -> u8* {
     unsafe {
         u64* st = cast<u64*>(&__ins_heap_state)
         // Slot 14: a spin lock, as std::thread's threads share the heap.
@@ -311,7 +311,7 @@ fun [name(__ins_heap_alloc)] heap_alloc(u64 size) -> u8* {
     }
 }
 
-fun [name(__ins_heap_free)] heap_free(u8* ptr) -> void {
+fun [name(__ins_heap_free)] heapFree(u8* ptr) -> void {
     unsafe {
         u64 p = cast<u64>(ptr)
         if p == 0 {

@@ -37,18 +37,18 @@ export fun parseIpv4(text s) -> u32 {
     i64 start = 0
     i64 i = 0
     while i < 4 {
-        while start < str.len(s) && (str.byte_at(s, start) == cast<u8>(' ') || str.byte_at(s, start) == cast<u8>('.')) {
+        while start < str.len(s) && (str.byteAt(s, start) == cast<u8>(' ') || str.byteAt(s, start) == cast<u8>('.')) {
             start = start + 1
         }
         i64 end = start
-        while end < str.len(s) && str.is_digit(str.byte_at(s, end)) {
+        while end < str.len(s) && str.isDigit(str.byteAt(s, end)) {
             end = end + 1
         }
         if end == start { return 0 }
         i64 value = 0
         i64 pos = start
         while pos < end {
-            value = value * 10 + cast<i64>(str.byte_at(s, pos)) - 48
+            value = value * 10 + cast<i64>(str.byteAt(s, pos)) - 48
             pos = pos + 1
         }
         if value > 255 { return 0 }
@@ -89,7 +89,7 @@ export class TcpStream {
             unsafe {
                 i64 n = tcp.read(this.fd, cast<u8*>(&buf), 4096)
                 if n <= 0 { break }
-                out.append_bytes(cast<u8*>(&buf), n)
+                out.appendBytes(cast<u8*>(&buf), n)
             }
         }
         return out
@@ -225,7 +225,7 @@ export class UdpSocket {
         u8[2048] buf
         unsafe {
             i64 n = udp.recv(this.fd, cast<u8*>(&buf), 2048)
-            if n > 0 { out.append_bytes(cast<u8*>(&buf), n) }
+            if n > 0 { out.appendBytes(cast<u8*>(&buf), n) }
         }
         return out
     }

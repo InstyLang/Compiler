@@ -7,7 +7,7 @@
 // T may be any type, including a class that owns resources such as String:
 // values going in are copied with `@clone` (a plain copy for a type that owns
 // nothing, `.clone()` for one that does), the vector destroys its elements when
-// it is destroyed, and `get` returns a copy. `get_ptr` reaches an element in
+// it is destroyed, and `get` returns a copy. `getPtr` reaches an element in
 // place without copying it.
 
 module vec
@@ -35,7 +35,7 @@ export class Vector<T> {
         return this.cap
     }
 
-    fun is_empty() -> bool {
+    fun isEmpty() -> bool {
         return this.count == 0
     }
 
@@ -59,7 +59,7 @@ export class Vector<T> {
 
     // The element at `index` in place (unchecked); invalidated by a push that
     // grows the vector. Deref requires an `unsafe` block.
-    fun get_ptr(i64 index) -> T* {
+    fun getPtr(i64 index) -> T* {
         unsafe {
             return this.data + index
         }
@@ -91,7 +91,7 @@ export class Vector<T> {
 
     // A slice view over the live elements [0, len). Borrows the backing store;
     // it is invalidated by a subsequent push that grows the vector.
-    fun as_slice() -> T[] {
+    fun asSlice() -> T[] {
         unsafe {
             return this.data[0..this.count]
         }

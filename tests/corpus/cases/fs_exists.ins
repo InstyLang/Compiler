@@ -1,7 +1,7 @@
 module main
 
 // targets: windows linux
-// std::fs file_exists / dir_exists: a file this test writes, its directory,
+// std::fs fileExists / dirExists: a file this test writes, its directory,
 // and a path that does not exist. (wasm needs a host-granted directory, which
 // the runner does not pass.)
 
@@ -10,21 +10,21 @@ import std::os
 import std::string
 
 fun main() -> i32 {
-    String dir = os.exe_dir()
+    String dir = os.exeDir()
     // Named after this executable: the runner may run the -O0 and -O2 builds
     // of this test at the same time in the same directory.
-    String file = os.exe_path()
+    String file = os.exePath()
     file.append(".probe.txt")
     u8[] payload = "x"[0..1]
-    if !fs.write_file(file.cstr(), payload) { return 1 }
+    if !fs.writeFile(file.cstr(), payload) { return 1 }
 
-    if !fs.file_exists(file.cstr()) { return 2 }
-    if fs.dir_exists(file.cstr()) { return 3 }
-    if !fs.dir_exists(dir.cstr()) { return 4 }
-    if fs.file_exists(dir.cstr()) { return 5 }
+    if !fs.fileExists(file.cstr()) { return 2 }
+    if fs.dirExists(file.cstr()) { return 3 }
+    if !fs.dirExists(dir.cstr()) { return 4 }
+    if fs.fileExists(dir.cstr()) { return 5 }
 
     String missing = dir.clone()
     missing.append("/no_such_file_7f3a.txt")
-    if fs.file_exists(missing.cstr()) || fs.dir_exists(missing.cstr()) { return 6 }
+    if fs.fileExists(missing.cstr()) || fs.dirExists(missing.cstr()) { return 6 }
     return 42
 }

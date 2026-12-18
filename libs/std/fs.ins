@@ -16,7 +16,7 @@
 // which arrives as a preopened descriptor, and paths resolve relative to it.
 // Absolute paths do not work there.
 //
-// `read_file` requires a heap allocator because it returns an owned String.
+// `readFile` requires a heap allocator because it returns an owned String.
 
 module fs
 
@@ -55,17 +55,17 @@ extern fun [dll("wasi_snapshot_preview1")] path_filestat_get(
 // WASI's scatter/gather buffer descriptor: two 32-bit fields on wasm32.
 struct Ciovec {
     u32 buf,
-    u32 buf_len
+    u32 bufLen
 }
 
 // --- flags -----------------------------------------------------------------
 // Spelled as open(2) values on every target; the wasm branch translates them.
 
-export fun o_rdonly() -> i64 { return 0 }
-export fun o_wronly() -> i64 { return 1 }
-export fun o_rdwr() -> i64 { return 2 }
+export fun CORdonly() -> i64 { return 0 }
+export fun COWronly() -> i64 { return 1 }
+export fun CORdwr() -> i64 { return 2 }
 // O_CREAT | O_WRONLY | O_TRUNC == 0x241 (create/truncate for writing).
-export fun o_create_write() -> i64 { return 577 }
+export fun COCreateWrite() -> i64 { return 577 }
 
 // --- primitives ------------------------------------------------------------
 
@@ -100,7 +100,7 @@ export fun open(text path, i64 flags) -> i64 {
                 access = 0x40000000            // GENERIC_WRITE
                 disposition = 2                // CREATE_ALWAYS
             }
-            u16* wpath = wide.to_wide(path)
+            u16* wpath = wide.toWide(path)
             u64 handle = CreateFileW(wpath, access, 1, cast<void*>(0),
                                      disposition, 128, 0)
             @free(cast<u8*>(wpath))
@@ -112,7 +112,7 @@ export fun open(text path, i64 flags) -> i64 {
         }
     } #else if @targetIs("instantos") {
         unsafe {
-            return libc.c_open(cast<u8*>(path), flags, 420)
+            return libc.cOpen(cast<u8*>(path), flags, 420)
         }
     } #else {
         unsafe {
@@ -122,13 +122,13 @@ export fun open(text path, i64 flags) -> i64 {
 }
 
 // Open an existing file for reading. Negative on failure.
-export fun open_read(text path) -> i64 {
-    return open(path, o_rdonly())
+export fun openRead(text path) -> i64 {
+    return open(path, CORdonly())
 }
 
 // Create (or truncate) a file for writing. Negative on failure.
-export fun create_write(text path) -> i64 {
-    return open(path, o_create_write())
+export fun createWrite(text path) -> i64 {
+    return open(path, COCreateWrite())
 }
 
 // Read up to `count` bytes into `buf`. Returns the byte count (0 at end of file)
@@ -138,7 +138,7 @@ export fun read(i64 fd, u8* buf, i64 count) -> i64 {
         unsafe {
             Ciovec iov
             iov.buf = cast<u32>(cast<u64>(buf))
-            iov.buf_len = cast<u32>(count)
+            iov.bufLen = cast<u32>(count)
             u32 got = 0
             i32 rc = fd_read(cast<i32>(fd), cast<u8*>(&iov), 1, &got)
             if rc != 0 {
@@ -158,7 +158,7 @@ export fun read(i64 fd, u8* buf, i64 count) -> i64 {
         }
     } #else if @targetIs("instantos") {
         unsafe {
-            return libc.c_read(fd, buf, count)
+            return libc.cRead(fd, buf, count)
         }
     } #else {
         unsafe {
@@ -173,7 +173,7 @@ export fun write(i64 fd, u8* buf, i64 count) -> i64 {
         unsafe {
             Ciovec iov
             iov.buf = cast<u32>(cast<u64>(buf))
-            iov.buf_len = cast<u32>(count)
+            iov.bufLen = cast<u32>(count)
             u32 put = 0
             i32 rc = fd_write(cast<i32>(fd), cast<u8*>(&iov), 1, &put)
             if rc != 0 {
@@ -193,7 +193,7 @@ export fun write(i64 fd, u8* buf, i64 count) -> i64 {
         }
     } #else if @targetIs("instantos") {
         unsafe {
-            return libc.c_write(fd, buf, count)
+            return libc.cWrite(fd, buf, count)
         }
     } #else {
         unsafe {
@@ -211,7 +211,7 @@ export fun close(i64 fd) -> i64 {
         }
         return 0
     } #else if @targetIs("instantos") {
-        return libc.c_close(fd)
+        return libc.cClose(fd)
     } #else {
         unsafe {
             return syscall.sys1(3, fd)
@@ -221,7 +221,7 @@ export fun close(i64 fd) -> i64 {
 
 // What `path` names: 0 nothing (or not accessible), 1 a regular file, 2 a
 // directory, 3 something else (a device, a socket, ...). Symlinks are followed.
-fun path_kind(text path) -> i32 {
+fun pathKind(text path) -> i32 {
     #if @targetIs("wasm") {
         unsafe {
             // __wasi_filestat_t: dev u64, ino u64, filetype u8 at offset 16
@@ -237,7 +237,7 @@ fun path_kind(text path) -> i32 {
         }
     } #else if @targetIs("windows") {
         unsafe {
-            u16* wpath = wide.to_wide(path)
+            u16* wpath = wide.toWide(path)
             u32 attrs = GetFileAttributesW(wpath)
             @free(cast<u8*>(wpath))
             if attrs == 0xFFFFFFFF {           // INVALID_FILE_ATTRIBUTES
@@ -253,7 +253,7 @@ fun path_kind(text path) -> i32 {
             // stat(2); st_mode is the u32 at offset 24 of struct stat.
             u8[144] st
             #if @targetIs("instantos") {
-                if libc.c_stat(cast<u8*>(path), st.ptr) != 0 {
+                if libc.cStat(cast<u8*>(path), st.ptr) != 0 {
                     return 0
                 }
             } #else {
@@ -271,22 +271,22 @@ fun path_kind(text path) -> i32 {
 }
 
 // Whether `path` is an existing regular file.
-export fun file_exists(text path) -> bool {
-    return path_kind(path) == 1
+export fun fileExists(text path) -> bool {
+    return pathKind(path) == 1
 }
 
 // Whether `path` is an existing directory.
-export fun dir_exists(text path) -> bool {
-    return path_kind(path) == 2
+export fun dirExists(text path) -> bool {
+    return pathKind(path) == 2
 }
 
 // --- convenience -----------------------------------------------------------
 
 // Read the entire file at `path` into a String. Returns an empty String on any
 // open error (check separately if you must distinguish empty files from errors).
-export fun read_file(text path) -> String {
+export fun readFile(text path) -> String {
     String out = String()
-    i64 fd = open_read(path)
+    i64 fd = openRead(path)
     if fd < 0 {
         return out
     }
@@ -298,7 +298,7 @@ export fun read_file(text path) -> String {
             if n <= 0 {
                 break
             }
-            out.append_bytes(p, n)
+            out.appendBytes(p, n)
         }
     }
     close(fd)
@@ -307,8 +307,8 @@ export fun read_file(text path) -> String {
 
 // Write all bytes of `contents` to `path` (created/truncated). Returns true on
 // success.
-export fun write_file(text path, u8[] contents) -> bool {
-    i64 fd = create_write(path)
+export fun writeFile(text path, u8[] contents) -> bool {
+    i64 fd = createWrite(path)
     if fd < 0 {
         return false
     }

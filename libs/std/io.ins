@@ -7,7 +7,7 @@
 //   wasm     WASI preview1 fd_write
 //   windows  WriteFile against the standard handles
 //
-// The platform is chosen once, in write_bytes below, with a compile-time `#if`.
+// The platform is chosen once, in writeBytes below, with a compile-time `#if`.
 // Only the branch matching the target is analyzed or compiled, which is what lets
 // a raw syscall and a WASI import coexist in one file -- neither is even
 // type-checked on a target that cannot express it.
@@ -35,16 +35,16 @@ extern fun [dll("kernel32.dll")] WriteFile(
 // WASI's scatter/gather buffer descriptor: two 32-bit fields on wasm32.
 struct Ciovec {
     u32 buf,
-    u32 buf_len
+    u32 bufLen
 }
 
 // The one place the platform is selected. Everything below goes through it.
-fun write_bytes(i64 fd, u8* ptr, i64 len) -> void {
+fun writeBytes(i64 fd, u8* ptr, i64 len) -> void {
     #if @targetIs("wasm") {
         unsafe {
             Ciovec iov
             iov.buf = cast<u32>(cast<u64>(ptr))
-            iov.buf_len = cast<u32>(len)
+            iov.bufLen = cast<u32>(len)
             u32 written = 0
             fd_write(cast<i32>(fd), cast<u8*>(&iov), 1, &written)
         }
@@ -64,7 +64,7 @@ fun write_bytes(i64 fd, u8* ptr, i64 len) -> void {
         // Through mlibc: kernel call 1 is not write on Zandex, and mlibc owns
         // the descriptors.
         unsafe {
-            libc.c_write(fd, ptr, len)
+            libc.cWrite(fd, ptr, len)
         }
     } #else {
         unsafe {
@@ -76,7 +76,7 @@ fun write_bytes(i64 fd, u8* ptr, i64 len) -> void {
 // Write a string to stdout without a trailing newline.
 export fun print(text s) -> void {
     unsafe {
-        write_bytes(1, cast<u8*>(s), cast<i64>(str.len(s)))
+        writeBytes(1, cast<u8*>(s), cast<i64>(str.len(s)))
     }
 }
 
@@ -89,7 +89,7 @@ export fun println(text s) -> void {
 // Write a string to stderr without a trailing newline.
 export fun eprint(text s) -> void {
     unsafe {
-        write_bytes(2, cast<u8*>(s), cast<i64>(str.len(s)))
+        writeBytes(2, cast<u8*>(s), cast<i64>(str.len(s)))
     }
 }
 
@@ -101,7 +101,7 @@ export fun eprintln(text s) -> void {
 
 // Internal: format n as decimal and write it to the given descriptor. Digits are
 // built back to front in a stack buffer, so no allocation is involved.
-fun write_int_fd(i64 fd, i64 n) -> void {
+fun writeIntFd(i64 fd, i64 n) -> void {
     u8[32] buf
     unsafe {
         u8* p = cast<u8*>(&buf)
@@ -128,24 +128,24 @@ fun write_int_fd(i64 fd, i64 n) -> void {
             i = i - 1
         }
         i64 start = i + 1
-        write_bytes(fd, cast<u8*>(cast<u64>(p) + cast<u64>(start)), 32 - start)
+        writeBytes(fd, cast<u8*>(cast<u64>(p) + cast<u64>(start)), 32 - start)
     }
 }
 
 // Write a signed integer to stdout without a trailing newline.
-export fun print_int(i64 n) -> void {
-    write_int_fd(1, n)
+export fun printInt(i64 n) -> void {
+    writeIntFd(1, n)
 }
 
 // Write a signed integer to stdout followed by a newline.
-export fun println_int(i64 n) -> void {
-    write_int_fd(1, n)
+export fun printlnInt(i64 n) -> void {
+    writeIntFd(1, n)
     print("\n")
 }
 
 // Write a signed integer to stderr followed by a newline.
-export fun eprintln_int(i64 n) -> void {
-    write_int_fd(2, n)
+export fun eprintlnInt(i64 n) -> void {
+    writeIntFd(2, n)
     eprint("\n")
 }
 

@@ -22,12 +22,12 @@ fun main() -> i32 {
         if t.len() != 0 { return 4 }
     }
     if !s.equals("") { return 5 }
-    s.append_int((0 - 9223372036854775807 - 1))
+    s.appendInt((0 - 9223372036854775807 - 1))
     if !s.equals("-9223372036854775808") { return 6 }
-    if s.byte_at(16) != 53 { return 7 }
+    if s.byteAt(16) != 53 { return 7 }
     if s.len() != 20 { return 8 }
     s.push(48)
-    if s.byte_at(6) != 55 { return 9 }
+    if s.byteAt(6) != 55 { return 9 }
     if s.find("cz9") != (0 - 1) { return 10 }
     if s.contains("cz9") != false { return 11 }
     if true {
@@ -38,10 +38,10 @@ fun main() -> i32 {
     s.push(121)
     if s.find("a9") != (0 - 1) { return 14 }
     if s.contains("a9") != false { return 15 }
-    if s.starts_with("-9223372036854775808") != true { return 16 }
-    if s.ends_with("58080y") != true { return 17 }
+    if s.startsWith("-9223372036854775808") != true { return 16 }
+    if s.endsWith("58080y") != true { return 17 }
     s.append("cc-ax1-9")
-    if s.byte_at(19) != 56 { return 18 }
+    if s.byteAt(19) != 56 { return 18 }
     if s.len() != 30 { return 19 }
     if s.find("-92") != 0 { return 20 }
     if s.contains("-92") != true { return 21 }
@@ -49,38 +49,38 @@ fun main() -> i32 {
     if s.hash() != @hash("") { return 22 }
     s.append("xzzb0b")
     s.append("bz 0ba z")
-    if s.starts_with("xzzb0bbz 0ba ") != true { return 23 }
-    if s.ends_with("zb0bbz 0ba z") != true { return 24 }
-    if s.byte_at(4) != 48 { return 25 }
+    if s.startsWith("xzzb0bbz 0ba ") != true { return 23 }
+    if s.endsWith("zb0bbz 0ba z") != true { return 24 }
+    if s.byteAt(4) != 48 { return 25 }
     s.append("y0y")
-    s.append_int(9223372036854775807)
-    if s.byte_at(28) != 53 { return 26 }
+    s.appendInt(9223372036854775807)
+    if s.byteAt(28) != 53 { return 26 }
     s.append("a00za9b")
-    if s.byte_at(8) != 32 { return 27 }
+    if s.byteAt(8) != 32 { return 27 }
     if s.hash() != @hash("xzzb0bbz 0ba zy0y9223372036854775807a00za9b") { return 28 }
     text t = s.cstr()
     if str.len(t) != 43 { return 29 }
     if str.cmp(t, "-1-") != 1 { return 30 }
     if str.eq(t, "-1-") != false { return 31 }
-    if str.index_of(t, 97) != 11 { return 32 }
-    if str.last_index_of(t, 97) != 40 { return 33 }
-    if str.count_byte(t, 97) != 3 { return 34 }
-    if str.index_of(t, 98) != 3 { return 35 }
-    if str.last_index_of(t, 98) != 42 { return 36 }
-    if str.count_byte(t, 98) != 5 { return 37 }
-    if str.index_of(t, 32) != 8 { return 38 }
-    if str.last_index_of(t, 32) != 12 { return 39 }
-    if str.count_byte(t, 32) != 2 { return 40 }
-    if str.index_of(t, 122) != 1 { return 1 }
-    if str.last_index_of(t, 122) != 39 { return 2 }
-    if str.count_byte(t, 122) != 5 { return 3 }
-    if str.index_of(t, 45) != (0 - 1) { return 4 }
-    if str.last_index_of(t, 45) != (0 - 1) { return 5 }
-    if str.count_byte(t, 45) != 0 { return 6 }
+    if str.indexOf(t, 97) != 11 { return 32 }
+    if str.lastIndexOf(t, 97) != 40 { return 33 }
+    if str.countByte(t, 97) != 3 { return 34 }
+    if str.indexOf(t, 98) != 3 { return 35 }
+    if str.lastIndexOf(t, 98) != 42 { return 36 }
+    if str.countByte(t, 98) != 5 { return 37 }
+    if str.indexOf(t, 32) != 8 { return 38 }
+    if str.lastIndexOf(t, 32) != 12 { return 39 }
+    if str.countByte(t, 32) != 2 { return 40 }
+    if str.indexOf(t, 122) != 1 { return 1 }
+    if str.lastIndexOf(t, 122) != 39 { return 2 }
+    if str.countByte(t, 122) != 5 { return 3 }
+    if str.indexOf(t, 45) != (0 - 1) { return 4 }
+    if str.lastIndexOf(t, 45) != (0 - 1) { return 5 }
+    if str.countByte(t, 45) != 0 { return 6 }
     if "<${t}>" != "<xzzb0bbz 0ba zy0y9223372036854775807a00za9b>" { return 7 }
-    if str.to_i64("42") != 42 { return 8 }
-    if str.to_i64("-9223372036854775807") != (0 - 9223372036854775807) { return 9 }
-    if str.to_i64("-9223372036854775807") != (0 - 9223372036854775807) { return 10 }
-    if str.to_i64("42") != 42 { return 11 }
+    if str.toI64("42") != 42 { return 8 }
+    if str.toI64("-9223372036854775807") != (0 - 9223372036854775807) { return 9 }
+    if str.toI64("-9223372036854775807") != (0 - 9223372036854775807) { return 10 }
+    if str.toI64("42") != 42 { return 11 }
     return 42
 }

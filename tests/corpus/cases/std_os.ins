@@ -11,38 +11,38 @@ import std::vec
 fun main() -> i32 {
     Vector<String> a = os.args()
     if a.len() < 1 { return 1 }
-    String* argv0 = a.get_ptr(0)
+    String* argv0 = a.getPtr(0)
     if argv0.len() == 0 { return 2 }
 
-    if os.has_env("INSTY_SURELY_UNSET_7F3A") { return 3 }
+    if os.hasEnv("INSTY_SURELY_UNSET_7F3A") { return 3 }
     String missing = os.env("INSTY_SURELY_UNSET_7F3A")
     if missing.len() != 0 { return 4 }
 
     #if @targetIs("wasm") {
-        String none = os.exe_path()
+        String none = os.exePath()
         if none.len() != 0 { return 5 }
         String nocwd = os.cwd()
         if nocwd.len() != 0 { return 12 }
     } #else {
         // A hosted process always has PATH and a real executable path.
-        if !os.has_env("PATH") { return 6 }
+        if !os.hasEnv("PATH") { return 6 }
         String path = os.env("PATH")
         if path.len() == 0 { return 7 }
-        String exe = os.exe_path()
-        String dir = os.exe_dir()
+        String exe = os.exePath()
+        String dir = os.exeDir()
         if exe.len() == 0 || dir.len() == 0 { return 8 }
         if dir.len() >= exe.len() { return 9 }
-        if !exe.starts_with(dir.cstr()) { return 10 }
-        u8 sep = exe.byte_at(dir.len())
+        if !exe.startsWith(dir.cstr()) { return 10 }
+        u8 sep = exe.byteAt(dir.len())
         if sep != '/' && sep != '\\' { return 11 }
         // The working directory is absolute, with no trailing separator
         // unless it is a root.
         String here = os.cwd()
         if here.len() == 0 { return 13 }
-        u8 first = here.byte_at(0)
-        bool absolute = first == '/' || (here.len() >= 3 && here.byte_at(1) == ':')
+        u8 first = here.byteAt(0)
+        bool absolute = first == '/' || (here.len() >= 3 && here.byteAt(1) == ':')
         if !absolute { return 14 }
-        u8 end = here.byte_at(here.len() - 1)
+        u8 end = here.byteAt(here.len() - 1)
         if here.len() > 3 && (end == '/' || end == '\\') { return 15 }
     }
     return 42

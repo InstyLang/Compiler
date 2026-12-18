@@ -16,12 +16,12 @@ fun lit(i64 v) -> Expr* {
     unsafe { ~e = Expr.Lit(v) }
     return e
 }
-fun bin_add(Expr* l, Expr* r) -> Expr* {
+fun binAdd(Expr* l, Expr* r) -> Expr* {
     Expr* e = new Expr
     unsafe { ~e = Expr.Add(l, r) }
     return e
 }
-fun bin_mul(Expr* l, Expr* r) -> Expr* {
+fun binMul(Expr* l, Expr* r) -> Expr* {
     Expr* e = new Expr
     unsafe { ~e = Expr.Mul(l, r) }
     return e
@@ -62,7 +62,7 @@ fun area(Shape s) -> i64 {
 
 fun main() -> i32 {
     // (2 + 3) * -(4) + 30 = 5*-4 + 30 = -20 + 30 = 10
-    Expr* tree = bin_add(bin_mul(bin_add(lit(2), lit(3)), negate(lit(4))), lit(30))
+    Expr* tree = binAdd(binMul(binAdd(lit(2), lit(3)), negate(lit(4))), lit(30))
     i64 e = eval(tree)                    // 10
 
     i64 a = area(Shape.Square(4))         // 16

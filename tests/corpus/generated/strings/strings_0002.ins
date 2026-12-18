@@ -12,7 +12,7 @@ fun main() -> i32 {
     String s = String()
     if s.find("ccz") != (0 - 1) { return 1 }
     if s.contains("ccz") != false { return 2 }
-    s.append_int(123456789)
+    s.appendInt(123456789)
     s.append("19c xbb")
     if !s.equals("12345678919c xbb") { return 3 }
     if true {
@@ -39,8 +39,8 @@ fun main() -> i32 {
     if s.find("b-") != 10 { return 15 }
     if s.contains("b-") != true { return 16 }
     s.append("bbbbx19a")
-    if s.starts_with("y90") != true { return 17 }
-    if s.ends_with("1b") != false { return 18 }
+    if s.startsWith("y90") != true { return 17 }
+    if s.endsWith("1b") != false { return 18 }
     s.append("y")
     s.append(" ba")
     if s.hash() != @hash("y90b 1ybc b-0 bbbbx19ay ba") { return 19 }
@@ -51,11 +51,11 @@ fun main() -> i32 {
     s.append("axbzc")
     if s.hash() != @hash("y90b 1ybc b-0 bbbbx19ay baxyaxbzc") { return 23 }
     if s.hash() != @hash("y90b 1ybc b-0 bbbbx19ay baxyaxbzc") { return 24 }
-    if s.byte_at(28) != 97 { return 25 }
+    if s.byteAt(28) != 97 { return 25 }
     if s.hash() != @hash("y90b 1ybc b-0 bbbbx19ay baxyaxbzc") { return 26 }
     s.append("bab")
-    if s.starts_with("y90b 1ybc b-") != true { return 27 }
-    if s.ends_with("bab") != true { return 28 }
+    if s.startsWith("y90b 1ybc b-") != true { return 27 }
+    if s.endsWith("bab") != true { return 28 }
     s.append("b9")
     if !s.equals("y90b 1ybc b-0 bbbbx19ay baxyaxbzcbabb9") { return 29 }
     if true {
@@ -63,24 +63,24 @@ fun main() -> i32 {
         if !t.equals("") { return 30 }
         if t.len() != 0 { return 31 }
     }
-    s.append_int((0 - 1))
+    s.appendInt((0 - 1))
     s.append("b")
     s.append("b")
     if s.hash() != @hash("y90b 1ybc b-0 bbbbx19ay baxyaxbzcbabb9-1bb") { return 32 }
     if !s.equals("y90b 1ybc b-0 bbbbx19ay baxyaxbzcbabb9-1bb") { return 33 }
-    s.append_int(9223372036854775807)
+    s.appendInt(9223372036854775807)
     if !s.equals("y90b 1ybc b-0 bbbbx19ay baxyaxbzcbabb9-1bb9223372036854775807") { return 34 }
-    s.append_int((0 - 45))
-    if s.byte_at(61) != 45 { return 35 }
+    s.appendInt((0 - 45))
+    if s.byteAt(61) != 45 { return 35 }
     s.append("aa1b")
     s.append("b1 b9-c")
-    if s.byte_at(0) != 121 { return 36 }
+    if s.byteAt(0) != 121 { return 36 }
     if true {
         String t = s.substring(67, 50)
         if !t.equals("") { return 37 }
         if t.len() != 0 { return 38 }
     }
-    s.append_int(7)
+    s.appendInt(7)
     if s.hash() != @hash("y90b 1ybc b-0 bbbbx19ay baxyaxbzcbabb9-1bb9223372036854775807-45aa1bb1 b9-c7") { return 39 }
     s.append("ca byb")
     if !s.equals("y90b 1ybc b-0 bbbbx19ay baxyaxbzcbabb9-1bb9223372036854775807-45aa1bb1 b9-c7ca byb") { return 40 }
@@ -90,25 +90,25 @@ fun main() -> i32 {
     if str.len(t) != 85 { return 1 }
     if str.cmp(t, "ccb") != 1 { return 2 }
     if str.eq(t, "ccb") != false { return 3 }
-    if str.index_of(t, 97) != 21 { return 4 }
-    if str.last_index_of(t, 97) != 77 { return 5 }
-    if str.count_byte(t, 97) != 7 { return 6 }
-    if str.index_of(t, 98) != 3 { return 7 }
-    if str.last_index_of(t, 98) != 82 { return 8 }
-    if str.count_byte(t, 98) != 20 { return 9 }
-    if str.index_of(t, 32) != 4 { return 10 }
-    if str.last_index_of(t, 32) != 78 { return 11 }
-    if str.count_byte(t, 32) != 6 { return 12 }
-    if str.index_of(t, 122) != 31 { return 13 }
-    if str.last_index_of(t, 122) != 31 { return 14 }
-    if str.count_byte(t, 122) != 1 { return 15 }
-    if str.index_of(t, 45) != 11 { return 16 }
-    if str.last_index_of(t, 45) != 73 { return 17 }
-    if str.count_byte(t, 45) != 4 { return 18 }
+    if str.indexOf(t, 97) != 21 { return 4 }
+    if str.lastIndexOf(t, 97) != 77 { return 5 }
+    if str.countByte(t, 97) != 7 { return 6 }
+    if str.indexOf(t, 98) != 3 { return 7 }
+    if str.lastIndexOf(t, 98) != 82 { return 8 }
+    if str.countByte(t, 98) != 20 { return 9 }
+    if str.indexOf(t, 32) != 4 { return 10 }
+    if str.lastIndexOf(t, 32) != 78 { return 11 }
+    if str.countByte(t, 32) != 6 { return 12 }
+    if str.indexOf(t, 122) != 31 { return 13 }
+    if str.lastIndexOf(t, 122) != 31 { return 14 }
+    if str.countByte(t, 122) != 1 { return 15 }
+    if str.indexOf(t, 45) != 11 { return 16 }
+    if str.lastIndexOf(t, 45) != 73 { return 17 }
+    if str.countByte(t, 45) != 4 { return 18 }
     if "<${t}>" != "<y90b 1ybc b-0 bbbbx19ay baxyaxbzcbabb9-1bb9223372036854775807-45aa1bb1 b9-c7ca bybbxx>" { return 19 }
-    if str.to_i64("-1") != (0 - 1) { return 20 }
-    if str.to_i64("-999999") != (0 - 999999) { return 21 }
-    if str.to_i64("1") != 1 { return 22 }
-    if str.to_i64("-1") != (0 - 1) { return 23 }
+    if str.toI64("-1") != (0 - 1) { return 20 }
+    if str.toI64("-999999") != (0 - 999999) { return 21 }
+    if str.toI64("1") != 1 { return 22 }
+    if str.toI64("-1") != (0 - 1) { return 23 }
     return 42
 }

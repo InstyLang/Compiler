@@ -11,7 +11,7 @@
 //     import instantos::mem
 //
 //     fun main() -> i32 {
-//         i64 p = instantos.map(0, 4096, instantos.prot_read() | instantos.prot_write())
+//         i64 p = instantos.map(0, 4096, instantos.CProtRead() | instantos.CProtWrite())
 //         instantos.unmap(p, 4096)
 //         return 0
 //     }
@@ -22,9 +22,9 @@ module instantos
 import std::syscall
 
 // Memory-protection flags (MemoryProtection in the kernel).
-export fun prot_read() -> i64 { return 1 }
-export fun prot_write() -> i64 { return 2 }
-export fun prot_exec() -> i64 { return 4 }
+export fun CProtRead() -> i64 { return 1 }
+export fun CProtWrite() -> i64 { return 2 }
+export fun CProtExec() -> i64 { return 4 }
 
 // map(addr, length, prot): map anonymous memory. `addr` is a hint (0 lets
 // the kernel choose). Returns the mapping address, or a negative errno.
@@ -36,7 +36,7 @@ export fun map(i64 addr, i64 length, i64 prot) -> i64 {
 }
 
 // Convenience: map `length` bytes of read/write anonymous memory.
-export fun map_rw(i64 length) -> i64 {
+export fun mapRw(i64 length) -> i64 {
     return map(0, length, 3)
 }
 

@@ -25,12 +25,12 @@ export class String {
         return this.count
     }
 
-    fun is_empty() -> bool {
+    fun isEmpty() -> bool {
         return this.count == 0
     }
 
     // Byte at `index` (0 when out of range).
-    fun byte_at(i64 index) -> u8 {
+    fun byteAt(i64 index) -> u8 {
         if index < 0 {
             return 0
         }
@@ -70,7 +70,7 @@ export class String {
     fun append(text s) -> void {
         i64 n = str.len(s)
         this.reserve(this.count + n)
-        // One bulk copy. This used to fetch each byte with str.byte_at(s, i),
+        // One bulk copy. This used to fetch each byte with str.byteAt(s, i),
         // which rescans s from the start every time: O(n^2) per append.
         unsafe {
             @memcpy(this.data.ptr + this.count, cast<u8*>(s), cast<u64>(n))
@@ -80,7 +80,7 @@ export class String {
     }
 
     // Append the decimal form of a signed integer.
-    fun append_int(i64 value) -> void {
+    fun appendInt(i64 value) -> void {
         if value == 0 {
             this.push(48)          // '0'
             return
@@ -112,7 +112,7 @@ export class String {
     }
 
     // Append `n` raw bytes from `src` (e.g. a read(2) buffer).
-    fun append_bytes(u8* src, i64 n) -> void {
+    fun appendBytes(u8* src, i64 n) -> void {
         if n <= 0 {
             return
         }
@@ -124,11 +124,11 @@ export class String {
         this.data[this.count] = 0
     }
 
-    // Append another String's bytes: `s.append_string(&t)`. Takes a pointer: a
+    // Append another String's bytes: `s.appendString(&t)`. Takes a pointer: a
     // by-value String would be a shallow copy whose destructor frees `t`'s
     // buffer when this call returns. `other` may be `this` (n is read before
     // reserve and the source pointer after it).
-    fun append_string(String* other) -> void {
+    fun appendString(String* other) -> void {
         i64 n = other.count
         this.reserve(this.count + n)
         unsafe {
@@ -153,7 +153,7 @@ export class String {
     }
 
     // A byte-slice view of the live bytes [0, len) (excludes the NUL).
-    fun as_bytes() -> u8[] {
+    fun asBytes() -> u8[] {
         return this.data[0..this.count]
     }
 
@@ -162,12 +162,12 @@ export class String {
         return str.eq(this.cstr(), other)
     }
 
-    fun starts_with(text prefix) -> bool {
-        return str.starts_with(this.cstr(), prefix)
+    fun startsWith(text prefix) -> bool {
+        return str.startsWith(this.cstr(), prefix)
     }
 
-    fun ends_with(text suffix) -> bool {
-        return str.ends_with(this.cstr(), suffix)
+    fun endsWith(text suffix) -> bool {
+        return str.endsWith(this.cstr(), suffix)
     }
 
     fun contains(text needle) -> bool {
@@ -199,7 +199,7 @@ export class String {
         String out = String()
         if hi > lo {
             unsafe {
-                out.append_bytes(this.data.ptr + lo, hi - lo)
+                out.appendBytes(this.data.ptr + lo, hi - lo)
             }
         }
         return out
@@ -209,7 +209,7 @@ export class String {
     fun clone() -> String {
         String out = String()
         unsafe {
-            out.append_bytes(this.data.ptr, this.count)
+            out.appendBytes(this.data.ptr, this.count)
         }
         return out
     }

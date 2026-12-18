@@ -9,9 +9,7 @@ void ecxSpanBinary(AST::ExprAST& node, const AST::NodePtr& lhs,
 AST::NodePtr Parser::parseAdditive() {
     AST::NodePtr left = parseMultiplicative();
 
-    while (check(TokenType::Plus) || check(TokenType::Minus) ||
-           check(TokenType::Pipe) || check(TokenType::Caret) ||
-           check(TokenType::Amp)) {
+    while (check(TokenType::Plus) || check(TokenType::Minus)) {
         std::string op = current().value;
         advance();
         skipNewlines();   // an operator at the end of a line continues the expression

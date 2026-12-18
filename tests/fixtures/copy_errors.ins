@@ -19,7 +19,7 @@ struct Pair { Buf b  i32 n }
 
 Buf global
 
-fun from_global() -> Buf { return global }      // E2024: returns a global
+fun fromGlobal() -> Buf { return global }      // E2024: returns a global
 
 fun main() -> i32 {
     Buf a = Buf()

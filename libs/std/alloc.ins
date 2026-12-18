@@ -11,7 +11,7 @@ export struct Block {
     u64 align
 }
 
-export fun alloc_empty() -> Block {
+export fun allocEmpty() -> Block {
     Block b
     unsafe {
         b.ptr = cast<u8*>(0)
@@ -21,7 +21,7 @@ export fun alloc_empty() -> Block {
     return b
 }
 
-export fun alloc_make(u64 size, u64 align) -> Block {
+export fun allocMake(u64 size, u64 align) -> Block {
     Block b
     unsafe {
         b.ptr = @malloc(size, align)
@@ -40,32 +40,32 @@ export fun alloc_make(u64 size, u64 align) -> Block {
     return b
 }
 
-export fun alloc_make_default(u64 size) -> Block {
-    return alloc_make(size, 16)
+export fun allocMakeDefault(u64 size) -> Block {
+    return allocMake(size, 16)
 }
 
-export fun alloc_is_null(Block b) -> bool {
+export fun allocIsNull(Block b) -> bool {
     unsafe {
         return cast<u64>(b.ptr) == 0
     }
     return true
 }
 
-export fun alloc_free(Block b) -> void {
+export fun allocFree(Block b) -> void {
     unsafe {
         @free(b.ptr, b.size, b.align)
     }
 }
 
-export fun alloc_reset(Block b) -> Block {
-    alloc_free(b)
-    return alloc_empty()
+export fun allocReset(Block b) -> Block {
+    allocFree(b)
+    return allocEmpty()
 }
 
-export fun alloc_resize(Block b, u64 new_size) -> Block {
+export fun allocResize(Block b, u64 newSize) -> Block {
     Block out
     unsafe {
-        out.ptr = @realloc(b.ptr, b.size, new_size, b.align)
+        out.ptr = @realloc(b.ptr, b.size, newSize, b.align)
     }
     bool failed = false
     unsafe {
@@ -76,25 +76,25 @@ export fun alloc_resize(Block b, u64 new_size) -> Block {
         out.align = b.align
         return out
     }
-    out.size = new_size
+    out.size = newSize
     out.align = b.align
     return out
 }
 
-export fun alloc_resize_align(Block b, u64 new_size, u64 new_align) -> Block {
+export fun allocResizeAlign(Block b, u64 newSize, u64 newAlign) -> Block {
     Block out
     unsafe {
-        u8* fresh = @malloc(new_size, new_align)
+        u8* fresh = @malloc(newSize, newAlign)
         if cast<u64>(fresh) == 0 {
             out.ptr = cast<u8*>(0)
             out.size = 0
-            out.align = new_align
+            out.align = newAlign
             return out
         }
 
         u64 n = b.size
-        if new_size < n {
-            n = new_size
+        if newSize < n {
+            n = newSize
         }
         u64 i = 0
         while i < n {
@@ -104,14 +104,14 @@ export fun alloc_resize_align(Block b, u64 new_size, u64 new_align) -> Block {
         @free(b.ptr, b.size, b.align)
 
         out.ptr = fresh
-        out.size = new_size
-        out.align = new_align
+        out.size = newSize
+        out.align = newAlign
         return out
     }
     return out
 }
 
-export fun alloc_byte_at(Block b, u64 index) -> u8 {
+export fun allocByteAt(Block b, u64 index) -> u8 {
     unsafe {
         if index >= b.size {
             return 0
@@ -121,7 +121,7 @@ export fun alloc_byte_at(Block b, u64 index) -> u8 {
     return 0
 }
 
-export fun alloc_set_byte(Block b, u64 index, u8 value) -> void {
+export fun allocSetByte(Block b, u64 index, u8 value) -> void {
     unsafe {
         if index < b.size {
             b.ptr[index] = value

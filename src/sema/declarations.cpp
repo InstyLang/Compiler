@@ -45,6 +45,7 @@ void Checker::declarePrepass(const std::shared_ptr<AST::ProgramRoot>& program) {
         if (!node) continue;
         if (node->nodeType() == AST::NodeType::TypeAliasDeclaration) {
             auto* ta = static_cast<AST::TypeAliasDeclaration*>(node.get());
+            checkName(ta->name, "the type", ta, true);
             typeAliases_[ta->name] = ta->targetType;
             if (ta->isExported) {
                 result_.exportedTypeAliases.push_back({ta->name, ta->targetType});
@@ -172,6 +173,8 @@ void Checker::declarePrepass(const std::shared_ptr<AST::ProgramRoot>& program) {
 
 void Checker::declareStruct(AST::StructDeclaration* node) {
     if (!node) return;
+    checkName(node->name, "the struct", node, true);
+    for (const auto& f : node->fields) checkName(f.name, "the field", node);
     StructInfo info;
     info.name = node->name;
     info.isExported = node->isExported;
@@ -191,6 +194,8 @@ void Checker::declareStruct(AST::StructDeclaration* node) {
 
 void Checker::declareEnum(AST::EnumDeclaration* node) {
     if (!node) return;
+    checkName(node->name, "the enum", node, true);
+    for (const auto& v : node->variants) checkName(v.name, "the variant", node);
 
     bool isSum = false;
     for (const auto& v : node->variants) {
@@ -301,6 +306,13 @@ void Checker::declareEnum(AST::EnumDeclaration* node) {
 
 void Checker::declareClass(AST::ClassDeclaration* node) {
     if (!node) return;
+    checkName(node->name, "the class", node, true);
+    for (const auto& f : node->fields) checkName(f.name, "the field", node);
+    for (const auto& m : node->methods) {
+        if (!m.isConstructor && !m.isDestructor && !m.isOperator) {
+            checkName(m.name, "the method", node);
+        }
+    }
 
     if (!node->genericParams.empty()) {
         genericClassTemplates_[node->name] = node;
@@ -438,6 +450,7 @@ void Checker::checkClassMethod(const std::string& className, Types::TypeRef clas
 
 void Checker::declareGlobal(AST::VariableDeclarationExpr* node) {
     if (!node) return;
+    checkName(node->identifier, "the global", node);
     GlobalInfo info;
     info.name = node->identifier;
     info.isConst = node->isConst;
@@ -500,6 +513,13 @@ std::string Checker::computeMangledName(AST::FunctionDeclaration* node, bool& ou
 
 void Checker::declareFunction(AST::FunctionDeclaration* node) {
     if (!node) return;
+    // An extern, or a definition whose name is its C symbol, keeps that name.
+    {
+        const auto* mangle = findAttr(node->attributes, "mangle");
+        const bool cName = node->isExtern || findAttr(node->attributes, "extern") ||
+                           (mangle && mangle->value == "off");
+        if (!cName) checkName(node->name, "the function", node);
+    }
 
     if (!node->genericParams.empty()) {
         genericTemplates_[node->name] = node;

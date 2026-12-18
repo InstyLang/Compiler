@@ -10,18 +10,18 @@
 //   import unix::x11
 //
 //   fun main() -> i32 {
-//       u64 dpy = x11.open_display("")
+//       u64 dpy = x11.openDisplay("")
 //       if dpy == 0 { return 1 }
-//       i32 screen = x11.default_screen(dpy)
-//       u64 root   = x11.root_window(dpy, screen)
-//       u64 win = x11.create_simple_window(
+//       i32 screen = x11.defaultScreen(dpy)
+//       u64 root   = x11.rootWindow(dpy, screen)
+//       u64 win = x11.createSimpleWindow(
 //           dpy, root, 0, 0, 640, 480, 1,
-//           x11.black_pixel(dpy, screen), x11.white_pixel(dpy, screen))
-//       x11.store_name(dpy, win, "Hello, Insty")
-//       x11.select_input(dpy, win, x11.exposure_mask() | x11.key_press_mask())
-//       x11.map_window(dpy, win)
-//       // ... event loop with x11.next_event(dpy, ...) ...
-//       x11.close_display(dpy)
+//           x11.blackPixel(dpy, screen), x11.whitePixel(dpy, screen))
+//       x11.storeName(dpy, win, "Hello, Insty")
+//       x11.selectInput(dpy, win, x11.CExposureMask() | x11.CKeyPressMask())
+//       x11.mapWindow(dpy, win)
+//       // ... event loop with x11.nextEvent(dpy, ...) ...
+//       x11.closeDisplay(dpy)
 //       return 0
 //   }
 //
@@ -30,9 +30,9 @@
 //   - Pixel values and XIDs are u64; screen numbers and Status/int returns i32.
 //   - The `long` event mask is passed as i64.
 //   - `text` arguments are NUL-terminated C strings (an empty "" selects the
-//     $DISPLAY default for open_display).
-//   - An XEvent is an opaque, fixed-size buffer: allocate `u8[x11.event_size()]`
-//     (192 bytes on x86-64) and read its kind with event_type(&buf).
+//     $DISPLAY default for openDisplay).
+//   - An XEvent is an opaque, fixed-size buffer: allocate `u8[x11.CEventSize()]`
+//     (192 bytes on x86-64) and read its kind with eventType(&buf).
 //   - The `[lib("X11")]` directive is repeatable, e.g.
 //     `extern fun [lib("X11"), lib("Xext")] ...`, if a function needs several.
 
@@ -93,7 +93,7 @@ extern fun [lib("X11")] XFillRectangle(u64 display, u64 drawable, u64 gc,
 
 // Open a connection to the X server. Pass "" to use the $DISPLAY default.
 // Returns a Display* handle (as u64), or 0 on failure.
-export fun open_display(text name) -> u64 {
+export fun openDisplay(text name) -> u64 {
     unsafe {
         return XOpenDisplay(name)
     }
@@ -101,14 +101,14 @@ export fun open_display(text name) -> u64 {
 }
 
 // Close a display connection (destroys all its windows/resources).
-export fun close_display(u64 display) -> void {
+export fun closeDisplay(u64 display) -> void {
     unsafe {
         XCloseDisplay(display)
     }
 }
 
 // Default screen number for this display.
-export fun default_screen(u64 display) -> i32 {
+export fun defaultScreen(u64 display) -> i32 {
     unsafe {
         return XDefaultScreen(display)
     }
@@ -116,7 +116,7 @@ export fun default_screen(u64 display) -> i32 {
 }
 
 // Root window of the given screen.
-export fun root_window(u64 display, i32 screen) -> u64 {
+export fun rootWindow(u64 display, i32 screen) -> u64 {
     unsafe {
         return XRootWindow(display, screen)
     }
@@ -124,7 +124,7 @@ export fun root_window(u64 display, i32 screen) -> u64 {
 }
 
 // Root window of the display's default screen.
-export fun default_root_window(u64 display) -> u64 {
+export fun defaultRootWindow(u64 display) -> u64 {
     unsafe {
         return XDefaultRootWindow(display)
     }
@@ -132,14 +132,14 @@ export fun default_root_window(u64 display) -> u64 {
 }
 
 // Pixel value for black / white on the given screen (handy default colors).
-export fun black_pixel(u64 display, i32 screen) -> u64 {
+export fun blackPixel(u64 display, i32 screen) -> u64 {
     unsafe {
         return XBlackPixel(display, screen)
     }
     return 0
 }
 
-export fun white_pixel(u64 display, i32 screen) -> u64 {
+export fun whitePixel(u64 display, i32 screen) -> u64 {
     unsafe {
         return XWhitePixel(display, screen)
     }
@@ -151,46 +151,46 @@ export fun white_pixel(u64 display, i32 screen) -> u64 {
 // =========================================================================
 
 // Create a top-level (or child) window. Returns the new Window id.
-export fun create_simple_window(u64 display, u64 parent, i32 x, i32 y,
-                                u32 width, u32 height, u32 border_width,
+export fun createSimpleWindow(u64 display, u64 parent, i32 x, i32 y,
+                                u32 width, u32 height, u32 borderWidth,
                                 u64 border, u64 background) -> u64 {
     unsafe {
         return XCreateSimpleWindow(display, parent, x, y, width, height,
-                                   border_width, border, background)
+                                   borderWidth, border, background)
     }
     return 0
 }
 
-export fun destroy_window(u64 display, u64 window) -> void {
+export fun destroyWindow(u64 display, u64 window) -> void {
     unsafe {
         XDestroyWindow(display, window)
     }
 }
 
 // Make a window visible (map it onto the screen).
-export fun map_window(u64 display, u64 window) -> void {
+export fun mapWindow(u64 display, u64 window) -> void {
     unsafe {
         XMapWindow(display, window)
     }
 }
 
-export fun unmap_window(u64 display, u64 window) -> void {
+export fun unmapWindow(u64 display, u64 window) -> void {
     unsafe {
         XUnmapWindow(display, window)
     }
 }
 
 // Set the window title (WM_NAME).
-export fun store_name(u64 display, u64 window, text name) -> void {
+export fun storeName(u64 display, u64 window, text name) -> void {
     unsafe {
         XStoreName(display, window, name)
     }
 }
 
 // Choose which events the window will receive (OR the *_mask() accessors).
-export fun select_input(u64 display, u64 window, i64 event_mask) -> void {
+export fun selectInput(u64 display, u64 window, i64 eventMask) -> void {
     unsafe {
-        XSelectInput(display, window, event_mask)
+        XSelectInput(display, window, eventMask)
     }
 }
 
@@ -217,8 +217,8 @@ export fun sync(u64 display, bool discard) -> void {
 // Wrappers: events
 // =========================================================================
 
-// Byte size of an XEvent; allocate `u8[x11.event_size()]` for next_event.
-export fun event_size() -> u64 {
+// Byte size of an XEvent; allocate `u8[x11.CEventSize()]` for nextEvent.
+export fun CEventSize() -> u64 {
     return 192
 }
 
@@ -230,20 +230,20 @@ export fun pending(u64 display) -> i32 {
     return 0
 }
 
-// Block until the next event and copy it into `event_out`
-// (a buffer of at least event_size() bytes).
-export fun next_event(u64 display, u8* event_out) -> void {
+// Block until the next event and copy it into `eventOut`
+// (a buffer of at least CEventSize() bytes).
+export fun nextEvent(u64 display, u8* eventOut) -> void {
     unsafe {
-        XNextEvent(display, event_out)
+        XNextEvent(display, eventOut)
     }
 }
 
 // Read the event kind (its leading `int type`) out of an XEvent buffer.
 // Compare against the *_press()/expose()/... accessors below.
-export fun event_type(u8* event) -> i32 {
+export fun eventType(u8* event) -> i32 {
     unsafe {
-        i32* as_int = cast<i32*>(event)
-        return ~as_int
+        i32* asInt = cast<i32*>(event)
+        return ~asInt
     }
     return 0
 }
@@ -253,26 +253,26 @@ export fun event_type(u8* event) -> i32 {
 // =========================================================================
 
 // Create a graphics context for a drawable with default values.
-export fun create_gc(u64 display, u64 drawable) -> u64 {
+export fun createGc(u64 display, u64 drawable) -> u64 {
     unsafe {
         return XCreateGC(display, drawable, 0, 0)
     }
     return 0
 }
 
-export fun free_gc(u64 display, u64 gc) -> void {
+export fun freeGc(u64 display, u64 gc) -> void {
     unsafe {
         XFreeGC(display, gc)
     }
 }
 
-export fun set_foreground(u64 display, u64 gc, u64 color) -> void {
+export fun setForeground(u64 display, u64 gc, u64 color) -> void {
     unsafe {
         XSetForeground(display, gc, color)
     }
 }
 
-export fun fill_rectangle(u64 display, u64 drawable, u64 gc,
+export fun fillRectangle(u64 display, u64 drawable, u64 gc,
                           i32 x, i32 y, u32 width, u32 height) -> void {
     unsafe {
         XFillRectangle(display, drawable, gc, x, y, width, height)
@@ -280,28 +280,28 @@ export fun fill_rectangle(u64 display, u64 drawable, u64 gc,
 }
 
 // =========================================================================
-// Event-mask accessors (OR these for select_input). Insty module-level
+// Event-mask accessors (OR these for selectInput). Insty module-level
 // globals are not visible across `import`, so constants are zero-argument
 // accessor functions, as in the windows::* modules.
 // =========================================================================
 
-export fun no_event_mask() -> i64 { return 0 }
-export fun key_press_mask() -> i64 { return 0x1 }
-export fun key_release_mask() -> i64 { return 0x2 }
-export fun button_press_mask() -> i64 { return 0x4 }
-export fun button_release_mask() -> i64 { return 0x8 }
-export fun pointer_motion_mask() -> i64 { return 0x40 }
-export fun exposure_mask() -> i64 { return 0x8000 }
-export fun structure_notify_mask() -> i64 { return 0x20000 }
+export fun CNoEventMask() -> i64 { return 0 }
+export fun CKeyPressMask() -> i64 { return 0x1 }
+export fun CKeyReleaseMask() -> i64 { return 0x2 }
+export fun CButtonPressMask() -> i64 { return 0x4 }
+export fun CButtonReleaseMask() -> i64 { return 0x8 }
+export fun CPointerMotionMask() -> i64 { return 0x40 }
+export fun CExposureMask() -> i64 { return 0x8000 }
+export fun CStructureNotifyMask() -> i64 { return 0x20000 }
 
 // =========================================================================
-// Event-type accessors (compare against event_type()).
+// Event-type accessors (compare against eventType()).
 // =========================================================================
 
-export fun key_press() -> i32 { return 2 }
-export fun key_release() -> i32 { return 3 }
-export fun button_press() -> i32 { return 4 }
-export fun button_release() -> i32 { return 5 }
-export fun motion_notify() -> i32 { return 6 }
+export fun CKeyPress() -> i32 { return 2 }
+export fun CKeyRelease() -> i32 { return 3 }
+export fun CButtonPress() -> i32 { return 4 }
+export fun CButtonRelease() -> i32 { return 5 }
+export fun CMotionNotify() -> i32 { return 6 }
 export fun expose() -> i32 { return 12 }
-export fun client_message() -> i32 { return 33 }
+export fun CClientMessage() -> i32 { return 33 }

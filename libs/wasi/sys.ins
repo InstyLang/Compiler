@@ -12,7 +12,7 @@
 //     import wasi::sys
 //
 //     fun main() -> i32 {
-//         if wasi.errno_success() == 0 { }
+//         if wasi.CErrnoSuccess() == 0 { }
 //         return 0
 //     }
 //
@@ -25,12 +25,12 @@ module wasi
 // is 8 bytes -- the layout fd_write and fd_read expect an array of.
 export struct Ciovec {
     u32 buf,
-    u32 buf_len
+    u32 bufLen
 }
 
 // --- file descriptors ------------------------------------------------------
 
-// Write buffers to a descriptor. `iovs` points at `iovs_len` Ciovec records;
+// Write buffers to a descriptor. `iovs` points at `iovsLen` Ciovec records;
 // the number of bytes actually written lands in `nwritten`.
 export extern fun [dll("wasi_snapshot_preview1")] fd_write(
     i32 fd, u8* iovs, i32 iovs_len, u32* nwritten) -> i32
@@ -80,20 +80,20 @@ export extern fun [dll("wasi_snapshot_preview1")] clock_time_get(
 // as zero-argument accessors -- the same convention windows::* uses for its
 // Win32 constants.
 
-export fun stdin_fd() -> i32 { return 0 }
-export fun stdout_fd() -> i32 { return 1 }
-export fun stderr_fd() -> i32 { return 2 }
+export fun CStdinFD() -> i32 { return 0 }
+export fun CStdoutFD() -> i32 { return 1 }
+export fun CStderrFD() -> i32 { return 2 }
 
-export fun errno_success() -> i32 { return 0 }
-export fun errno_badf() -> i32 { return 8 }
-export fun errno_inval() -> i32 { return 28 }
+export fun CErrnoSuccess() -> i32 { return 0 }
+export fun CErrnoBadf() -> i32 { return 8 }
+export fun CErrnoInval() -> i32 { return 28 }
 
-export fun clock_realtime() -> i32 { return 0 }
-export fun clock_monotonic() -> i32 { return 1 }
+export fun CClockRealtime() -> i32 { return 0 }
+export fun CClockMonotonic() -> i32 { return 1 }
 
-export fun whence_set() -> i32 { return 0 }
-export fun whence_cur() -> i32 { return 1 }
-export fun whence_end() -> i32 { return 2 }
+export fun CWhenceSet() -> i32 { return 0 }
+export fun CWhenceCur() -> i32 { return 1 }
+export fun CWhenceEnd() -> i32 { return 2 }
 
 // --- opening files by path ------------------------------------------------
 
@@ -101,7 +101,7 @@ export fun whence_end() -> i32 { return 2 }
 // past the argument registers, so this needs the backend's stack-argument path.
 //
 // `fd` is a preopened directory (the host grants these; the first is normally 3).
-// The opened descriptor is written to `opened_fd`.
+// The opened descriptor is written to `openedFd`.
 export extern fun [dll("wasi_snapshot_preview1")] path_open(
     i32 fd,
     i32 dirflags,
@@ -122,14 +122,14 @@ export extern fun [dll("wasi_snapshot_preview1")] fd_prestat_get(
     i32 fd, u8* buf) -> i32
 
 // The first descriptor a host preopens. 0-2 are the standard streams.
-export fun first_preopen_fd() -> i32 { return 3 }
+export fun CFirstPreopenFD() -> i32 { return 3 }
 
 // path_open oflags.
-export fun oflag_creat() -> i32 { return 1 }
-export fun oflag_directory() -> i32 { return 2 }
-export fun oflag_excl() -> i32 { return 4 }
-export fun oflag_trunc() -> i32 { return 8 }
+export fun COflagCreat() -> i32 { return 1 }
+export fun COflagDirectory() -> i32 { return 2 }
+export fun COflagExcl() -> i32 { return 4 }
+export fun COflagTrunc() -> i32 { return 8 }
 
 // A broad set of file rights. The host rejects anything the preopen does not
 // itself hold, so a directory granted with a plain --dir covers these.
-export fun rights_file() -> u64 { return 0x0FFFFFFF }
+export fun CRightsFile() -> u64 { return 0x0FFFFFFF }

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <initializer_list>
 #include <memory>
 #include <set>
@@ -11,6 +13,7 @@
 #include <backend/coff_writer.hpp>
 #include <backend/mir_dump.hpp>
 #include <backend/const_eval.hpp>
+#include <backend/global_init.hpp>
 #include <backend/elf_writer.hpp>
 #include <backend/macho_writer.hpp>
 #include <backend/pe_writer.hpp>
@@ -29,14 +32,15 @@ namespace Backend {
 
 namespace {
 
-// Emits module-level global variables into .data (constant integer initializers,
-// folded into raw bytes) or .bss (everything else: zero-initialized). Each global
-// gets a data symbol (Global binding when exported, else Local). Mirrors the LLVM
-// path (core.cpp:386-419): integer-constant initializers are honored; floats/
-// strings/structs/arrays/non-constant expressions are zero-initialized.
-void emitGlobals(const Sema::SemaResult& sema, const AST::ProgramRoot* program,
-                 const InstructionSelector& isel, MachineCode& code) {
-    if (sema.globals.empty()) return;
+// Emits module-level global variables into .data (an initializer, folded into
+// bytes by GlobalFolder) or .bss (none). Each global gets a data symbol (Global
+// binding when exported, else Local). Nothing runs before main, so an
+// initializer that cannot be known at build time is an error, not a zero.
+bool emitGlobals(const Sema::SemaResult& sema, const AST::ProgramRoot* program,
+                 const InstructionSelector& isel, MachineCode& code, std::string& err) {
+    if (sema.globals.empty()) return true;
+    unsigned blobCounter = 0;
+    GlobalFolder folder(sema, isel);
 
     // Map global name -> its AST initializer (SemaResult::GlobalInfo drops it).
     std::unordered_map<std::string, const AST::VariableDeclarationExpr*> initByName;
@@ -70,32 +74,39 @@ void emitGlobals(const Sema::SemaResult& sema, const AST::ProgramRoot* program,
         const SymbolBinding binding =
             g.isExported ? SymbolBinding::Global : SymbolBinding::Local;
 
-        // Fold a constant integer initializer of an integer/pointer/bool scalar
-        // into .data; anything else is zero-initialized in .bss.
-        Utilities::Int128 constValue{};
-        bool haveConst = false;
+        // An initializer is folded into .data (pointers to strings and embedded
+        // files through absolute relocations to .rodata); none is .bss.
         auto it = initByName.find(g.name);
-        const bool scalarInt = g.type->kind == Types::Kind::Int ||
-                               g.type->kind == Types::Kind::Bool ||
-                               g.type->kind == Types::Kind::Pointer;
-        if (scalarInt && it != initByName.end() && it->second->initialValue) {
-            haveConst = evalConstInt(it->second->initialValue.get(), constValue);
+        const AST::ExprAST* init = it != initByName.end() && it->second->initialValue
+            ? it->second->initialValue.get() : nullptr;
+        FoldedGlobal folded;
+        if (init) {
+            std::string why;
+            if (!folder.fold(init, g.type, sa.size, folded, why)) {
+                err = globalInitError(*it->second, why);
+                return false;
+            }
+            folder.remember(g.name, g.type, folded);
         }
-
-        if (haveConst) {
+        const bool allZero = folded.blobs.empty() &&
+            std::all_of(folded.bytes.begin(), folded.bytes.end(),
+                        [](std::uint8_t b) { return b == 0; });
+        if (init && !allZero) {
             Section& data = code.data;
             if (data.alignment < sa.align) data.alignment = sa.align;
-            // Align the section cursor for this symbol.
             while (data.bytes.size() % sa.align != 0) data.bytes.push_back(0);
-            std::uint64_t off = data.bytes.size();
-            // Emit the initializer little-endian, honoring up to 16 bytes so
-            // 128-bit (i128/u128) globals keep their high word.
-            const Utilities::UInt128 raw(constValue);
-            for (unsigned b = 0; b < sa.size && b < 16; ++b) {
-                data.bytes.push_back(
-                    static_cast<std::uint8_t>((raw >> (8 * b)).low64() & 0xFF));
+            const std::uint64_t off = data.bytes.size();
+            data.bytes.insert(data.bytes.end(), folded.bytes.begin(), folded.bytes.end());
+            for (const GlobalBlob& blob : folded.blobs) {
+                Section& ro = code.rodata;
+                const std::uint64_t roOff = ro.bytes.size();
+                ro.bytes.insert(ro.bytes.end(), blob.bytes.begin(), blob.bytes.end());
+                const std::uint32_t blobIdx = code.defineSymbol(
+                    ".Lgdata." + g.name + "." + std::to_string(blobCounter++),
+                    SectionKind::RoData, roOff, SymbolBinding::Local, /*isFunction=*/false);
+                code.addRelocation(SectionKind::Data, off + blob.offset, blobIdx,
+                                   RelocKind::Abs64);
             }
-            for (unsigned b = 16; b < sa.size; ++b) data.bytes.push_back(0);
             code.defineSymbol(g.name, SectionKind::Data, off, binding,
                               /*isFunction=*/false);
         } else {
@@ -108,6 +119,7 @@ void emitGlobals(const Sema::SemaResult& sema, const AST::ProgramRoot* program,
                               /*isFunction=*/false);
         }
     }
+    return true;
 }
 
 // Builds a startup-shim MFunction named `shimName` that calls `main` and then
@@ -445,7 +457,7 @@ bool emitModuleObject(const Sema::SemaResult& sema, Abi abi, ObjectFormat format
 
     // Module-level globals first: they define data symbols that function bodies
     // reference by name (a RIP-relative Lea/Load/Store against the symbol).
-    emitGlobals(sema, program, isel, code);
+    if (!emitGlobals(sema, program, isel, code, errorOut)) return false;
 
     // Selects, register-allocates and lowers one function into `code`, appending
     // its body to .text. Returns false (and fills `errorOut`) on failure.

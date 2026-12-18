@@ -1,0 +1,16 @@
+module main
+
+// expect-error: E2036
+// Insty has no snake_case: values and functions are camelCase, types
+// PascalCase, constants C + PascalCase. Extern declarations keep their C names.
+
+extern fun c_library_call(i64 some_arg) -> i64
+
+fun read_file() -> i64 {
+    i64 max_len = 4
+    return max_len
+}
+
+fun main() -> i64 {
+    return read_file()
+}

@@ -8,7 +8,7 @@
 // V may be any type, including a class that owns resources such as String:
 // values going in are copied with `@clone`, values are moved (not copied) when
 // the table grows, a replaced value is destroyed, and the map destroys its
-// values when it is destroyed. `get_or` returns a copy; `get_ptr` reaches a
+// values when it is destroyed. `getOr` returns a copy; `getPtr` reaches a
 // value in place.
 
 module map
@@ -41,12 +41,12 @@ export class StringMap<V> {
         return this.count
     }
 
-    fun is_empty() -> bool {
+    fun isEmpty() -> bool {
         return this.count == 0
     }
 
     // Slot holding `key`, or -1 if absent.
-    fun slot_of(text key) -> i64 {
+    fun slotOf(text key) -> i64 {
         if this.count == 0 {
             return 0 - 1
         }
@@ -97,12 +97,12 @@ export class StringMap<V> {
 
     // True when `key` is present.
     fun has(text key) -> bool {
-        return this.slot_of(key) >= 0
+        return this.slotOf(key) >= 0
     }
 
     // A copy of the value for `key`, or of `fallback` when absent.
-    fun get_or(text key, V fallback) -> V {
-        i64 s = this.slot_of(key)
+    fun getOr(text key, V fallback) -> V {
+        i64 s = this.slotOf(key)
         if s < 0 {
             return @clone(fallback)
         }
@@ -113,8 +113,8 @@ export class StringMap<V> {
 
     // Pointer to the stored value for `key` (for read or in-place update), or
     // null when absent. Deref requires an `unsafe` block.
-    fun get_ptr(text key) -> V* {
-        i64 s = this.slot_of(key)
+    fun getPtr(text key) -> V* {
+        i64 s = this.slotOf(key)
         unsafe {
             if s < 0 {
                 return cast<V*>(0)

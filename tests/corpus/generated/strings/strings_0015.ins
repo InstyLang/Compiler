@@ -47,8 +47,8 @@ fun main() -> i32 {
     if !s.equals("") { return 17 }
     s.append("c")
     s.append("b- 9c")
-    s.append_int(123456789)
-    if s.byte_at(8) != 51 { return 18 }
+    s.appendInt(123456789)
+    if s.byteAt(8) != 51 { return 18 }
     if s.hash() != @hash("cb- 9c123456789") { return 19 }
     if true {
         String t = s.substring(10, (0 - 1))
@@ -57,8 +57,8 @@ fun main() -> i32 {
     }
     s.append("-b-bcb ")
     s.append("b9zczb")
-    if s.starts_with("9b") != false { return 22 }
-    if s.ends_with("6789-b-bcb b9zczb") != true { return 23 }
+    if s.startsWith("9b") != false { return 22 }
+    if s.endsWith("6789-b-bcb b9zczb") != true { return 23 }
     s.append("zyy9")
     s.append("9ybz ")
     s.append("czab")
@@ -69,15 +69,15 @@ fun main() -> i32 {
         if t.len() != 0 { return 25 }
     }
     if !s.equals("cb- 9c123456789-b-bcb b9zczbzyy99ybz czab9") { return 26 }
-    s.append_int(574715)
+    s.appendInt(574715)
     if s.hash() != @hash("cb- 9c123456789-b-bcb b9zczbzyy99ybz czab9574715") { return 27 }
     if s.find("8") != 13 { return 28 }
     if s.contains("8") != true { return 29 }
     if !s.equals("cb- 9c123456789-b-bcb b9zczbzyy99ybz czab9574715") { return 30 }
-    s.append_int(0)
+    s.appendInt(0)
     s.append("0 a-b")
-    if s.starts_with("0xc") != false { return 31 }
-    if s.ends_with("- ") != false { return 32 }
+    if s.startsWith("0xc") != false { return 31 }
+    if s.endsWith("- ") != false { return 32 }
     if true {
         String t = s.substring(25, 25)
         if !t.equals("") { return 33 }
@@ -90,8 +90,8 @@ fun main() -> i32 {
         if !c.equals("cb- 9c123456789-b-bcb b9zczbzyy99ybz czab957471500 a-bb") { return 36 }
     }
     if !s.equals("cb- 9c123456789-b-bcb b9zczbzyy99ybz czab957471500 a-b") { return 37 }
-    if s.starts_with("") != true { return 38 }
-    if s.ends_with("957471500 a-b") != true { return 39 }
+    if s.startsWith("") != true { return 38 }
+    if s.endsWith("957471500 a-b") != true { return 39 }
     if true {
         String t = s.substring(30, 12)
         if !t.equals("") { return 40 }
@@ -121,25 +121,25 @@ fun main() -> i32 {
     if str.len(t) != 0 { return 9 }
     if str.cmp(t, "caba") != (0 - 1) { return 10 }
     if str.eq(t, "caba") != false { return 11 }
-    if str.index_of(t, 97) != (0 - 1) { return 12 }
-    if str.last_index_of(t, 97) != (0 - 1) { return 13 }
-    if str.count_byte(t, 97) != 0 { return 14 }
-    if str.index_of(t, 98) != (0 - 1) { return 15 }
-    if str.last_index_of(t, 98) != (0 - 1) { return 16 }
-    if str.count_byte(t, 98) != 0 { return 17 }
-    if str.index_of(t, 32) != (0 - 1) { return 18 }
-    if str.last_index_of(t, 32) != (0 - 1) { return 19 }
-    if str.count_byte(t, 32) != 0 { return 20 }
-    if str.index_of(t, 122) != (0 - 1) { return 21 }
-    if str.last_index_of(t, 122) != (0 - 1) { return 22 }
-    if str.count_byte(t, 122) != 0 { return 23 }
-    if str.index_of(t, 45) != (0 - 1) { return 24 }
-    if str.last_index_of(t, 45) != (0 - 1) { return 25 }
-    if str.count_byte(t, 45) != 0 { return 26 }
+    if str.indexOf(t, 97) != (0 - 1) { return 12 }
+    if str.lastIndexOf(t, 97) != (0 - 1) { return 13 }
+    if str.countByte(t, 97) != 0 { return 14 }
+    if str.indexOf(t, 98) != (0 - 1) { return 15 }
+    if str.lastIndexOf(t, 98) != (0 - 1) { return 16 }
+    if str.countByte(t, 98) != 0 { return 17 }
+    if str.indexOf(t, 32) != (0 - 1) { return 18 }
+    if str.lastIndexOf(t, 32) != (0 - 1) { return 19 }
+    if str.countByte(t, 32) != 0 { return 20 }
+    if str.indexOf(t, 122) != (0 - 1) { return 21 }
+    if str.lastIndexOf(t, 122) != (0 - 1) { return 22 }
+    if str.countByte(t, 122) != 0 { return 23 }
+    if str.indexOf(t, 45) != (0 - 1) { return 24 }
+    if str.lastIndexOf(t, 45) != (0 - 1) { return 25 }
+    if str.countByte(t, 45) != 0 { return 26 }
     if "<${t}>" != "<>" { return 27 }
-    if str.to_i64("0") != 0 { return 28 }
-    if str.to_i64("-9223372036854775807") != (0 - 9223372036854775807) { return 29 }
-    if str.to_i64("1") != 1 { return 30 }
-    if str.to_i64("1") != 1 { return 31 }
+    if str.toI64("0") != 0 { return 28 }
+    if str.toI64("-9223372036854775807") != (0 - 9223372036854775807) { return 29 }
+    if str.toI64("1") != 1 { return 30 }
+    if str.toI64("1") != 1 { return 31 }
     return 42
 }

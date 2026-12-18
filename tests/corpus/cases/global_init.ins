@@ -1,0 +1,62 @@
+module main
+
+// Module-level initializers are folded into the image: nothing runs before
+// main. main returns 42, or 100 + a bit per failing check.
+//  1 an integer from constants, enum variants and an earlier global
+//  2 floats, f32 and f64, negative and from an integer
+//  4 text from a string literal and from @embedFile
+//  8 u8[] from @embedBytes (a module-level global used to have len 0) and b"..."
+// 16 structs and arrays, nested, with text inside
+
+enum Mode { Off, Low, High }
+
+struct Point { i32 x, i32 y }
+struct Named { text name, Point at, f64 scale }
+
+i64 base = 40
+i64 derived = base + 2
+u64 flags = (1 << 4) | (1 << 2)
+Mode startMode = High
+i32 modePlus = High + 10
+u8 wrapped = cast<u8>(250 +% 10)
+
+f64 half = 0.5
+f32 neg = -1.25
+f64 fromInt = 3
+
+text greeting = "hello"
+text fromFile = @embedFile("global_init_data.txt")
+u8[] bytes = @embedBytes("global_init_data.txt")
+u8[] literalBytes = b"xyz"
+
+Named origin = Named { name: "origin", at: Point { x: 3, y: -4 }, scale: 2.5 }
+i32[4] table = [1, 2, 3, 4]
+Point[2] corners = [Point { x: 1, y: 2 }, Point { x: 5, y: 6 }]
+
+fun textLen(text t) -> i64 {
+    i64 n = 0
+    unsafe {
+        u8* p = cast<u8*>(t)
+        while p[n] != 0 { n = n + 1 }
+    }
+    return n
+}
+
+fun main() -> i32 {
+    i32 bad = 0
+    if derived != 42 || flags != 20 || startMode != High || modePlus != 12 || wrapped != 4 {
+        bad = bad + 1
+    }
+    if half != 0.5 || neg != -1.25 || fromInt != 3.0 { bad = bad + 2 }
+    if textLen(greeting) != 5 || textLen(fromFile) != 9 { bad = bad + 4 }
+    if bytes.len != 9 || bytes[0] != 101 || bytes[8] != 33 || literalBytes.len != 3 ||
+        literalBytes[2] != 122 {
+        bad = bad + 8
+    }
+    if textLen(origin.name) != 6 || origin.at.x != 3 || origin.at.y != -4 ||
+        origin.scale != 2.5 || table[0] + table[3] != 5 || corners[1].y != 6 {
+        bad = bad + 16
+    }
+    if bad != 0 { return 100 + bad }
+    return 42
+}

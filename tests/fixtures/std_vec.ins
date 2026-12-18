@@ -1,7 +1,7 @@
 module main
 
 // Cross-module generic container: std::vec.Vector<T>. Exercises push/grow,
-// get/set, pop, len, and as_slice() iteration. Returns 42.
+// get/set, pop, len, and asSlice() iteration. Returns 42.
 
 import std::vec
 
@@ -14,7 +14,7 @@ fun main() -> i32 {
     }
     v.set(0, 100)
     i32 total = 0
-    for x in v.as_slice() {
+    for x in v.asSlice() {
         total = total + x        // 100 + (1+..+11) = 100 + 66 = 166
     }
     total = total + cast<i32>(v.len())   // + 12 = 178

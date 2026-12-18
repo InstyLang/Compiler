@@ -9,7 +9,7 @@ import std::map
 fun total(Vector<Vector<i64>>* rows) -> i64 {
     i64 sum = 0
     for i in 0..rows.len() {
-        Vector<i64>* row = rows.get_ptr(i)
+        Vector<i64>* row = rows.getPtr(i)
         for j in 0..row.len() {
             sum = sum + row.get(j)
         }
@@ -28,7 +28,7 @@ fun main() -> i32 {
     rows.push(b)
     StringMap<Vector<i64>> byName = StringMap<Vector<i64>>()
     byName.put("b", b)
-    Vector<i64>* got = byName.get_ptr("b")
+    Vector<i64>* got = byName.getPtr("b")
     i64 shifted = 32 >> 4                  // still a shift
     if shifted != 2 { return 1 }
     if got.get(0) != 4 { return 2 }

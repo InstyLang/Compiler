@@ -3,7 +3,7 @@
 // statements of the branch the target takes (or by nothing), and an import in a
 // taken branch joins the module's import list.
 
-module comptime_if
+module comptimeIf
 
 import std::string
 import std::vec
@@ -35,7 +35,7 @@ class Resolver {
         return false
     }
 
-    fun fail_quoted(text before, Str s, text after) -> bool {
+    fun failQuoted(text before, Str s, text after) -> bool {
         if this.error.len() == 0 {
             this.error.append(before)
             String q = this.a.copy(s)
@@ -60,7 +60,7 @@ class Resolver {
             }
             Unary(u) => {
                 if !this.a.eq(u.op, "!") {
-                    return this.fail_quoted("unary '", u.op,
+                    return this.failQuoted("unary '", u.op,
                                             "' is not allowed in a compile-time condition")
                 }
                 bool inner = false
@@ -87,16 +87,16 @@ class Resolver {
                     }
                     return this.eval(b.rhs, out)
                 }
-                return this.fail_quoted("operator '", b.op,
+                return this.failQuoted("operator '", b.op,
                                         "' is not allowed in a compile-time condition")
             }
             Builtin(c) => {
                 if !this.a.eq(c.name, "targetIs") {
-                    return this.fail_quoted("'@", c.name,
+                    return this.failQuoted("'@", c.name,
                                             "' cannot be evaluated at compile time; a `#if` condition may only use @targetIs, boolean literals, and ! && ||")
                 }
                 bool literal = false
-                Str value = no_str()
+                Str value = noStr()
                 if c.args.len() == 1 {
                     switch c.args.get(0) {
                         StrLit(s) => {
@@ -110,7 +110,7 @@ class Resolver {
                     return this.fail("@targetIs expects one string literal, e.g. @targetIs(\"wasm\")")
                 }
                 String v = this.a.copy(value)
-                unsafe { ~out = target_matches(this.t, v.as_bytes()) }
+                unsafe { ~out = targetMatches(this.t, v.asBytes()) }
                 return true
             }
             _ => return this.fail("this expression cannot be evaluated at compile time; a `#if` condition may only use @targetIs, boolean literals, and ! && ||")
@@ -120,11 +120,11 @@ class Resolver {
 
     // Rewrites `list` in place. On a failure it stops where it is: the caller
     // reports the error and discards the tree.
-    fun resolve_list(Vector<Node>* list) -> void {
+    fun resolveList(Vector<Node>* list) -> void {
         Vector<Node> out = Vector<Node>()
         for i in 0..list.len() {
             Node node = list.get(i)
-            if is_none(node) { skip }
+            if isNone(node) { skip }
             bool handled = false
             switch node {
                 CompIf(c) => {
@@ -133,7 +133,7 @@ class Resolver {
                     bool found = false
                     for j in 0..c.branches.len() {
                         Branch* br = c.branches.get(j)
-                        if is_none(br.cond) {           // the `#else`
+                        if isNone(br.cond) {           // the `#else`
                             taken = br
                             found = true
                             break
@@ -148,11 +148,11 @@ class Resolver {
                     }
                     if found {
                         // Nested conditionals first, then splice them in.
-                        this.resolve_list(&taken.body)
+                        this.resolveList(&taken.body)
                         if !this.ok() { return }
                         for k in 0..taken.body.len() {
                             Node inner = taken.body.get(k)
-                            this.record_import(inner)
+                            this.recordImport(inner)
                             out.push(inner)
                         }
                     }
@@ -160,7 +160,7 @@ class Resolver {
                 _ => {}
             }
             if handled { skip }
-            this.resolve_node(node)
+            this.resolveNode(node)
             if !this.ok() { return }
             out.push(node)
         }
@@ -180,19 +180,19 @@ class Resolver {
 
     // An import in a taken branch joins the module's import list (the parser
     // only records top-level ones), so the dependency itself is conditional.
-    fun record_import(Node node) -> void {
+    fun recordImport(Node node) -> void {
         switch node {
             Import(imp) => {
-                if imp.module_name.len == 0 { return }
+                if imp.moduleName.len == 0 { return }
                 if imp.alias.len > 0 {
                     // importAliases[alias] = module: the dump keeps the last.
-                    this.program.alias_names.push(imp.alias)
-                    this.program.alias_modules.push(imp.module_name)
+                    this.program.aliasNames.push(imp.alias)
+                    this.program.aliasModules.push(imp.moduleName)
                 }
                 for i in 0..this.program.imports.len() {
-                    if this.same(this.program.imports.get(i), imp.module_name) { return }
+                    if this.same(this.program.imports.get(i), imp.moduleName) { return }
                 }
-                this.program.imports.push(imp.module_name)
+                this.program.imports.push(imp.moduleName)
             }
             _ => {}
         }
@@ -200,29 +200,29 @@ class Resolver {
 
     // Every node that owns statements. A conditional only appears in
     // statement position, so expressions are not visited.
-    fun resolve_node(Node node) -> void {
+    fun resolveNode(Node node) -> void {
         switch node {
-            Function(f) => this.resolve_list(&f.body)
+            Function(f) => this.resolveList(&f.body)
             If(s) => {
-                this.resolve_list(&s.then_body)
-                if this.ok() { this.resolve_list(&s.else_body) }
+                this.resolveList(&s.thenBody)
+                if this.ok() { this.resolveList(&s.elseBody) }
             }
-            While(w) => this.resolve_list(&w.body)
-            Loop(l) => this.resolve_list(&l.body)
-            For(f) => this.resolve_list(&f.body)
-            When(w) => this.resolve_list(&w.body)
-            Unsafe(u) => this.resolve_list(&u.body)
+            While(w) => this.resolveList(&w.body)
+            Loop(l) => this.resolveList(&l.body)
+            For(f) => this.resolveList(&f.body)
+            When(w) => this.resolveList(&w.body)
+            Unsafe(u) => this.resolveList(&u.body)
             Switch(s) => {
                 for i in 0..s.arms.len() {
                     Arm* arm = s.arms.get(i)
-                    this.resolve_list(&arm.body)
+                    this.resolveList(&arm.body)
                     if !this.ok() { return }
                 }
             }
             Class(c) => {
                 for i in 0..c.methods.len() {
                     Method* m = c.methods.get(i)
-                    this.resolve_list(&m.body)
+                    this.resolveList(&m.body)
                     if !this.ok() { return }
                 }
             }
@@ -238,7 +238,7 @@ export fun resolve(Arena* a, Target* t, Node root, String* error) -> bool {
     switch root {
         Program(p) => {
             Resolver r = Resolver(a, t, p)
-            r.resolve_list(&p.body)
+            r.resolveList(&p.body)
             if r.ok() { return true }
             error.append(r.error.cstr())
             return false

@@ -52,7 +52,7 @@ export fun sign(i64 n) -> i64 {
 }
 
 // Absolute distance between two signed values, returned as an unsigned value.
-export fun abs_diff(i64 a, i64 b) -> u64 {
+export fun absDiff(i64 a, i64 b) -> u64 {
     if a >= b {
         return cast<u64>(a - b)
     }
@@ -60,13 +60,13 @@ export fun abs_diff(i64 a, i64 b) -> u64 {
 }
 
 // True when n is divisible by 2.
-export fun is_even(i64 n) -> bool {
+export fun isEven(i64 n) -> bool {
     return (n - (n / 2) * 2) == 0
 }
 
 // True when n is not divisible by 2.
-export fun is_odd(i64 n) -> bool {
-    return !is_even(n)
+export fun isOdd(i64 n) -> bool {
+    return !isEven(n)
 }
 
 // n modulo m with a non-negative result when m is positive.
@@ -85,7 +85,7 @@ export fun mod(i64 n, i64 m) -> i64 {
 }
 
 // Integer floor division for positive or negative values. Division by 0 yields 0.
-export fun div_floor(i64 n, i64 d) -> i64 {
+export fun divFloor(i64 n, i64 d) -> i64 {
     if d == 0 {
         return 0
     }
@@ -100,7 +100,7 @@ export fun div_floor(i64 n, i64 d) -> i64 {
 }
 
 // Round v up to the next multiple of align. align <= 0 returns v unchanged.
-export fun align_up(i64 v, i64 align) -> i64 {
+export fun alignUp(i64 v, i64 align) -> i64 {
     if align <= 0 {
         return v
     }
@@ -112,7 +112,7 @@ export fun align_up(i64 v, i64 align) -> i64 {
 }
 
 // Round v down to a multiple of align. align <= 0 returns v unchanged.
-export fun align_down(i64 v, i64 align) -> i64 {
+export fun alignDown(i64 v, i64 align) -> i64 {
     if align <= 0 {
         return v
     }

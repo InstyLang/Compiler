@@ -14,19 +14,19 @@ export struct [align(4)] Bits {
     u8[4] _data
 }
 
-export fun bits_as_int(Bits* u) -> i32* {
+export fun bitsAsInt(Bits* u) -> i32* {
     unsafe {
         return cast<i32*>(u)
     }
 }
 
-export fun bits_as_float(Bits* u) -> f32* {
+export fun bitsAsFloat(Bits* u) -> f32* {
     unsafe {
         return cast<f32*>(u)
     }
 }
 
-export fun bits_bytes(Bits* u) -> u8* {
+export fun bitsBytes(Bits* u) -> u8* {
     unsafe {
         return cast<u8*>(u)
     }
@@ -36,19 +36,19 @@ export struct Flags {
     u32 _bf0
 }
 
-export fun flags_a(Flags* s) -> u32 {
+export fun flagsA(Flags* s) -> u32 {
     unsafe {
         return s._bf0 & 0x1
     }
 }
 
-export fun flags_b(Flags* s) -> u32 {
+export fun flagsB(Flags* s) -> u32 {
     unsafe {
         return (s._bf0 >> 1) & 0x7
     }
 }
 
-export fun flags_c(Flags* s) -> u32 {
+export fun flagsC(Flags* s) -> u32 {
     unsafe {
         return (s._bf0 >> 8) & 0x3
     }

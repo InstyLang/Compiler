@@ -11,13 +11,13 @@ import std::str
 fun main() -> i32 {
     String s = String()
     s.append("-a-a ca")
-    if s.starts_with("-a-") != true { return 1 }
-    if s.ends_with("") != true { return 2 }
-    s.append_int((0 - 1))
+    if s.startsWith("-a-") != true { return 1 }
+    if s.endsWith("") != true { return 2 }
+    s.appendInt((0 - 1))
     if s.len() != 9 { return 3 }
-    if s.byte_at(7) != 45 { return 4 }
+    if s.byteAt(7) != 45 { return 4 }
     s.append("0bzz1c")
-    if s.byte_at(0) != 45 { return 5 }
+    if s.byteAt(0) != 45 { return 5 }
     if s.find("") != 0 { return 6 }
     if s.contains("") != true { return 7 }
     if s.find("") != 0 { return 8 }
@@ -25,8 +25,8 @@ fun main() -> i32 {
     s.push(97)
     if s.find("ca-") != 5 { return 10 }
     if s.contains("ca-") != true { return 11 }
-    if s.byte_at(1) != 97 { return 12 }
-    s.append_int((0 - 9223372036854775807 - 1))
+    if s.byteAt(1) != 97 { return 12 }
+    s.appendInt((0 - 9223372036854775807 - 1))
     s.append("bb--yb")
     if s.len() != 42 { return 13 }
     s.clear()
@@ -52,19 +52,19 @@ fun main() -> i32 {
     if s.contains("") != true { return 21 }
     if s.find("b 9") != 4 { return 22 }
     if s.contains("b 9") != true { return 23 }
-    if s.starts_with("0a ") != false { return 24 }
-    if s.ends_with("z") != false { return 25 }
+    if s.startsWith("0a ") != false { return 24 }
+    if s.endsWith("z") != false { return 25 }
     s.append("bb-zabc")
     s.clear()
-    s.append_int((0 - 45))
-    if s.starts_with("-45") != true { return 26 }
-    if s.ends_with("45") != true { return 27 }
+    s.appendInt((0 - 45))
+    if s.startsWith("-45") != true { return 26 }
+    if s.endsWith("45") != true { return 27 }
     if s.hash() != @hash("-45") { return 28 }
     s.append("")
     s.clear()
     s.push(49)
     if s.hash() != @hash("1") { return 29 }
-    s.append_int(411725)
+    s.appendInt(411725)
     if s.find("a") != (0 - 1) { return 30 }
     if s.contains("a") != false { return 31 }
     if s.hash() != @hash("1411725") { return 32 }
@@ -80,12 +80,12 @@ fun main() -> i32 {
     if s.contains("") != true { return 37 }
     s.append("y")
     s.append("")
-    s.append_int(9223372036854775807)
+    s.appendInt(9223372036854775807)
     s.append("yb9axa")
     if s.find("a") != 23 { return 38 }
     if s.contains("a") != true { return 39 }
     s.push(97)
-    s.append_int(123456789)
+    s.appendInt(123456789)
     s.append("ax9c0y")
     if s.hash() != @hash("y9223372036854775807yb9axaa123456789ax9c0y") { return 40 }
     s.push(98)
@@ -95,35 +95,35 @@ fun main() -> i32 {
         if t.len() != 0 { return 2 }
     }
     if !s.equals("y9223372036854775807yb9axaa123456789ax9c0yb") { return 3 }
-    if s.starts_with("y9223372036854775807yb9") != true { return 4 }
-    if s.ends_with("a") != false { return 5 }
+    if s.startsWith("y9223372036854775807yb9") != true { return 4 }
+    if s.endsWith("a") != false { return 5 }
     s.push(98)
-    if s.starts_with("") != true { return 6 }
-    if s.ends_with("yb9axaa123456789ax9c0ybb") != true { return 7 }
+    if s.startsWith("") != true { return 6 }
+    if s.endsWith("yb9axaa123456789ax9c0ybb") != true { return 7 }
     s.append("0 aa00")
     text t = s.cstr()
     if str.len(t) != 50 { return 8 }
     if str.cmp(t, " 0-aac") != 1 { return 9 }
     if str.eq(t, " 0-aac") != false { return 10 }
-    if str.index_of(t, 97) != 23 { return 11 }
-    if str.last_index_of(t, 97) != 47 { return 12 }
-    if str.count_byte(t, 97) != 6 { return 13 }
-    if str.index_of(t, 98) != 21 { return 14 }
-    if str.last_index_of(t, 98) != 43 { return 15 }
-    if str.count_byte(t, 98) != 3 { return 16 }
-    if str.index_of(t, 32) != 45 { return 17 }
-    if str.last_index_of(t, 32) != 45 { return 18 }
-    if str.count_byte(t, 32) != 1 { return 19 }
-    if str.index_of(t, 122) != (0 - 1) { return 20 }
-    if str.last_index_of(t, 122) != (0 - 1) { return 21 }
-    if str.count_byte(t, 122) != 0 { return 22 }
-    if str.index_of(t, 45) != (0 - 1) { return 23 }
-    if str.last_index_of(t, 45) != (0 - 1) { return 24 }
-    if str.count_byte(t, 45) != 0 { return 25 }
+    if str.indexOf(t, 97) != 23 { return 11 }
+    if str.lastIndexOf(t, 97) != 47 { return 12 }
+    if str.countByte(t, 97) != 6 { return 13 }
+    if str.indexOf(t, 98) != 21 { return 14 }
+    if str.lastIndexOf(t, 98) != 43 { return 15 }
+    if str.countByte(t, 98) != 3 { return 16 }
+    if str.indexOf(t, 32) != 45 { return 17 }
+    if str.lastIndexOf(t, 32) != 45 { return 18 }
+    if str.countByte(t, 32) != 1 { return 19 }
+    if str.indexOf(t, 122) != (0 - 1) { return 20 }
+    if str.lastIndexOf(t, 122) != (0 - 1) { return 21 }
+    if str.countByte(t, 122) != 0 { return 22 }
+    if str.indexOf(t, 45) != (0 - 1) { return 23 }
+    if str.lastIndexOf(t, 45) != (0 - 1) { return 24 }
+    if str.countByte(t, 45) != 0 { return 25 }
     if "<${t}>" != "<y9223372036854775807yb9axaa123456789ax9c0ybb0 aa00>" { return 26 }
-    if str.to_i64("0") != 0 { return 27 }
-    if str.to_i64("0") != 0 { return 28 }
-    if str.to_i64("-9223372036854775807") != (0 - 9223372036854775807) { return 29 }
-    if str.to_i64("-1") != (0 - 1) { return 30 }
+    if str.toI64("0") != 0 { return 27 }
+    if str.toI64("0") != 0 { return 28 }
+    if str.toI64("-9223372036854775807") != (0 - 9223372036854775807) { return 29 }
+    if str.toI64("-1") != (0 - 1) { return 30 }
     return 42
 }

@@ -36,31 +36,31 @@ fun [comptime(on)] f0(i64 p0, i64 p1, i64 p2) -> i64 {
 fun main() -> i32 {
     u64 x0 = 0x0000000000001176
     if cast<u64>(f0(5, 1000, 300031631890)) != x0 { return 1 }
-    i64 a0_0 = 5
-    i64 a0_1 = 1000
-    i64 a0_2 = 300031631890
-    i64 r0 = f0(a0_0, a0_1, a0_2)
+    i64 a0N0 = 5
+    i64 a0N1 = 1000
+    i64 a0N2 = 300031631890
+    i64 r0 = f0(a0N0, a0N1, a0N2)
     if cast<u64>(r0) != x0 { return 2 }
     u64 x1 = 0xffffffffffffffff
     if cast<u64>(f0(5, (0 - 1), (0 - 77777))) != x1 { return 3 }
-    i64 a1_0 = 5
-    i64 a1_1 = (0 - 1)
-    i64 a1_2 = (0 - 77777)
-    i64 r1 = f0(a1_0, a1_1, a1_2)
+    i64 a1N0 = 5
+    i64 a1N1 = (0 - 1)
+    i64 a1N2 = (0 - 77777)
+    i64 r1 = f0(a1N0, a1N1, a1N2)
     if cast<u64>(r1) != x1 { return 4 }
     u64 x2 = 0xfffffffffffed02f
     if cast<u64>(f0(0, 1, (0 - 77777))) != x2 { return 5 }
-    i64 a2_0 = 0
-    i64 a2_1 = 1
-    i64 a2_2 = (0 - 77777)
-    i64 r2 = f0(a2_0, a2_1, a2_2)
+    i64 a2N0 = 0
+    i64 a2N1 = 1
+    i64 a2N2 = (0 - 77777)
+    i64 r2 = f0(a2N0, a2N1, a2N2)
     if cast<u64>(r2) != x2 { return 6 }
     u64 x3 = 0x00000000d061f593
     if cast<u64>(f0(894996680869, (0 - 77777), 1000)) != x3 { return 7 }
-    i64 a3_0 = 894996680869
-    i64 a3_1 = (0 - 77777)
-    i64 a3_2 = 1000
-    i64 r3 = f0(a3_0, a3_1, a3_2)
+    i64 a3N0 = 894996680869
+    i64 a3N1 = (0 - 77777)
+    i64 a3N2 = 1000
+    i64 r3 = f0(a3N0, a3N1, a3N2)
     if cast<u64>(r3) != x3 { return 8 }
     return 42
 }

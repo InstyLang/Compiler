@@ -27,6 +27,11 @@ struct Scope {
     std::vector<std::pair<std::string, std::optional<std::string>>> shadowedAliases;
 };
 
+// Insty's naming rule (naming.cpp): an underscore inside a name, after any
+// leading ones, is snake_case; suggestedName gives the spelling to use.
+bool isSnakeCaseName(const std::string& name);
+std::string suggestedName(const std::string& name, bool isType);
+
 class Checker {
 public:
     Checker(Types::TypeContext& types, ErrorReporting::ErrorReporter* reporter,
@@ -158,6 +163,10 @@ public:
     void pushScope();
     void popScope();
     bool declareLocal(const std::string& name, Types::TypeRef type, const AST::ExprAST* at);
+    // E2036: a declared name in snake_case (naming.cpp).
+    void checkName(const std::string& name, const std::string& what, const AST::ExprAST* at,
+                   bool isType = false);
+    std::set<std::pair<const AST::ExprAST*, std::string>> reportedNames_;
     Types::TypeRef lookupLocal(const std::string& name);
     // Declares a parameter; a class-typed one is borrowed (see borrowedParams_).
     bool declareParam(const std::string& name, Types::TypeRef type, const AST::ExprAST* at);

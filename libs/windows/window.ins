@@ -11,25 +11,25 @@
 //   // The window procedure: a normal function whose address is handed to the
 //   // OS. Its signature is the Win64 WNDPROC (hwnd, msg, wParam, lParam).
 //   fun wnd_proc(u64 hwnd, u32 msg, u64 wparam, i64 lparam) -> i64 {
-//       if msg == windows.wm_destroy() {
-//           windows.post_quit(0)
+//       if msg == windows.CWMDestroy() {
+//           windows.postQuit(0)
 //           return 0
 //       }
-//       return windows.def_window_proc(hwnd, msg, wparam, lparam)
+//       return windows.defWindowProc(hwnd, msg, wparam, lparam)
 //   }
 //
 //   fun main() -> i32 {
-//       u64 inst = windows.instance_handle()
+//       u64 inst = windows.instanceHandle()
 //       // Taking a function address is a pointer cast, so do it in `unsafe`.
 //       u64 proc = 0
 //       unsafe { proc = cast<u64>(&wnd_proc) }
-//       windows.register_class("InstyWindow", proc, inst)
-//       u64 hwnd = windows.create_window("InstyWindow", "Hello, Insty",
+//       windows.registerClass("InstyWindow", proc, inst)
+//       u64 hwnd = windows.createWindow("InstyWindow", "Hello, Insty",
 //                                        640, 480, inst)
 //       if hwnd == 0 { return 1 }
-//       windows.show_default(hwnd)
+//       windows.showDefault(hwnd)
 //       windows.update(hwnd)
-//       return windows.run_message_loop()
+//       return windows.runMessageLoop()
 //   }
 //
 // Conventions (matching windows::core and unix::x11):
@@ -52,15 +52,15 @@ struct [repr(C)] WndClassExA {
     u32 size,           // cbSize (= 80)
     u32 style,          // CS_* flags
     u64 wndproc,        // WNDPROC (function pointer)
-    i32 cls_extra,      // cbClsExtra
-    i32 wnd_extra,      // cbWndExtra
+    i32 clsExtra,      // cbClsExtra
+    i32 wndExtra,      // cbWndExtra
     u64 hinstance,      // HINSTANCE
     u64 icon,           // HICON
     u64 cursor,         // HCURSOR
     u64 background,     // HBRUSH
-    u64 menu_name,      // LPCSTR
-    u64 class_name,     // LPCSTR
-    u64 icon_sm         // HICON
+    u64 menuName,      // LPCSTR
+    u64 className,     // LPCSTR
+    u64 iconSm         // HICON
 }
 
 struct [repr(C)] Msg {
@@ -69,8 +69,8 @@ struct [repr(C)] Msg {
     u64 wparam,         // 16
     i64 lparam,         // 24
     u32 time,           // 32
-    i32 pt_x,           // 36
-    i32 pt_y            // 40  (total size rounds to 48)
+    i32 ptX,           // 36
+    i32 ptY            // 40  (total size rounds to 48)
 }
 
 // =========================================================================
@@ -100,7 +100,7 @@ extern fun [dll("user32.dll")] PostQuitMessage(i32 exitCode) -> void
 // =========================================================================
 
 // HINSTANCE of the running process (GetModuleHandleA(NULL)).
-export fun instance_handle() -> u64 {
+export fun instanceHandle() -> u64 {
     unsafe {
         return GetModuleHandleA(cast<text>(0))
     }
@@ -108,7 +108,7 @@ export fun instance_handle() -> u64 {
 }
 
 // Load the standard arrow cursor (IDC_ARROW).
-export fun arrow_cursor() -> u64 {
+export fun arrowCursor() -> u64 {
     unsafe {
         return LoadCursorA(0, cast<void*>(32512))
     }
@@ -118,21 +118,21 @@ export fun arrow_cursor() -> u64 {
 // Register a window class. `wndproc` is a function address obtained with
 // `cast<u64>(&your_proc)`. Returns the class ATOM (0 on failure). Uses the
 // arrow cursor and the default window background.
-export fun register_class(text class_name, u64 wndproc, u64 instance) -> u16 {
+export fun registerClass(text className, u64 wndproc, u64 instance) -> u16 {
     WndClassExA wc
     unsafe {
         wc.size = 80
         wc.style = 0x0003          // CS_HREDRAW | CS_VREDRAW
         wc.wndproc = wndproc
-        wc.cls_extra = 0
-        wc.wnd_extra = 0
+        wc.clsExtra = 0
+        wc.wndExtra = 0
         wc.hinstance = instance
         wc.icon = 0
-        wc.cursor = arrow_cursor()
+        wc.cursor = arrowCursor()
         wc.background = 6          // (HBRUSH)(COLOR_WINDOW + 1)
-        wc.menu_name = 0
-        wc.class_name = cast<u64>(class_name)
-        wc.icon_sm = 0
+        wc.menuName = 0
+        wc.className = cast<u64>(className)
+        wc.iconSm = 0
         return RegisterClassExA(cast<void*>(&wc))
     }
     return 0
@@ -144,29 +144,29 @@ export fun register_class(text class_name, u64 wndproc, u64 instance) -> u16 {
 
 // Create a standard, visible top-level window of the given class. The class
 // must have been registered first. Returns the HWND (0 on failure).
-export fun create_window(text class_name, text title, i32 width, i32 height,
+export fun createWindow(text className, text title, i32 width, i32 height,
                          u64 instance) -> u64 {
     unsafe {
         // WS_OVERLAPPEDWINDOW | WS_VISIBLE
-        return CreateWindowExA(0, cast<void*>(class_name), cast<void*>(title),
-                               0x10CF0000, cw_usedefault(), cw_usedefault(),
+        return CreateWindowExA(0, cast<void*>(className), cast<void*>(title),
+                               0x10CF0000, cwUsedefault(), cwUsedefault(),
                                width, height, 0, 0, instance, 0)
     }
     return 0
 }
 
 // Full-control window creation (explicit ex-style / style / position / parent).
-export fun create_window_ex(u32 ex_style, text class_name, text title, u32 style,
+export fun createWindowEx(u32 exStyle, text className, text title, u32 style,
                             i32 x, i32 y, i32 width, i32 height,
                             u64 parent, u64 instance) -> u64 {
     unsafe {
-        return CreateWindowExA(ex_style, cast<void*>(class_name), cast<void*>(title),
+        return CreateWindowExA(exStyle, cast<void*>(className), cast<void*>(title),
                                style, x, y, width, height, parent, 0, instance, 0)
     }
     return 0
 }
 
-export fun destroy_window(u64 hwnd) -> void {
+export fun destroyWindow(u64 hwnd) -> void {
     unsafe {
         DestroyWindow(hwnd)
     }
@@ -180,7 +180,7 @@ export fun show(u64 hwnd, i32 cmd) -> void {
 }
 
 // Show the window normally (SW_SHOWNORMAL).
-export fun show_default(u64 hwnd) -> void {
+export fun showDefault(u64 hwnd) -> void {
     unsafe {
         ShowWindow(hwnd, 1)
     }
@@ -194,7 +194,7 @@ export fun update(u64 hwnd) -> void {
 }
 
 // Default message handling; call this for messages your WNDPROC ignores.
-export fun def_window_proc(u64 hwnd, u32 msg, u64 wparam, i64 lparam) -> i64 {
+export fun defWindowProc(u64 hwnd, u32 msg, u64 wparam, i64 lparam) -> i64 {
     unsafe {
         return DefWindowProcA(hwnd, msg, wparam, lparam)
     }
@@ -202,7 +202,7 @@ export fun def_window_proc(u64 hwnd, u32 msg, u64 wparam, i64 lparam) -> i64 {
 }
 
 // Post WM_QUIT so the message loop exits with the given code.
-export fun post_quit(i32 code) -> void {
+export fun postQuit(i32 code) -> void {
     unsafe {
         PostQuitMessage(code)
     }
@@ -211,15 +211,15 @@ export fun post_quit(i32 code) -> void {
 // =========================================================================
 // Message loop
 //
-// run_message_loop() runs the standard blocking loop until WM_QUIT. For a
-// custom loop (e.g. a game tick), allocate `u8[48]` (== msg_size()) and drive
-// get_message()/peek_message() + translate_message()/dispatch_message()
+// runMessageLoop() runs the standard blocking loop until WM_QUIT. For a
+// custom loop (e.g. a game tick), allocate `u8[48]` (== CMsgSize()) and drive
+// getMessage()/peekMessage() + translateMessage()/dispatchMessage()
 // yourself, reading fields with the msg_* accessors.
 // =========================================================================
 
 // Standard blocking loop: GetMessage -> Translate -> Dispatch until WM_QUIT.
 // Returns 0 (the WM_QUIT exit code path is handled by the OS / your WNDPROC).
-export fun run_message_loop() -> i32 {
+export fun runMessageLoop() -> i32 {
     Msg msg
     unsafe {
         void* p = cast<void*>(&msg)
@@ -234,42 +234,42 @@ export fun run_message_loop() -> i32 {
 }
 
 // Byte size of a MSG; allocate `u8[48]` for the low-level helpers below.
-export fun msg_size() -> u64 {
+export fun CMsgSize() -> u64 {
     return 48
 }
 
-// Block for the next message into `msg` (a buffer of msg_size() bytes).
+// Block for the next message into `msg` (a buffer of CMsgSize() bytes).
 // Returns >0 for a normal message, 0 at WM_QUIT, -1 on error.
-export fun get_message(u8* msg, u64 hwnd_filter) -> i32 {
+export fun getMessage(u8* msg, u64 hwndFilter) -> i32 {
     unsafe {
-        return GetMessageA(cast<void*>(msg), hwnd_filter, 0, 0)
+        return GetMessageA(cast<void*>(msg), hwndFilter, 0, 0)
     }
     return 0 - 1
 }
 
-// Non-blocking check for a message. `remove` uses pm_remove()/pm_noremove().
+// Non-blocking check for a message. `remove` uses CPmRemove()/CPmNoremove().
 // Returns nonzero when a message was available.
-export fun peek_message(u8* msg, u64 hwnd_filter, u32 remove) -> i32 {
+export fun peekMessage(u8* msg, u64 hwndFilter, u32 remove) -> i32 {
     unsafe {
-        return PeekMessageA(cast<void*>(msg), hwnd_filter, 0, 0, remove)
+        return PeekMessageA(cast<void*>(msg), hwndFilter, 0, 0, remove)
     }
     return 0
 }
 
-export fun translate_message(u8* msg) -> void {
+export fun translateMessage(u8* msg) -> void {
     unsafe {
         TranslateMessage(cast<void*>(msg))
     }
 }
 
-export fun dispatch_message(u8* msg) -> void {
+export fun dispatchMessage(u8* msg) -> void {
     unsafe {
         DispatchMessageA(cast<void*>(msg))
     }
 }
 
 // MSG field accessors (read out of a raw msg buffer).
-export fun msg_hwnd(u8* msg) -> u64 {
+export fun msgHwnd(u8* msg) -> u64 {
     unsafe {
         u64* p = cast<u64*>(msg)
         return ~p
@@ -277,7 +277,7 @@ export fun msg_hwnd(u8* msg) -> u64 {
     return 0
 }
 
-export fun msg_message(u8* msg) -> u32 {
+export fun msgMessage(u8* msg) -> u32 {
     unsafe {
         u32* p = cast<u32*>(cast<u64>(msg) + 8)
         return ~p
@@ -285,7 +285,7 @@ export fun msg_message(u8* msg) -> u32 {
     return 0
 }
 
-export fun msg_wparam(u8* msg) -> u64 {
+export fun msgWparam(u8* msg) -> u64 {
     unsafe {
         u64* p = cast<u64*>(cast<u64>(msg) + 16)
         return ~p
@@ -293,7 +293,7 @@ export fun msg_wparam(u8* msg) -> u64 {
     return 0
 }
 
-export fun msg_lparam(u8* msg) -> i64 {
+export fun msgLparam(u8* msg) -> i64 {
     unsafe {
         i64* p = cast<i64*>(cast<u64>(msg) + 24)
         return ~p
@@ -306,7 +306,7 @@ export fun msg_lparam(u8* msg) -> i64 {
 // =========================================================================
 
 // CW_USEDEFAULT (0x80000000) as a signed int for position/size.
-export fun cw_usedefault() -> i32 {
+export fun cwUsedefault() -> i32 {
     unsafe {
         return cast<i32>(0x80000000)
     }
@@ -314,38 +314,38 @@ export fun cw_usedefault() -> i32 {
 }
 
 // Window styles.
-export fun ws_overlappedwindow() -> u32 { return 0x00CF0000 }
-export fun ws_visible() -> u32 { return 0x10000000 }
-export fun ws_child() -> u32 { return 0x40000000 }
-export fun ws_border() -> u32 { return 0x00800000 }
-export fun ws_caption() -> u32 { return 0x00C00000 }
-export fun ws_popup() -> u32 { return 0x80000000 }
+export fun CWsOverlappedwindow() -> u32 { return 0x00CF0000 }
+export fun CWsVisible() -> u32 { return 0x10000000 }
+export fun CWsChild() -> u32 { return 0x40000000 }
+export fun CWsBorder() -> u32 { return 0x00800000 }
+export fun CWsCaption() -> u32 { return 0x00C00000 }
+export fun CWsPopup() -> u32 { return 0x80000000 }
 
 // Class styles.
-export fun cs_vredraw() -> u32 { return 0x0001 }
-export fun cs_hredraw() -> u32 { return 0x0002 }
-export fun cs_owndc() -> u32 { return 0x0020 }
+export fun CCsVredraw() -> u32 { return 0x0001 }
+export fun CCsHredraw() -> u32 { return 0x0002 }
+export fun CCsOwndc() -> u32 { return 0x0020 }
 
 // ShowWindow commands.
-export fun sw_hide() -> i32 { return 0 }
-export fun sw_shownormal() -> i32 { return 1 }
-export fun sw_show() -> i32 { return 5 }
-export fun sw_showdefault() -> i32 { return 10 }
+export fun CSwHide() -> i32 { return 0 }
+export fun CSwShownormal() -> i32 { return 1 }
+export fun CSwShow() -> i32 { return 5 }
+export fun CSwShowdefault() -> i32 { return 10 }
 
 // PeekMessage remove flags.
-export fun pm_noremove() -> u32 { return 0 }
-export fun pm_remove() -> u32 { return 1 }
+export fun CPmNoremove() -> u32 { return 0 }
+export fun CPmRemove() -> u32 { return 1 }
 
 // Window messages.
-export fun wm_null() -> u32 { return 0x0000 }
-export fun wm_create() -> u32 { return 0x0001 }
-export fun wm_destroy() -> u32 { return 0x0002 }
-export fun wm_size() -> u32 { return 0x0005 }
-export fun wm_paint() -> u32 { return 0x000F }
-export fun wm_close() -> u32 { return 0x0010 }
-export fun wm_quit() -> u32 { return 0x0012 }
-export fun wm_keydown() -> u32 { return 0x0100 }
-export fun wm_keyup() -> u32 { return 0x0101 }
-export fun wm_char() -> u32 { return 0x0102 }
-export fun wm_lbuttondown() -> u32 { return 0x0201 }
-export fun wm_rbuttondown() -> u32 { return 0x0204 }
+export fun CWMNull() -> u32 { return 0x0000 }
+export fun CWMCreate() -> u32 { return 0x0001 }
+export fun CWMDestroy() -> u32 { return 0x0002 }
+export fun CWMSize() -> u32 { return 0x0005 }
+export fun CWMPaint() -> u32 { return 0x000F }
+export fun CWMClose() -> u32 { return 0x0010 }
+export fun CWMQuit() -> u32 { return 0x0012 }
+export fun CWMKeydown() -> u32 { return 0x0100 }
+export fun CWMKeyup() -> u32 { return 0x0101 }
+export fun CWMChar() -> u32 { return 0x0102 }
+export fun CWMLbuttondown() -> u32 { return 0x0201 }
+export fun CWMRbuttondown() -> u32 { return 0x0204 }

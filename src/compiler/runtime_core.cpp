@@ -1,3 +1,4 @@
+#include <iostream>
 #include <compiler/runtime_core.hpp>
 
 #include <parser/parser.hpp>
@@ -39,7 +40,7 @@ fun [name(__ins_memset)] memset(u8* ptr, u8 value, u64 size) -> void {
 // past `cap`, returning the new offset (may equal cap once full).
 
 // Copy up to (cap-off) of the first `n` bytes of `src` into buf at off.
-fun [name(__ins_fmt_raw)] fmt_raw(u8* buf, i64 cap, i64 off, u8* src, i64 n) -> i64 {
+fun [name(__ins_fmt_raw)] fmtRaw(u8* buf, i64 cap, i64 off, u8* src, i64 n) -> i64 {
     unsafe {
         i64 i = 0
         i64 o = off
@@ -55,14 +56,14 @@ fun [name(__ins_fmt_raw)] fmt_raw(u8* buf, i64 cap, i64 off, u8* src, i64 n) -> 
     }
 }
 
-// Append the decimal representation of `n` (signed when is_signed is true).
-fun [name(__ins_fmt_int)] fmt_int(u8* buf, i64 cap, i64 off, i64 n, bool is_signed) -> i64 {
+// Append the decimal representation of `n` (signed when isSigned is true).
+fun [name(__ins_fmt_int)] fmtInt(u8* buf, i64 cap, i64 off, i64 n, bool isSigned) -> i64 {
     unsafe {
         u8[32] scratch
         u8* digits = cast<u8*>(&scratch)
         i64 v = n
         bool neg = false
-        if is_signed {
+        if isSigned {
             if v < 0 {
                 neg = true
                 v = 0 -% v
@@ -103,7 +104,7 @@ fun [name(__ins_fmt_int)] fmt_int(u8* buf, i64 cap, i64 off, i64 n, bool is_sign
 }
 
 // Append one byte, honouring `cap`.
-fun [name(__ins_fmt_put)] fmt_put(u8* buf, i64 cap, i64 off, i64 c) -> i64 {
+fun [name(__ins_fmt_put)] fmtPut(u8* buf, i64 cap, i64 off, i64 c) -> i64 {
     unsafe {
         if off >= cap {
             return off
@@ -114,15 +115,15 @@ fun [name(__ins_fmt_put)] fmt_put(u8* buf, i64 cap, i64 off, i64 c) -> i64 {
 }
 
 // Append the decimal representation of the 128-bit integer hi:lo (signed when
-// is_signed). Long division by 10 over four 32-bit limbs, so it needs no 128-bit
+// isSigned). Long division by 10 over four 32-bit limbs, so it needs no 128-bit
 // arithmetic of its own.
-fun [name(__ins_fmt_i128)] fmt_i128(u8* buf, i64 cap, i64 off, u64 lo, u64 hi, bool is_signed) -> i64 {
+fun [name(__ins_fmt_i128)] fmtI128(u8* buf, i64 cap, i64 off, u64 lo, u64 hi, bool isSigned) -> i64 {
     unsafe {
         i64 o = off
         u64 l = lo
         u64 h = hi
-        if is_signed && (h >> 63) != 0 {
-            o = fmt_put(buf, cap, o, 45)
+        if isSigned && (h >> 63) != 0 {
+            o = fmtPut(buf, cap, o, 45)
             l = l ^ 18446744073709551615
             h = h ^ 18446744073709551615
             l = l + 1
@@ -159,7 +160,7 @@ fun [name(__ins_fmt_i128)] fmt_i128(u8* buf, i64 cap, i64 off, u64 lo, u64 hi, b
         }
         while n > 0 {
             n = n - 1
-            o = fmt_put(buf, cap, o, cast<i64>(d[n]))
+            o = fmtPut(buf, cap, o, cast<i64>(d[n]))
         }
         return o
     }
@@ -169,7 +170,7 @@ fun [name(__ins_fmt_i128)] fmt_i128(u8* buf, i64 cap, i64 off, u64 lo, u64 hi, b
 // for an i64). Such a value is m * 2^e with m < 2^53: the digits are built in
 // base-1e9 limbs by doubling m e times. 40 limbs hold the 309 digits of the
 // largest double.
-fun [name(__ins_fmt_bigfloat)] fmt_bigfloat(u8* buf, i64 cap, i64 off, f64 v) -> i64 {
+fun [name(__ins_fmt_bigfloat)] fmtBigfloat(u8* buf, i64 cap, i64 off, f64 v) -> i64 {
     unsafe {
         f64 m = v
         i64 e = 0
@@ -201,14 +202,14 @@ fun [name(__ins_fmt_bigfloat)] fmt_bigfloat(u8* buf, i64 cap, i64 off, f64 v) ->
         while n > 1 && l[n - 1] == 0 {
             n = n - 1
         }
-        i64 o = fmt_int(buf, cap, off, cast<i64>(l[n - 1]), false)
+        i64 o = fmtInt(buf, cap, off, cast<i64>(l[n - 1]), false)
         i64 k = n - 1
         while k > 0 {
             k = k - 1
             u64 limb = l[k]
             u64 d = 100000000
             while d > 0 {
-                o = fmt_put(buf, cap, o, cast<i64>(limb / d) + 48)
+                o = fmtPut(buf, cap, o, cast<i64>(limb / d) + 48)
                 limb = limb % d
                 d = d / 10
             }
@@ -219,31 +220,31 @@ fun [name(__ins_fmt_bigfloat)] fmt_bigfloat(u8* buf, i64 cap, i64 off, f64 v) ->
 
 // Append `v` with a fixed 6 fractional decimal places (`nan`, `inf`, `-inf`
 // for the non-finite values).
-fun [name(__ins_fmt_float)] fmt_float(u8* buf, i64 cap, i64 off, f64 v) -> i64 {
+fun [name(__ins_fmt_float)] fmtFloat(u8* buf, i64 cap, i64 off, f64 v) -> i64 {
     unsafe {
         f64 a = v
         i64 o = off
         if a != a {
-            o = fmt_put(buf, cap, o, 110)
-            o = fmt_put(buf, cap, o, 97)
-            return fmt_put(buf, cap, o, 110)
+            o = fmtPut(buf, cap, o, 110)
+            o = fmtPut(buf, cap, o, 97)
+            return fmtPut(buf, cap, o, 110)
         }
         if a < 0.0 {
             a = 0.0 - a
-            o = fmt_put(buf, cap, o, 45)
+            o = fmtPut(buf, cap, o, 45)
         }
         if a > 1.7976931348623157e+308 {
-            o = fmt_put(buf, cap, o, 105)
-            o = fmt_put(buf, cap, o, 110)
-            return fmt_put(buf, cap, o, 102)
+            o = fmtPut(buf, cap, o, 105)
+            o = fmtPut(buf, cap, o, 110)
+            return fmtPut(buf, cap, o, 102)
         }
         if a >= 9223372036854775808.0 {
             // Integral already: no fraction to round.
-            o = fmt_bigfloat(buf, cap, o, a)
-            o = fmt_put(buf, cap, o, 46)
+            o = fmtBigfloat(buf, cap, o, a)
+            o = fmtPut(buf, cap, o, 46)
             i64 z = 0
             while z < 6 {
-                o = fmt_put(buf, cap, o, 48)
+                o = fmtPut(buf, cap, o, 48)
                 z = z + 1
             }
             return o
@@ -261,8 +262,8 @@ fun [name(__ins_fmt_float)] fmt_float(u8* buf, i64 cap, i64 off, f64 v) -> i64 {
             scaled = scaled - 1000000
             ipart = ipart + 1
         }
-        o = fmt_int(buf, cap, o, ipart, false)
-        o = fmt_put(buf, cap, o, 46)
+        o = fmtInt(buf, cap, o, ipart, false)
+        o = fmtPut(buf, cap, o, 46)
         // Emit exactly 6 fractional digits with leading zeros.
         i64 divisor = 100000
         while divisor > 0 {
@@ -281,7 +282,7 @@ fun [name(__ins_fmt_float)] fmt_float(u8* buf, i64 cap, i64 off, f64 v) -> i64 {
 }
 
 // Finalize: on overflow stamp a ".." marker, then NUL-terminate within bounds.
-fun [name(__ins_fmt_finish)] fmt_finish(u8* buf, i64 cap, i64 off) -> void {
+fun [name(__ins_fmt_finish)] fmtFinish(u8* buf, i64 cap, i64 off) -> void {
     unsafe {
         if off >= cap {
             buf[cap - 1] = 46
@@ -305,7 +306,7 @@ fun [name(__ins_fmt_finish)] fmt_finish(u8* buf, i64 cap, i64 off) -> void {
 // becomes a signed zero.
 
 // The half is in the low 16 bits of `h`; the result is an f32 bit pattern.
-fun [name(__ins_f16_to_f32)] f16_to_f32(u32 h) -> u32 {
+fun [name(__ins_f16_to_f32)] f16ToF32(u32 h) -> u32 {
     u32 sign = (h & 0x8000) << 16
     u32 exp = (h >> 10) & 0x1F
     u32 mant = h & 0x3FF
@@ -333,7 +334,7 @@ fun [name(__ins_f16_to_f32)] f16_to_f32(u32 h) -> u32 {
 }
 
 // `f` is an f32 bit pattern; the result is a half in the low 16 bits.
-fun [name(__ins_f32_to_f16)] f32_to_f16(u32 f) -> u32 {
+fun [name(__ins_f32_to_f16)] f32ToF16(u32 f) -> u32 {
     u32 sign = (f >> 16) & 0x8000
     u32 exp = (f >> 23) & 0xFF
     u32 mant = f & 0x7FFFFF
@@ -399,62 +400,62 @@ fun [name(__ins_f32_to_f16)] f32_to_f16(u32 f) -> u32 {
 // arithmetic (binary long division) so they never recurse into i128 div/mod.
 
 // Unsigned worker: quot = a / b, rem = a % b. Any of quot_*/rem_* may be null.
-fun [name(__ins_u128_divmod)] u128_divmod(u8* a, u8* b, u8* quot, u8* rem) -> void {
+fun [name(__ins_u128_divmod)] u128Divmod(u8* a, u8* b, u8* quot, u8* rem) -> void {
     unsafe {
         u64* ap = cast<u64*>(a)
         u64* bp = cast<u64*>(b)
-        u64 a_lo = ap[0]
-        u64 a_hi = ap[1]
-        u64 b_lo = bp[0]
-        u64 b_hi = bp[1]
+        u64 aLo = ap[0]
+        u64 aHi = ap[1]
+        u64 bLo = bp[0]
+        u64 bHi = bp[1]
 
-        // Running remainder (r_hi:r_lo) and quotient (q_hi:q_lo).
-        u64 r_lo = 0
-        u64 r_hi = 0
-        u64 q_lo = 0
-        u64 q_hi = 0
+        // Running remainder (rHi:rLo) and quotient (qHi:qLo).
+        u64 rLo = 0
+        u64 rHi = 0
+        u64 qLo = 0
+        u64 qHi = 0
 
         // Process bits from most-significant (127) down to 0.
         i64 i = 127
         while i >= 0 {
             // remainder <<= 1
-            u64 carry_r = r_lo >> 63
-            r_hi = (r_hi << 1) | carry_r
-            r_lo = r_lo << 1
+            u64 carryR = rLo >> 63
+            rHi = (rHi << 1) | carryR
+            rLo = rLo << 1
             // bring in bit i of the dividend as the new low bit of remainder
             u64 bit = 0
             if i >= 64 {
-                bit = (a_hi >> cast<u64>(i - 64)) & 1
+                bit = (aHi >> cast<u64>(i - 64)) & 1
             } else {
-                bit = (a_lo >> cast<u64>(i)) & 1
+                bit = (aLo >> cast<u64>(i)) & 1
             }
-            r_lo = r_lo | bit
+            rLo = rLo | bit
 
             // if remainder >= divisor: remainder -= divisor; set quotient bit i
             bool ge = false
-            if r_hi > b_hi {
+            if rHi > bHi {
                 ge = true
             } else {
-                if r_hi == b_hi {
-                    if r_lo >= b_lo {
+                if rHi == bHi {
+                    if rLo >= bLo {
                         ge = true
                     }
                 }
             }
             if ge {
                 // remainder -= divisor (128-bit subtract with borrow)
-                u64 new_lo = r_lo - b_lo
+                u64 newLo = rLo - bLo
                 u64 borrow = 0
-                if r_lo < b_lo {
+                if rLo < bLo {
                     borrow = 1
                 }
-                r_hi = r_hi - b_hi - borrow
-                r_lo = new_lo
+                rHi = rHi - bHi - borrow
+                rLo = newLo
                 // set bit i of the quotient
                 if i >= 64 {
-                    q_hi = q_hi | (cast<u64>(1) << cast<u64>(i - 64))
+                    qHi = qHi | (cast<u64>(1) << cast<u64>(i - 64))
                 } else {
-                    q_lo = q_lo | (cast<u64>(1) << cast<u64>(i))
+                    qLo = qLo | (cast<u64>(1) << cast<u64>(i))
                 }
             }
             i = i - 1
@@ -462,19 +463,19 @@ fun [name(__ins_u128_divmod)] u128_divmod(u8* a, u8* b, u8* quot, u8* rem) -> vo
 
         if cast<u64>(quot) != 0 {
             u64* qp = cast<u64*>(quot)
-            qp[0] = q_lo
-            qp[1] = q_hi
+            qp[0] = qLo
+            qp[1] = qHi
         }
         if cast<u64>(rem) != 0 {
             u64* rp = cast<u64*>(rem)
-            rp[0] = r_lo
-            rp[1] = r_hi
+            rp[0] = rLo
+            rp[1] = rHi
         }
     }
 }
 
 // Negate a 16-byte value in place: x = -x (two's complement).
-fun [name(__ins_i128_neg)] i128_neg(u8* x) -> void {
+fun [name(__ins_i128_neg)] i128Neg(u8* x) -> void {
     unsafe {
         u64* p = cast<u64*>(x)
         u64 lo = p[0]
@@ -490,7 +491,7 @@ fun [name(__ins_i128_neg)] i128_neg(u8* x) -> void {
 }
 
 // Copy 16 bytes a -> dst.
-fun [name(__ins_i128_copy)] i128_copy(u8* dst, u8* a) -> void {
+fun [name(__ins_i128_copy)] i128Copy(u8* dst, u8* a) -> void {
     unsafe {
         u64* d = cast<u64*>(dst)
         u64* s = cast<u64*>(a)
@@ -500,7 +501,7 @@ fun [name(__ins_i128_copy)] i128_copy(u8* dst, u8* a) -> void {
 }
 
 // Sign bit of a 16-byte value (true if negative).
-fun [name(__ins_i128_neg_p)] i128_neg_p(u8* a) -> bool {
+fun [name(__ins_i128_neg_p)] i128NegP(u8* a) -> bool {
     unsafe {
         u64* p = cast<u64*>(a)
         return (p[1] >> 63) != 0
@@ -510,37 +511,37 @@ fun [name(__ins_i128_neg_p)] i128_neg_p(u8* a) -> bool {
 // result = a / b  (unsigned).
 fun [name(__ins_udivti3)] udivti3(u8* result, u8* a, u8* b) -> void {
     unsafe {
-        u128_divmod(a, b, result, cast<u8*>(0))
+        u128Divmod(a, b, result, cast<u8*>(0))
     }
 }
 
 // result = a % b  (unsigned).
 fun [name(__ins_umodti3)] umodti3(u8* result, u8* a, u8* b) -> void {
     unsafe {
-        u128_divmod(a, b, cast<u8*>(0), result)
+        u128Divmod(a, b, cast<u8*>(0), result)
     }
 }
 
 // result = a / b  (signed): divide magnitudes, apply sign = sign(a) ^ sign(b).
 fun [name(__ins_divti3)] divti3(u8* result, u8* a, u8* b) -> void {
     unsafe {
-        u8[16] ua_s
-        u8[16] ub_s
-        u8* ua = cast<u8*>(&ua_s)
-        u8* ub = cast<u8*>(&ub_s)
-        i128_copy(ua, a)
-        i128_copy(ub, b)
-        bool na = i128_neg_p(ua)
-        bool nb = i128_neg_p(ub)
+        u8[16] uaS
+        u8[16] ubS
+        u8* ua = cast<u8*>(&uaS)
+        u8* ub = cast<u8*>(&ubS)
+        i128Copy(ua, a)
+        i128Copy(ub, b)
+        bool na = i128NegP(ua)
+        bool nb = i128NegP(ub)
         if na {
-            i128_neg(ua)
+            i128Neg(ua)
         }
         if nb {
-            i128_neg(ub)
+            i128Neg(ub)
         }
-        u128_divmod(ua, ub, result, cast<u8*>(0))
+        u128Divmod(ua, ub, result, cast<u8*>(0))
         if na != nb {
-            i128_neg(result)
+            i128Neg(result)
         }
     }
 }
@@ -548,23 +549,23 @@ fun [name(__ins_divti3)] divti3(u8* result, u8* a, u8* b) -> void {
 // result = a % b  (signed): remainder takes the sign of the dividend.
 fun [name(__ins_modti3)] modti3(u8* result, u8* a, u8* b) -> void {
     unsafe {
-        u8[16] ua_s
-        u8[16] ub_s
-        u8* ua = cast<u8*>(&ua_s)
-        u8* ub = cast<u8*>(&ub_s)
-        i128_copy(ua, a)
-        i128_copy(ub, b)
-        bool na = i128_neg_p(ua)
-        bool nb = i128_neg_p(ub)
+        u8[16] uaS
+        u8[16] ubS
+        u8* ua = cast<u8*>(&uaS)
+        u8* ub = cast<u8*>(&ubS)
+        i128Copy(ua, a)
+        i128Copy(ub, b)
+        bool na = i128NegP(ua)
+        bool nb = i128NegP(ub)
         if na {
-            i128_neg(ua)
+            i128Neg(ua)
         }
         if nb {
-            i128_neg(ub)
+            i128Neg(ub)
         }
-        u128_divmod(ua, ub, cast<u8*>(0), result)
+        u128Divmod(ua, ub, cast<u8*>(0), result)
         if na {
-            i128_neg(result)
+            i128Neg(result)
         }
     }
 }
@@ -575,7 +576,7 @@ fun [name(__ins_modti3)] modti3(u8* result, u8* a, u8* b) -> void {
 //   SysV/Linux  mmap / munmap
 //
 // `realloc` takes the old allocation size so mmap-backed targets can release
-// the previous mapping. The legacy @realloc(ptr, new_size[, align]) builtin
+// the previous mapping. The legacy @realloc(ptr, newSize[, align]) builtin
 // remains accepted by sema, but cannot free on every target.
 
 fun [name(__ins_alloc)] alloc(u64 size, u64 align) -> u8* {
@@ -586,28 +587,28 @@ fun [name(__ins_alloc)] alloc(u64 size, u64 align) -> u8* {
 
 // Linux brk bump allocator. brk syscall is number 12. asm<i64> performs the
 // syscall and yields rax; the standard x86_64 convention is rax=num, rdi=arg0.
-fun [name(core_alloc_brk)] alloc_brk(u64 size, u64 align) -> u8* {
+fun [name(core_alloc_brk)] allocBrk(u64 size, u64 align) -> u8* {
     unsafe {
-        u64 eff_size = size
-        if eff_size == 0 {
-            eff_size = 1
+        u64 effSize = size
+        if effSize == 0 {
+            effSize = 1
         }
-        u64 eff_align = align
-        if eff_align < 16 {
-            eff_align = 16
+        u64 effAlign = align
+        if effAlign < 16 {
+            effAlign = 16
         }
-        // Round eff_size up to a multiple of eff_align without bitwise-not.
-        u64 aligned = ((eff_size + eff_align - 1) / eff_align) * eff_align
+        // Round effSize up to a multiple of effAlign without bitwise-not.
+        u64 aligned = ((effSize + effAlign - 1) / effAlign) * effAlign
 
         // Query the current program break: brk(0).
-        i64 old_break = asm<i64>("syscall", "={rax},{rax},{rdi},~{rcx},~{r11},~{memory}", 12, 0)
-        u64 ub = cast<u64>(old_break)
-        u64 new_break = ub + aligned
-        if new_break < ub {
+        i64 oldBreak = asm<i64>("syscall", "={rax},{rax},{rdi},~{rcx},~{r11},~{memory}", 12, 0)
+        u64 ub = cast<u64>(oldBreak)
+        u64 newBreak = ub + aligned
+        if newBreak < ub {
             return cast<u8*>(0)
         }
-        i64 ret = asm<i64>("syscall", "={rax},{rax},{rdi},~{rcx},~{r11},~{memory}", 12, cast<i64>(new_break))
-        if cast<u64>(ret) == new_break {
+        i64 ret = asm<i64>("syscall", "={rax},{rax},{rdi},~{rcx},~{r11},~{memory}", 12, cast<i64>(newBreak))
+        if cast<u64>(ret) == newBreak {
             return cast<u8*>(ub)
         }
         return cast<u8*>(0)
@@ -616,13 +617,13 @@ fun [name(core_alloc_brk)] alloc_brk(u64 size, u64 align) -> u8* {
 
 // InstantOS mmap allocator. Raw syscall with the InstantOS register convention
 // (rax=num, rbx=addr, r10=len, rdx=prot); syscall number 12.
-fun [name(core_alloc_mmap)] alloc_mmap(u64 size, u64 align) -> u8* {
+fun [name(core_alloc_mmap)] allocMmap(u64 size, u64 align) -> u8* {
     unsafe {
-        u64 eff_size = size
-        if eff_size == 0 {
-            eff_size = 1
+        u64 effSize = size
+        if effSize == 0 {
+            effSize = 1
         }
-        i64 r = asm<i64>("syscall", "={rax},{rax},{rbx},{r10},{rdx},~{rcx},~{r11},~{memory}", 12, 0, cast<i64>(eff_size), 0)
+        i64 r = asm<i64>("syscall", "={rax},{rax},{rbx},{r10},{rdx},~{rcx},~{r11},~{memory}", 12, 0, cast<i64>(effSize), 0)
         if cast<u64>(r) == cast<u64>(0 - 1) {
             return cast<u8*>(0)
         }
@@ -637,10 +638,10 @@ fun [name(__ins_free)] free(u8* ptr, u64 size, u64 align) -> void {
     return
 }
 
-// Reallocate: allocate a new block, copy min(old_size, new_size), free the old.
-fun [name(__ins_realloc)] realloc(u8* ptr, u64 old_size, u64 new_size, u64 align) -> u8* {
+// Reallocate: allocate a new block, copy min(oldSize, newSize), free the old.
+fun [name(__ins_realloc)] realloc(u8* ptr, u64 oldSize, u64 newSize, u64 align) -> u8* {
     unsafe {
-        return @realloc(ptr, old_size, new_size, align)
+        return @realloc(ptr, oldSize, newSize, align)
     }
 }
 
@@ -660,7 +661,7 @@ fun [name(__ins_realloc)] realloc(u8* ptr, u64 old_size, u64 new_size, u64 align
 // arena cursor, 13 the arena end, 14 a spin lock.
 extern fun __ins_heap_state() -> void
 
-fun [name(__ins_heap_alloc)] heap_alloc(u64 size) -> u8* {
+fun [name(__ins_heap_alloc)] heapAlloc(u64 size) -> u8* {
     unsafe {
         u64* st = cast<u64*>(&__ins_heap_state)
         // Slot 14: a spin lock, as std::thread's threads share the heap.
@@ -724,7 +725,7 @@ fun [name(__ins_heap_alloc)] heap_alloc(u64 size) -> u8* {
     }
 }
 
-fun [name(__ins_heap_free)] heap_free(u8* ptr) -> void {
+fun [name(__ins_heap_free)] heapFree(u8* ptr) -> void {
     unsafe {
         u64 p = cast<u64>(ptr)
         if p == 0 {
@@ -765,7 +766,7 @@ fun [name(__ins_heap_free)] heap_free(u8* ptr) -> void {
 // Reads 8-byte native (little-endian) words over [0, len); the trailing partial
 // word is assembled byte-wise. len is scanned within the string, so no read
 // occurs at or past the NUL terminator.
-fun [name(__ins_hash_bytes)] hash_bytes(u8* ptr, u64 len) -> u64 {
+fun [name(__ins_hash_bytes)] hashBytes(u8* ptr, u64 len) -> u64 {
     u64 mul = 11400714819323198485      // 0x9E3779B97F4A7C15 (golden ratio)
     u64 h = 14695981039346656037        // 0xCBF29CE484222325 (FNV offset basis)
     h = h ^ (len * mul)
@@ -804,7 +805,7 @@ fun [name(__ins_hash)] hash(text s) -> u64 {
         while p[len] != 0 {
             len = len + 1
         }
-        return hash_bytes(p, len)
+        return hashBytes(p, len)
     }
 }
 
@@ -876,6 +877,12 @@ CoreModule* getCoreModule(Types::TypeContext& types) {
         Sema::Analyzer analyzer(types, &scratch);
         cm->sema = analyzer.analyze(cm->ast, {});
         cm->ok = cm->sema.ok && !scratch.hasError();
+    }
+    // The core is part of the compiler: if it stops checking, say so rather
+    // than fail later with "string interpolation requires the runtime module".
+    if (!cm->ok) {
+        std::cerr << "internal error: the built-in core runtime (<core>) does not compile:\n";
+        scratch.printAll();
     }
 
     CoreModule* raw = cm.get();

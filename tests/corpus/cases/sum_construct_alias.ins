@@ -15,7 +15,7 @@ enum E {
     Nil
 }
 
-fun tag_of(E e) -> i64 {
+fun tagOf(E e) -> i64 {
     switch e {
         Leaf(v) => return 1
         Wrap(b) => return 2
@@ -25,15 +25,15 @@ fun tag_of(E e) -> i64 {
     return 0
 }
 
-fun box_tag(E inner) -> Box* {
+fun boxTag(E inner) -> Box* {
     Box* b = new Box
-    b.v = tag_of(inner)          // must see the value `e` had before the assignment
+    b.v = tagOf(inner)          // must see the value `e` had before the assignment
     return b
 }
 
 fun main() -> i32 {
     E e = E.Leaf(7)
-    e = E.Wrap(box_tag(e))
+    e = E.Wrap(boxTag(e))
     switch e {
         Wrap(b) => {
             if b.v != 1 { return cast<i32>(10 + b.v) }

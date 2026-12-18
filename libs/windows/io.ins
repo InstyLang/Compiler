@@ -9,7 +9,7 @@
 //
 //     fun main() -> i32 {
 //         windows.print("Hello from Win32\n")
-//         windows.println_int(42)
+//         windows.printlnInt(42)
 //         return 0
 //     }
 
@@ -41,7 +41,7 @@ extern fun [dll("kernel32.dll")] ReadFile(
 
 // Write `len` bytes from `buffer` to the given handle (a std handle or an
 // open file). Returns the number of bytes actually written.
-export fun write_handle(u64 handle, void* buffer, u32 len) -> u32 {
+export fun writeHandle(u64 handle, void* buffer, u32 len) -> u32 {
     u32 written = 0
     unsafe {
         WriteFile(handle, buffer, len, &written, cast<void*>(0))
@@ -57,7 +57,7 @@ export fun write_handle(u64 handle, void* buffer, u32 len) -> u32 {
 export fun print(text s) -> void {
     unsafe {
         u64 h = GetStdHandle(0 - 11)
-        write_handle(h, cast<void*>(s), cast<u32>(str.len(s)))
+        writeHandle(h, cast<void*>(s), cast<u32>(str.len(s)))
     }
 }
 
@@ -71,7 +71,7 @@ export fun println(text s) -> void {
 export fun eprint(text s) -> void {
     unsafe {
         u64 h = GetStdHandle(0 - 12)
-        write_handle(h, cast<void*>(s), cast<u32>(str.len(s)))
+        writeHandle(h, cast<void*>(s), cast<u32>(str.len(s)))
     }
 }
 
@@ -82,7 +82,7 @@ export fun eprintln(text s) -> void {
 }
 
 // Write a signed integer in decimal to stdout (no trailing newline).
-export fun print_int(i64 n) -> void {
+export fun printInt(i64 n) -> void {
     u8[32] buf;
     unsafe {
         u8* p = cast<u8*>(&buf)
@@ -110,13 +110,13 @@ export fun print_int(i64 n) -> void {
         }
         i64 start = i + 1
         u64 h = GetStdHandle(0 - 11)
-        write_handle(h, cast<void*>(cast<i64>(p) + start), cast<u32>(32 - start))
+        writeHandle(h, cast<void*>(cast<i64>(p) + start), cast<u32>(32 - start))
     }
 }
 
 // Write a signed integer in decimal to stdout followed by a newline.
-export fun println_int(i64 n) -> void {
-    print_int(n)
+export fun printlnInt(i64 n) -> void {
+    printInt(n)
     print("\n")
 }
 
@@ -126,7 +126,7 @@ export fun println_int(i64 n) -> void {
 
 // Read up to `len` bytes from stdin into `buffer`. Returns the number of
 // bytes read (0 on EOF / error).
-export fun read_stdin(void* buffer, u32 len) -> u32 {
+export fun readStdin(void* buffer, u32 len) -> u32 {
     u32 got = 0
     unsafe {
         u64 h = GetStdHandle(0 - 10)

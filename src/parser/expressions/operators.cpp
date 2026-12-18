@@ -17,10 +17,10 @@ void ecxSpanBinary(AST::ExprAST& node, const AST::NodePtr& lhs,
     }
 }
 
-// `a ?: b`: between comparison and shift, right-associative. The fallback may
+// `a ?: b`: between comparison and the bitwise operators, right-associative. The fallback may
 // leave instead: `a ?: return x`, `?: break`, `?: skip`.
 AST::NodePtr Parser::parseElvis() {
-    AST::NodePtr left = parseShift();
+    AST::NodePtr left = parseBitOr();
     if (!check(TokenType::QuestionColon)) return left;
     advance();
     skipNewlines();

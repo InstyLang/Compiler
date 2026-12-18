@@ -1,11 +1,11 @@
-module comdat_b
+module comdatB
 
 import std::vec
 
-// The same Vector<i64> instantiation as `comdat_a`. Separately compiled, both
+// The same Vector<i64> instantiation as `comdatA`. Separately compiled, both
 // objects define every method of it; the object writer has to mark those
 // definitions so the linker folds them instead of reporting duplicates.
-export fun sum_b(i64 n) -> i64 {
+export fun sumB(i64 n) -> i64 {
     Vector<i64> v = Vector<i64>()
     i64 i = 0
     while i < n {

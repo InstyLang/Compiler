@@ -8,7 +8,7 @@
 // Everything operates on raw addresses passed as u64, reading fields by
 // byte offset. The module is freestanding: no firmware calls, no
 // allocation. The caller supplies a file buffer and a destination region
-// (typically page-allocated via uefi.alloc_pages), then jumps to the
+// (typically page-allocated via uefi.allocPages), then jumps to the
 // entry point (file load base + entry RVA) with fnCall.
 //
 // Layout reference (PE32+):
@@ -30,7 +30,7 @@ module coff
 
 // --- little-endian field reads -------------------------------------------
 
-export fun rd_u16(u64 addr) -> u32 {
+export fun rdU16(u64 addr) -> u32 {
     unsafe {
         u16* p = cast<u16*>(addr)
         return cast<u32>(p[0])
@@ -38,7 +38,7 @@ export fun rd_u16(u64 addr) -> u32 {
     return 0
 }
 
-export fun rd_u32(u64 addr) -> u32 {
+export fun rdU32(u64 addr) -> u32 {
     unsafe {
         u32* p = cast<u32*>(addr)
         return p[0]
@@ -46,7 +46,7 @@ export fun rd_u32(u64 addr) -> u32 {
     return 0
 }
 
-export fun rd_u64(u64 addr) -> u64 {
+export fun rdU64(u64 addr) -> u64 {
     unsafe {
         u64* p = cast<u64*>(addr)
         return p[0]
@@ -57,60 +57,60 @@ export fun rd_u64(u64 addr) -> u64 {
 // --- header navigation ---------------------------------------------------
 
 // Offset of the NT headers within the file (DOS e_lfanew @ 0x3C).
-export fun nt_offset(u64 base) -> u32 {
-    return rd_u32(base + 60)
+export fun ntOffset(u64 base) -> u32 {
+    return rdU32(base + 60)
 }
 
 // Address of the optional header (PE32+ standard/windows fields).
-export fun opt_header(u64 base) -> u64 {
-    u64 nt = cast<u64>(nt_offset(base))
+export fun optHeader(u64 base) -> u64 {
+    u64 nt = cast<u64>(ntOffset(base))
     // Signature(4) + FileHeader(20) = optional header at nt + 24.
     return base + nt + 24
 }
 
 // Validate DOS 'MZ' and NT 'PE\0\0' signatures and the PE32+ magic.
 // Returns true when the buffer looks like a PE32+ image.
-export fun is_pe32plus(u64 base) -> bool {
-    if rd_u16(base) != 0x5a4d {
+export fun isPe32plus(u64 base) -> bool {
+    if rdU16(base) != 0x5a4d {
         return false
     }
-    u64 nt = base + cast<u64>(nt_offset(base))
-    if rd_u32(nt) != 0x00004550 {
+    u64 nt = base + cast<u64>(ntOffset(base))
+    if rdU32(nt) != 0x00004550 {
         return false
     }
-    if rd_u16(opt_header(base)) != 0x020b {
+    if rdU16(optHeader(base)) != 0x020b {
         return false
     }
     return true
 }
 
-export fun image_base(u64 base) -> u64 {
-    return rd_u64(opt_header(base) + 24)
+export fun imageBase(u64 base) -> u64 {
+    return rdU64(optHeader(base) + 24)
 }
 
-export fun size_of_image(u64 base) -> u32 {
-    return rd_u32(opt_header(base) + 56)
+export fun sizeOfImage(u64 base) -> u32 {
+    return rdU32(optHeader(base) + 56)
 }
 
-export fun size_of_headers(u64 base) -> u32 {
-    return rd_u32(opt_header(base) + 60)
+export fun sizeOfHeaders(u64 base) -> u32 {
+    return rdU32(optHeader(base) + 60)
 }
 
-export fun entry_point_rva(u64 base) -> u32 {
-    return rd_u32(opt_header(base) + 16)
+export fun entryPointRva(u64 base) -> u32 {
+    return rdU32(optHeader(base) + 16)
 }
 
-export fun section_count(u64 base) -> u32 {
-    u64 nt = base + cast<u64>(nt_offset(base))
+export fun sectionCount(u64 base) -> u32 {
+    u64 nt = base + cast<u64>(ntOffset(base))
     // FileHeader.NumberOfSections is at NT signature + 4 + 2.
-    return rd_u16(nt + 6)
+    return rdU16(nt + 6)
 }
 
 // Address of the first section header. The section table follows the
 // optional header, whose size is FileHeader.SizeOfOptionalHeader (@ +16).
-export fun section_table(u64 base) -> u64 {
-    u64 nt = base + cast<u64>(nt_offset(base))
-    u32 optSize = rd_u16(nt + 20)
+export fun sectionTable(u64 base) -> u64 {
+    u64 nt = base + cast<u64>(ntOffset(base))
+    u32 optSize = rdU16(nt + 20)
     // optional header starts at nt + 24.
     return nt + 24 + cast<u64>(optSize)
 }
@@ -119,9 +119,9 @@ export fun section_table(u64 base) -> u64 {
 
 // Copy headers and all section bodies from the on-disk file at `src` into
 // the destination image at `dest`. `dest` must be a zeroed region at least
-// size_of_image(src) bytes (so .bss-style uninitialised sections read 0).
+// sizeOfImage(src) bytes (so .bss-style uninitialised sections read 0).
 // memcpy is open-coded so the module stays freestanding.
-export fun copy_bytes(u64 dest, u64 src, u64 n) -> void {
+export fun copyBytes(u64 dest, u64 src, u64 n) -> void {
     unsafe {
         u8* d = cast<u8*>(dest)
         u8* s = cast<u8*>(src)
@@ -133,7 +133,7 @@ export fun copy_bytes(u64 dest, u64 src, u64 n) -> void {
     }
 }
 
-export fun zero_bytes(u64 dest, u64 n) -> void {
+export fun zeroBytes(u64 dest, u64 n) -> void {
     unsafe {
         u8* d = cast<u8*>(dest)
         u64 i = 0
@@ -148,30 +148,30 @@ export fun zero_bytes(u64 dest, u64 n) -> void {
 // down the headers then each section at its VirtualAddress. Returns the
 // entry point address within dest (dest + entry RVA), or 0 if `src` is not
 // a PE32+ image.
-export fun map_image(u64 dest, u64 src) -> u64 {
-    if !is_pe32plus(src) {
+export fun mapImage(u64 dest, u64 src) -> u64 {
+    if !isPe32plus(src) {
         return 0
     }
 
-    zero_bytes(dest, cast<u64>(size_of_image(src)))
-    copy_bytes(dest, src, cast<u64>(size_of_headers(src)))
+    zeroBytes(dest, cast<u64>(sizeOfImage(src)))
+    copyBytes(dest, src, cast<u64>(sizeOfHeaders(src)))
 
-    u32 count = section_count(src)
-    u64 sec = section_table(src)
+    u32 count = sectionCount(src)
+    u64 sec = sectionTable(src)
     u32 i = 0
     while i < count {
-        u32 rawSize = rd_u32(sec + 16)
+        u32 rawSize = rdU32(sec + 16)
         if rawSize != 0 {
-            u32 va = rd_u32(sec + 12)
-            u32 rawOff = rd_u32(sec + 20)
-            copy_bytes(dest + cast<u64>(va), src + cast<u64>(rawOff),
+            u32 va = rdU32(sec + 12)
+            u32 rawOff = rdU32(sec + 20)
+            copyBytes(dest + cast<u64>(va), src + cast<u64>(rawOff),
                        cast<u64>(rawSize))
         }
         sec = sec + 40
         i = i + 1
     }
 
-    return dest + cast<u64>(entry_point_rva(src))
+    return dest + cast<u64>(entryPointRva(src))
 }
 
 // --- relocation ----------------------------------------------------------
@@ -181,25 +181,25 @@ export fun map_image(u64 dest, u64 src) -> u64 {
 // actually landed (`dest`). `headerSrc` is the original file buffer (used
 // only to read the base-relocation directory RVA/size; the patched bytes
 // live in `dest`). A delta of 0 is a no-op. Returns true on success.
-export fun apply_relocations(u64 dest, u64 headerSrc) -> bool {
-    if !is_pe32plus(headerSrc) {
+export fun applyRelocations(u64 dest, u64 headerSrc) -> bool {
+    if !isPe32plus(headerSrc) {
         return false
     }
 
-    u64 delta = dest - image_base(headerSrc)
+    u64 delta = dest -% imageBase(headerSrc)
     if delta == 0 {
         return true
     }
 
-    u64 opt = opt_header(headerSrc)
-    if rd_u32(opt + 108) < 6 {
+    u64 opt = optHeader(headerSrc)
+    if rdU32(opt + 108) < 6 {
         // No base-relocation data directory present.
         return true
     }
     // DataDirectory[5] (BaseReloc): VirtualAddress @ +112 + 5*8.
     u64 dirEntry = opt + 112 + 40
-    u32 relocRva = rd_u32(dirEntry)
-    u32 relocSize = rd_u32(dirEntry + 4)
+    u32 relocRva = rdU32(dirEntry)
+    u32 relocSize = rdU32(dirEntry + 4)
     if relocRva == 0 {
         return true
     }
@@ -208,8 +208,8 @@ export fun apply_relocations(u64 dest, u64 headerSrc) -> bool {
         u64 block = dest + cast<u64>(relocRva)
         u64 blockEnd = block + cast<u64>(relocSize)
         while block < blockEnd {
-            u32 pageRva = rd_u32(block)
-            u32 sizeOfBlock = rd_u32(block + 4)
+            u32 pageRva = rdU32(block)
+            u32 sizeOfBlock = rdU32(block + 4)
             if sizeOfBlock < 8 {
                 return true
             }
@@ -217,19 +217,19 @@ export fun apply_relocations(u64 dest, u64 headerSrc) -> bool {
             u64 entryAddr = block + 8
             u32 j = 0
             while j < count {
-                u32 entry = rd_u16(entryAddr)
-                u32 type = entry / 4096
-                u32 off = entry - type * 4096
+                u32 entry = rdU16(entryAddr)
+                u32 kind = entry / 4096
+                u32 off = entry - kind * 4096
                 u64 target = dest + cast<u64>(pageRva) + cast<u64>(off)
-                if type == 10 {
+                if kind == 10 {
                     // DIR64: patch a full 64-bit pointer.
                     u64* p = cast<u64*>(target)
-                    p[0] = p[0] + delta
+                    p[0] = p[0] +% delta
                 }
-                if type == 3 {
+                if kind == 3 {
                     // HIGHLOW: patch the low 32 bits.
                     u32* p = cast<u32*>(target)
-                    p[0] = p[0] + cast<u32>(delta)
+                    p[0] = p[0] +% cast<u32>(delta & 0xFFFFFFFF)
                 }
                 entryAddr = entryAddr + 2
                 j = j + 1

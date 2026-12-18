@@ -129,7 +129,7 @@ fun main() -> i32 {
     v.push((0 - 964979644868))
     if v.len() != 18 { return 39 }
     i64 vs = 0
-    for x in v.as_slice() { vs = vs + x }
+    for x in v.asSlice() { vs = vs + x }
     if vs != 1862030270113 { return 40 }
     Vector<i64> w = v.clone()
     w.push(7)
@@ -141,8 +141,8 @@ fun main() -> i32 {
         s.append("abecbcb")
         names.push(s)
     }
-    if !names.get_ptr(0).equals("abecbcb") { return 3 }
-    if !names.get_ptr(0).equals("abecbcb") { return 4 }
+    if !names.getPtr(0).equals("abecbcb") { return 3 }
+    if !names.getPtr(0).equals("abecbcb") { return 4 }
     if true {
         String s = String()
         s.append("dff")
@@ -153,7 +153,7 @@ fun main() -> i32 {
         s.append("dcbad")
         names.push(s)
     }
-    if !names.get_ptr(1).equals("dff") { return 5 }
+    if !names.getPtr(1).equals("dff") { return 5 }
     if true {
         String s = String()
         s.append("ddadcc")
@@ -199,7 +199,7 @@ fun main() -> i32 {
         s.append("cbbbf")
         names.push(s)
     }
-    if !names.get_ptr(1).equals("dff") { return 6 }
+    if !names.getPtr(1).equals("dff") { return 6 }
     if true {
         String s = String()
         s.append("adaba")
@@ -240,20 +240,20 @@ fun main() -> i32 {
     if names.len() != 14 { return 10 }
     StringMap<i64> m = StringMap<i64>()
     if m.has("k9") != false { return 11 }
-    if m.get_or("k11", 0 - 1) != (0 - 1) { return 12 }
+    if m.getOr("k11", 0 - 1) != (0 - 1) { return 12 }
     if m.has("k11") != false { return 13 }
     m.put("k8", 84515546)
     m.put("k1", (0 - 54478906))
     m.put("k3", (0 - 913815692))
     m.put("k8", 188020808)
-    if m.get_or("k4", 0 - 1) != (0 - 1) { return 14 }
+    if m.getOr("k4", 0 - 1) != (0 - 1) { return 14 }
     if m.has("k12") != false { return 15 }
     if m.has("k5") != false { return 16 }
     m.put("k0", (0 - 643728292))
-    if m.get_or("k12", 0 - 1) != (0 - 1) { return 17 }
+    if m.getOr("k12", 0 - 1) != (0 - 1) { return 17 }
     m.put("k9", 839089179)
     m.put("k13", 242630313)
-    if m.get_or("k14", 0 - 1) != (0 - 1) { return 18 }
+    if m.getOr("k14", 0 - 1) != (0 - 1) { return 18 }
     if m.has("k6") != false { return 19 }
     m.put("k7", 248525687)
     m.put("k11", (0 - 878178945))
@@ -262,49 +262,49 @@ fun main() -> i32 {
     m.put("k5", 894775014)
     if m.has("k4") != true { return 20 }
     m.put("k11", (0 - 61332740))
-    if m.get_or("k15", 0 - 1) != (0 - 1) { return 21 }
+    if m.getOr("k15", 0 - 1) != (0 - 1) { return 21 }
     m.put("k12", 811054354)
     m.put("k9", (0 - 43336594))
     if m.has("k1") != true { return 22 }
     m.put("k2", (0 - 418790741))
-    if m.get_or("k1", 0 - 1) != (0 - 54478906) { return 23 }
+    if m.getOr("k1", 0 - 1) != (0 - 54478906) { return 23 }
     if m.has("k0") != true { return 24 }
-    if m.get_or("k9", 0 - 1) != (0 - 43336594) { return 25 }
+    if m.getOr("k9", 0 - 1) != (0 - 43336594) { return 25 }
     m.put("k6", (0 - 381087814))
     if m.has("k9") != true { return 26 }
     m.put("k12", (0 - 885252017))
     m.put("k5", 488288247)
     if m.has("k13") != true { return 27 }
-    if m.get_or("k2", 0 - 1) != (0 - 418790741) { return 28 }
+    if m.getOr("k2", 0 - 1) != (0 - 418790741) { return 28 }
     m.put("k12", (0 - 764618577))
-    if m.get_or("k0", 0 - 1) != (0 - 643728292) { return 29 }
+    if m.getOr("k0", 0 - 1) != (0 - 643728292) { return 29 }
     m.put("k1", 969724392)
-    if m.get_or("k12", 0 - 1) != (0 - 764618577) { return 30 }
+    if m.getOr("k12", 0 - 1) != (0 - 764618577) { return 30 }
     if m.has("k13") != true { return 31 }
-    if m.get_or("k14", 0 - 1) != (0 - 1) { return 32 }
-    if m.get_or("k4", 0 - 1) != (0 - 201871744) { return 33 }
+    if m.getOr("k14", 0 - 1) != (0 - 1) { return 32 }
+    if m.getOr("k4", 0 - 1) != (0 - 201871744) { return 33 }
     if m.has("k3") != true { return 34 }
     m.put("k13", (0 - 20950908))
-    if m.get_or("k3", 0 - 1) != (0 - 913815692) { return 35 }
-    if m.get_or("k4", 0 - 1) != (0 - 201871744) { return 36 }
+    if m.getOr("k3", 0 - 1) != (0 - 913815692) { return 35 }
+    if m.getOr("k4", 0 - 1) != (0 - 201871744) { return 36 }
     if m.has("k2") != true { return 37 }
-    if m.get_or("k4", 0 - 1) != (0 - 201871744) { return 38 }
+    if m.getOr("k4", 0 - 1) != (0 - 201871744) { return 38 }
     m.put("k9", (0 - 285744827))
     m.put("k8", (0 - 194481497))
     m.put("k8", (0 - 810783959))
-    if m.get_or("k12", 0 - 1) != (0 - 764618577) { return 39 }
+    if m.getOr("k12", 0 - 1) != (0 - 764618577) { return 39 }
     m.put("k12", (0 - 472540724))
-    if m.get_or("k12", 0 - 1) != (0 - 472540724) { return 40 }
+    if m.getOr("k12", 0 - 1) != (0 - 472540724) { return 40 }
     m.put("k14", 583119250)
     m.put("k12", (0 - 494947373))
     m.put("k15", (0 - 23488172))
     m.put("k0", 922664700)
     m.put("k0", 42574935)
-    if m.get_or("k4", 0 - 1) != (0 - 201871744) { return 1 }
-    if m.get_or("k5", 0 - 1) != 488288247 { return 2 }
+    if m.getOr("k4", 0 - 1) != (0 - 201871744) { return 1 }
+    if m.getOr("k5", 0 - 1) != 488288247 { return 2 }
     m.put("k7", 823075040)
     m.put("k6", (0 - 117864440))
-    if m.get_or("k15", 0 - 1) != (0 - 23488172) { return 3 }
+    if m.getOr("k15", 0 - 1) != (0 - 23488172) { return 3 }
     if m.len() != 16 { return 4 }
     return 42
 }

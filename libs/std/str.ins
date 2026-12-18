@@ -21,7 +21,7 @@ export fun len(text s) -> i64 {
 }
 
 // True when s contains no bytes before its NUL terminator.
-export fun is_empty(text s) -> bool {
+export fun isEmpty(text s) -> bool {
     unsafe {
         u8* p = cast<u8*>(s)
         return p[0] == 0
@@ -80,7 +80,7 @@ export fun cmp(text a, text b) -> i64 {
 }
 
 // True when s starts with the given prefix.
-export fun starts_with(text s, text prefix) -> bool {
+export fun startsWith(text s, text prefix) -> bool {
     unsafe {
         u8* ps = cast<u8*>(s)
         u8* pp = cast<u8*>(prefix)
@@ -100,7 +100,7 @@ export fun starts_with(text s, text prefix) -> bool {
 }
 
 // True when s ends with the given suffix.
-export fun ends_with(text s, text suffix) -> bool {
+export fun endsWith(text s, text suffix) -> bool {
     unsafe {
         i64 slen = len(s)
         i64 tlen = len(suffix)
@@ -124,7 +124,7 @@ export fun ends_with(text s, text suffix) -> bool {
 
 // Byte at the given index (no bounds checking beyond the terminator scan;
 // returns 0 when the index is past the end of the string).
-export fun byte_at(text s, i64 index) -> u8 {
+export fun byteAt(text s, i64 index) -> u8 {
     unsafe {
         u8* p = cast<u8*>(s)
         i64 i = 0
@@ -140,7 +140,7 @@ export fun byte_at(text s, i64 index) -> u8 {
 }
 
 // Index of the first occurrence of byte c, or -1 when not present.
-export fun index_of(text s, u8 c) -> i64 {
+export fun indexOf(text s, u8 c) -> i64 {
     unsafe {
         u8* p = cast<u8*>(s)
         i64 i = 0
@@ -159,32 +159,32 @@ export fun index_of(text s, u8 c) -> i64 {
 }
 
 // True when b is an ASCII decimal digit.
-export fun is_digit(u8 b) -> bool {
+export fun isDigit(u8 b) -> bool {
     return b >= 48 && b <= 57
 }
 
 // True when b is an ASCII lowercase letter.
-export fun is_lower(u8 b) -> bool {
+export fun isLower(u8 b) -> bool {
     return b >= 97 && b <= 122
 }
 
 // True when b is an ASCII uppercase letter.
-export fun is_upper(u8 b) -> bool {
+export fun isUpper(u8 b) -> bool {
     return b >= 65 && b <= 90
 }
 
 // True when b is an ASCII letter.
-export fun is_alpha(u8 b) -> bool {
-    return is_lower(b) || is_upper(b)
+export fun isAlpha(u8 b) -> bool {
+    return isLower(b) || isUpper(b)
 }
 
 // True when b is an ASCII letter or decimal digit.
-export fun is_alnum(u8 b) -> bool {
-    return is_alpha(b) || is_digit(b)
+export fun isAlnum(u8 b) -> bool {
+    return isAlpha(b) || isDigit(b)
 }
 
 // True for ASCII whitespace: space, tab, newline, carriage return, form feed, vertical tab.
-export fun is_space(u8 b) -> bool {
+export fun isSpace(u8 b) -> bool {
     if b == 32 {
         return true
     }
@@ -192,23 +192,23 @@ export fun is_space(u8 b) -> bool {
 }
 
 // ASCII lowercase conversion for a single byte.
-export fun to_lower(u8 b) -> u8 {
-    if is_upper(b) {
+export fun toLower(u8 b) -> u8 {
+    if isUpper(b) {
         return cast<u8>(b + 32)
     }
     return b
 }
 
 // ASCII uppercase conversion for a single byte.
-export fun to_upper(u8 b) -> u8 {
-    if is_lower(b) {
+export fun toUpper(u8 b) -> u8 {
+    if isLower(b) {
         return cast<u8>(b - 32)
     }
     return b
 }
 
 // Index of the first occurrence of byte c at or after start, or -1.
-export fun index_of_from(text s, u8 c, i64 start) -> i64 {
+export fun indexOfFrom(text s, u8 c, i64 start) -> i64 {
     unsafe {
         u8* p = cast<u8*>(s)
         i64 i = start
@@ -230,7 +230,7 @@ export fun index_of_from(text s, u8 c, i64 start) -> i64 {
 }
 
 // Index of the last occurrence of byte c, or -1 when not present.
-export fun last_index_of(text s, u8 c) -> i64 {
+export fun lastIndexOf(text s, u8 c) -> i64 {
     unsafe {
         u8* p = cast<u8*>(s)
         i64 found = 0 - 1
@@ -250,7 +250,7 @@ export fun last_index_of(text s, u8 c) -> i64 {
 }
 
 // Count occurrences of byte c in s.
-export fun count_byte(text s, u8 c) -> i64 {
+export fun countByte(text s, u8 c) -> i64 {
     unsafe {
         u8* p = cast<u8*>(s)
         i64 count = 0
@@ -320,7 +320,7 @@ export fun hash(text s) -> u64 {
 
 // Parse a base-10 signed integer, ignoring one optional leading '+'/'-'. Stops at
 // the first non-digit; returns 0 for an empty or non-numeric string.
-export fun to_i64(text s) -> i64 {
+export fun toI64(text s) -> i64 {
     unsafe {
         u8* p = cast<u8*>(s)
         i64 i = 0
@@ -332,7 +332,7 @@ export fun to_i64(text s) -> i64 {
             i = 1
         }
         i64 value = 0
-        while is_digit(p[i]) {
+        while isDigit(p[i]) {
             value = value *% 10 +% cast<i64>(p[i] - 48)
             i = i + 1
         }
@@ -345,11 +345,11 @@ export fun to_i64(text s) -> i64 {
 }
 
 // Number of leading ASCII whitespace bytes.
-export fun trim_start_index(text s) -> i64 {
+export fun trimStartIndex(text s) -> i64 {
     unsafe {
         u8* p = cast<u8*>(s)
         i64 i = 0
-        while is_space(p[i]) {
+        while isSpace(p[i]) {
             i = i + 1
         }
         return i
@@ -358,12 +358,12 @@ export fun trim_start_index(text s) -> i64 {
 }
 
 // Index one past the last non-whitespace byte.
-export fun trim_end_index(text s) -> i64 {
+export fun trimEndIndex(text s) -> i64 {
     unsafe {
         u8* p = cast<u8*>(s)
         i64 end = len(s)
         while end > 0 {
-            if !is_space(p[end - 1]) {
+            if !isSpace(p[end - 1]) {
                 return end
             }
             end = end - 1

@@ -8,7 +8,7 @@
 //   import unix::wayland
 //
 //   fun main() -> i32 {
-//       u64 dpy = wayland.connect_default()   // uses $WAYLAND_DISPLAY
+//       u64 dpy = wayland.connectDefault()   // uses $WAYLAND_DISPLAY
 //       if dpy == 0 { return 1 }
 //       wayland.roundtrip(dpy)                // sync with the compositor
 //       wayland.disconnect(dpy)
@@ -74,7 +74,7 @@ export fun connect(text name) -> u64 {
 
 // Connect using the $WAYLAND_DISPLAY environment default (passes NULL to
 // wl_display_connect). Returns 0 on failure.
-export fun connect_default() -> u64 {
+export fun connectDefault() -> u64 {
     unsafe {
         return wl_display_connect(cast<text>(0))
     }
@@ -82,7 +82,7 @@ export fun connect_default() -> u64 {
 }
 
 // Connect using an already-open socket file descriptor.
-export fun connect_to_fd(i32 fd) -> u64 {
+export fun connectToFd(i32 fd) -> u64 {
     unsafe {
         return wl_display_connect_to_fd(fd)
     }
@@ -97,7 +97,7 @@ export fun disconnect(u64 display) -> void {
 }
 
 // The display's file descriptor (poll it for readiness in an event loop).
-export fun get_fd(u64 display) -> i32 {
+export fun getFd(u64 display) -> i32 {
     unsafe {
         return wl_display_get_fd(display)
     }
@@ -126,7 +126,7 @@ export fun dispatch(u64 display) -> i32 {
 }
 
 // Dispatch events already queued without blocking on the socket.
-export fun dispatch_pending(u64 display) -> i32 {
+export fun dispatchPending(u64 display) -> i32 {
     unsafe {
         return wl_display_dispatch_pending(display)
     }
@@ -146,7 +146,7 @@ export fun flush(u64 display) -> i32 {
 // =========================================================================
 
 // Attach an event listener (a table of function pointers) to a proxy object.
-export fun proxy_add_listener(u64 proxy, u64 implementation, u64 data) -> i32 {
+export fun proxyAddListener(u64 proxy, u64 implementation, u64 data) -> i32 {
     unsafe {
         return wl_proxy_add_listener(proxy, implementation, data)
     }
@@ -154,7 +154,7 @@ export fun proxy_add_listener(u64 proxy, u64 implementation, u64 data) -> i32 {
 }
 
 // Protocol object version negotiated for this proxy.
-export fun proxy_version(u64 proxy) -> u32 {
+export fun proxyVersion(u64 proxy) -> u32 {
     unsafe {
         return wl_proxy_get_version(proxy)
     }
@@ -162,7 +162,7 @@ export fun proxy_version(u64 proxy) -> u32 {
 }
 
 // Destroy a proxy object.
-export fun proxy_destroy(u64 proxy) -> void {
+export fun proxyDestroy(u64 proxy) -> void {
     unsafe {
         wl_proxy_destroy(proxy)
     }

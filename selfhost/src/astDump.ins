@@ -1,16 +1,16 @@
 // Insty stage1: `--dump-ast`, the tree as text.
 //
-// The same format as the C++ dumper (src/compiler/ast_dump.cpp), so the two
+// The same format as the C++ dumper (src/compiler/astDump.cpp), so the two
 // parsers can be diffed: one line per node with its kind, range and fields,
 // children under `.label` lines, two spaces per level.
 
-module ast_dump
+module astDump
 
 import std::string
 import std::vec
 import ast
 import lexer
-import sema_info
+import semaInfo
 import types
 
 class Dumper {
@@ -36,7 +36,7 @@ class Dumper {
         this.out.append("### ")
         this.out.append(name)
         this.out.append(" [")
-        this.out.append_int(n)
+        this.out.appendInt(n)
         this.out.append("]\n")
     }
 
@@ -44,46 +44,46 @@ class Dumper {
         this.out.push(' ')
         this.out.append(key)
         this.out.push('=')
-        this.quote_string(v)
+        this.quoteString(v)
     }
 
     fun tkey(text key, Type* t) -> void {
         this.out.push(' ')
         this.out.append(key)
         this.out.push('=')
-        this.quote_type(t)
+        this.quoteType(t)
     }
 
-    fun string_list(text key, Vector<String>* v) -> void {
+    fun stringList(text key, Vector<String>* v) -> void {
         this.out.push(' ')
         this.out.append(key)
         this.out.append("=[")
         for i in 0..v.len() {
             if i > 0 { this.out.append(", ") }
-            this.quote_string(v.get_ptr(i))
+            this.quoteString(v.getPtr(i))
         }
         this.out.push(']')
     }
 
-    fun type_list(Vector<Type*>* v) -> void {
+    fun typeList(Vector<Type*>* v) -> void {
         this.out.push('[')
         for i in 0..v.len() {
             if i > 0 { this.out.append(", ") }
-            this.quote_type(v.get(i))
+            this.quoteType(v.get(i))
         }
         this.out.push(']')
     }
 
     // ` fields=["name:type", ...]`
-    fun field_list(Vector<String>* names, Vector<Type*>* tys) -> void {
+    fun fieldList(Vector<String>* names, Vector<Type*>* tys) -> void {
         this.out.append(" fields=[")
         for i in 0..names.len() {
             if i > 0 { this.out.append(", ") }
             String e = names.get(i)
             e.push(':')
-            String ts = this.type_string(tys.get(i))
+            String ts = this.typeString(tys.get(i))
             e.append(ts.cstr())
-            this.quote_string(&e)
+            this.quoteString(&e)
         }
         this.out.push(']')
     }
@@ -96,58 +96,58 @@ class Dumper {
             String* key = m.key(i)
             String e = key.clone()
             e.push('=')
-            String* v = m.value_ptr(i)
+            String* v = m.valuePtr(i)
             e.append(v.cstr())
-            this.quote_string(&e)
+            this.quoteString(&e)
         }
         this.out.push(']')
     }
 
-    fun has_sema() -> bool {
+    fun hasSema() -> bool {
         unsafe { return cast<u64>(this.sema) != 0 }
     }
 
     // Like `quote`, for a String.
-    fun quote_string(String* s) -> void {
+    fun quoteString(String* s) -> void {
         this.out.push('"')
         for i in 0..s.len() {
-            this.quote_byte(s.byte_at(i))
+            this.quoteByte(s.byteAt(i))
         }
         this.out.push('"')
     }
 
-    fun type_string(Type* t) -> String {
-        if is_null(t) { return text_string("null") }
-        return this.types.to_string(t)
+    fun typeString(Type* t) -> String {
+        if isNull(t) { return textString("null") }
+        return this.types.toString(t)
     }
 
-    fun quote_type(Type* t) -> void {
-        String s = this.type_string(t)
-        this.quote_string(&s)
+    fun quoteType(Type* t) -> void {
+        String s = this.typeString(t)
+        this.quoteString(&s)
     }
 
     // Type, call target, insize/inalign type, comptime: in the C++ order.
     fun annotate() -> void {
-        if !this.has_sema() || this.cur == 0 { return }
+        if !this.hasSema() || this.cur == 0 { return }
         SemaResult* r = this.sema
-        if r.expr_types.has(this.cur) {
+        if r.exprTypes.has(this.cur) {
             this.out.append(" :")
-            this.quote_type(r.type_of(this.cur))
+            this.quoteType(r.typeOf(this.cur))
         }
-        if r.call_targets.has(this.cur) {
+        if r.callTargets.has(this.cur) {
             this.out.append(" ->")
-            String t = r.call_target(this.cur)
-            this.quote_string(&t)
+            String t = r.callTarget(this.cur)
+            this.quoteString(&t)
         }
-        if r.insize_types.has(this.cur) {
+        if r.insizeTypes.has(this.cur) {
             this.out.append(" insize=")
-            this.quote_type(r.table_type(&r.insize_types, this.cur))
+            this.quoteType(r.tableType(&r.insizeTypes, this.cur))
         }
-        if r.inalign_types.has(this.cur) {
+        if r.inalignTypes.has(this.cur) {
             this.out.append(" inalign=")
-            this.quote_type(r.table_type(&r.inalign_types, this.cur))
+            this.quoteType(r.tableType(&r.inalignTypes, this.cur))
         }
-        if r.comptime_calls.has(this.cur) {
+        if r.comptimeCalls.has(this.cur) {
             this.out.append(" comptime")
         }
     }
@@ -161,41 +161,41 @@ class Dumper {
     fun head(text kind, Range r) -> void {
         this.out.append(kind)
         this.out.append(" @")
-        this.out.append_int(r.so)
+        this.out.appendInt(r.so)
         this.out.append("..")
-        this.out.append_int(r.eo)
+        this.out.appendInt(r.eo)
         this.out.push(' ')
-        this.out.append_int(r.sl)
+        this.out.appendInt(r.sl)
         this.out.push(':')
-        this.out.append_int(r.sc)
+        this.out.appendInt(r.sc)
         this.out.append("..")
-        this.out.append_int(r.el)
+        this.out.appendInt(r.el)
         this.out.push(':')
-        this.out.append_int(r.ec)
+        this.out.appendInt(r.ec)
         this.annotate()
     }
 
     fun quote(Str s) -> void {
         this.out.push('"')
         for i in 0..s.len {
-            this.quote_byte(this.a.at(s.off + i))
+            this.quoteByte(this.a.at(s.off + i))
         }
         this.out.push('"')
     }
 
-    fun quote_text(text t) -> void {
+    fun quoteText(text t) -> void {
         this.out.push('"')
         unsafe {
             i64 i = 0
             while t[i] != 0 {
-                this.quote_byte(t[i])
+                this.quoteByte(t[i])
                 i++
             }
         }
         this.out.push('"')
     }
 
-    fun quote_byte(u8 c) -> void {
+    fun quoteByte(u8 c) -> void {
         if c == '\\' {
             this.out.append("\\\\")
         } else if c == '"' {
@@ -208,13 +208,13 @@ class Dumper {
             this.out.append("\\r")
         } else if c < 32 || c == 127 {
             this.out.append("\\x")
-            this.hex_byte(c)
+            this.hexByte(c)
         } else {
             this.out.push(c)
         }
     }
 
-    fun hex_digit(u64 d) -> void {
+    fun hexDigit(u64 d) -> void {
         if d < 10 {
             this.out.push(cast<u8>(d) + '0')
         } else {
@@ -222,15 +222,15 @@ class Dumper {
         }
     }
 
-    fun hex_byte(u8 b) -> void {
-        this.hex_digit(cast<u64>(b >> 4))
-        this.hex_digit(cast<u64>(b & 15))
+    fun hexByte(u8 b) -> void {
+        this.hexDigit(cast<u64>(b >> 4))
+        this.hexDigit(cast<u64>(b & 15))
     }
 
     fun hex64(u64 v) -> void {
         i64 shift = 60
         while shift >= 0 {
-            this.hex_digit((v >> cast<u64>(shift)) & 15)
+            this.hexDigit((v >> cast<u64>(shift)) & 15)
             shift -= 4
         }
     }
@@ -267,7 +267,7 @@ class Dumper {
         this.out.push(' ')
         this.out.append(key)
         this.out.push('=')
-        this.out.append_int(v)
+        this.out.appendInt(v)
     }
 
     fun end() -> void {
@@ -281,18 +281,18 @@ class Dumper {
         this.end()
     }
 
-    fun label_count(i64 ind, text name, i64 n) -> void {
+    fun labelCount(i64 ind, text name, i64 n) -> void {
         this.indent(ind + 2)
         this.out.push('.')
         this.out.append(name)
         this.out.append(" [")
-        this.out.append_int(n)
+        this.out.appendInt(n)
         this.out.push(']')
         this.end()
     }
 
     fun child(i64 ind, text name, Node n) -> void {
-        if is_none(n) {
+        if isNone(n) {
             this.indent(ind + 2)
             this.out.push('.')
             this.out.append(name)
@@ -305,14 +305,14 @@ class Dumper {
     }
 
     fun list(i64 ind, text name, Vector<Node>* nodes) -> void {
-        this.label_count(ind, name, nodes.len())
+        this.labelCount(ind, name, nodes.len())
         for i in 0..nodes.len() {
             this.node(nodes.get(i), ind + 4)
         }
     }
 
     fun attrs(i64 ind, Vector<Attr>* v) -> void {
-        this.label_count(ind, "attributes", v.len())
+        this.labelCount(ind, "attributes", v.len())
         for i in 0..v.len() {
             Attr x = v.get(i)
             this.indent(ind + 4)
@@ -324,20 +324,20 @@ class Dumper {
     }
 
     fun params(i64 ind, Vector<Param>* v) -> void {
-        this.label_count(ind, "parameters", v.len())
+        this.labelCount(ind, "parameters", v.len())
         for i in 0..v.len() {
             Param p = v.get(i)
             this.indent(ind + 4)
             this.out.append("Param")
             this.str("name", p.name)
             this.str("type", p.ty)
-            this.flag("isVolatile", p.is_volatile)
+            this.flag("isVolatile", p.isVolatile)
             this.end()
         }
     }
 
     fun fields(i64 ind, Vector<Field>* v) -> void {
-        this.label_count(ind, "fields", v.len())
+        this.labelCount(ind, "fields", v.len())
         for i in 0..v.len() {
             Field f = v.get(i)
             this.indent(ind + 4)
@@ -349,7 +349,7 @@ class Dumper {
     }
 
     fun methods(i64 ind, Vector<Method*>* v) -> void {
-        this.label_count(ind, "methods", v.len())
+        this.labelCount(ind, "methods", v.len())
         for i in 0..v.len() {
             this.method(v.get(i), ind + 4)
         }
@@ -359,12 +359,12 @@ class Dumper {
         this.indent(ind)
         this.out.append("Method")
         this.str("name", m.name)
-        this.str("returnType", m.return_type)
-        this.flag("hasExplicitReturnType", m.has_explicit_return_type)
-        this.flag("isConstructor", m.is_constructor)
-        this.flag("isDestructor", m.is_destructor)
-        this.flag("isOperator", m.is_operator)
-        this.str("operatorSymbol", m.operator_symbol)
+        this.str("returnType", m.returnType)
+        this.flag("hasExplicitReturnType", m.hasExplicitReturnType)
+        this.flag("isConstructor", m.isConstructor)
+        this.flag("isDestructor", m.isDestructor)
+        this.flag("isOperator", m.isOperator)
+        this.str("operatorSymbol", m.operatorSymbol)
         this.end()
         this.params(ind, &m.params)
         this.attrs(ind, &m.attrs)
@@ -374,19 +374,19 @@ class Dumper {
     fun function(FunctionN* f, i64 ind) -> void {
         unsafe { this.cur = cast<u64>(f) }
         this.indent(ind)
-        this.function_body(f, ind)
+        this.functionBody(f, ind)
     }
 
     // The function's line (already indented) and its children.
-    fun function_body(FunctionN* f, i64 ind) -> void {
+    fun functionBody(FunctionN* f, i64 ind) -> void {
         this.head("FunctionDeclaration", f.range)
         this.str("name", f.name)
-        this.str("returnType", f.return_type)
-        this.strs("genericParams", &f.generic_params)
-        this.flag("hasBody", f.has_body)
-        this.flag("isExtern", f.is_extern)
-        this.flag("isExported", f.is_exported)
-        this.flag("isComptime", f.is_comptime)
+        this.str("returnType", f.returnType)
+        this.strs("genericParams", &f.genericParams)
+        this.flag("hasBody", f.hasBody)
+        this.flag("isExtern", f.isExtern)
+        this.flag("isExported", f.isExported)
+        this.flag("isComptime", f.isComptime)
         this.end()
         this.params(ind, &f.params)
         this.attrs(ind, &f.attrs)
@@ -417,12 +417,12 @@ class Dumper {
     // binding of a name kept.
     fun aliases(ProgramN* p) -> void {
         Vector<i64> order = Vector<i64>()
-        for i in 0..p.alias_names.len() {
+        for i in 0..p.aliasNames.len() {
             // Drop an earlier binding of the same name.
             i64 j = 0
             bool replaced = false
             while j < order.len() {
-                if this.same(p.alias_names.get(order.get(j)), p.alias_names.get(i)) {
+                if this.same(p.aliasNames.get(order.get(j)), p.aliasNames.get(i)) {
                     order.set(j, i)
                     replaced = true
                     break
@@ -434,8 +434,8 @@ class Dumper {
         // Insertion sort by name.
         for i in 1..order.len() {
             i64 k = i
-            while k > 0 && this.less(p.alias_names.get(order.get(k)),
-                                     p.alias_names.get(order.get(k - 1))) {
+            while k > 0 && this.less(p.aliasNames.get(order.get(k)),
+                                     p.aliasNames.get(order.get(k - 1))) {
                 i64 t = order.get(k)
                 order.set(k, order.get(k - 1))
                 order.set(k - 1, t)
@@ -447,31 +447,31 @@ class Dumper {
             if i > 0 { this.out.append(", ") }
             // `name=module`, quoted as one string.
             String joined = String()
-            Str nm = p.alias_names.get(order.get(i))
-            Str md = p.alias_modules.get(order.get(i))
+            Str nm = p.aliasNames.get(order.get(i))
+            Str md = p.aliasModules.get(order.get(i))
             for b in 0..nm.len { joined.push(this.a.at(nm.off + b)) }
             joined.push('=')
             for b in 0..md.len { joined.push(this.a.at(md.off + b)) }
-            Str js = this.a.add(joined.as_bytes())
+            Str js = this.a.add(joined.asBytes())
             this.quote(js)
         }
         this.out.push(']')
     }
 
     fun node(Node n, i64 ind) -> void {
-        if is_none(n) {
+        if isNone(n) {
             this.indent(ind)
             this.out.append("null")
             this.end()
             return
         }
-        this.cur = node_addr(n)
+        this.cur = nodeAddr(n)
         this.indent(ind)
         switch n {
             NoNode => {}
             Program(p) => {
                 this.head("ProgramRoot", p.range)
-                this.str("moduleName", p.module_name)
+                this.str("moduleName", p.moduleName)
                 this.strs("imports", &p.imports)
                 this.aliases(p)
                 this.end()
@@ -479,24 +479,24 @@ class Dumper {
             }
             Import(p) => {
                 this.head("ImportStatement", p.range)
-                this.str("moduleName", p.module_name)
+                this.str("moduleName", p.moduleName)
                 this.str("alias", p.alias)
                 this.strs("importedSymbols", &p.symbols)
-                this.flag("isWildcard", p.is_wildcard)
+                this.flag("isWildcard", p.isWildcard)
                 this.end()
             }
-            Function(p) => this.function_body(p, ind)
+            Function(p) => this.functionBody(p, ind)
             VarDecl(p) => {
                 this.head("VariableDeclaration", p.range)
                 this.str("identifier", p.identifier)
-                this.str("typeHint", p.type_hint)
-                this.flag("isConst", p.is_const)
-                this.flag("isArray", p.is_array)
-                this.num("arraySize", p.array_size)
-                this.flag("isExported", p.is_exported)
+                this.str("typeHint", p.typeHint)
+                this.flag("isConst", p.isConst)
+                this.flag("isArray", p.isArray)
+                this.num("arraySize", p.arraySize)
+                this.flag("isExported", p.isExported)
                 this.end()
                 this.child(ind, "initialValue", p.init)
-                this.list(ind, "constructorArgs", &p.ctor_args)
+                this.list(ind, "constructorArgs", &p.ctorArgs)
             }
             Assign(p) => {
                 this.head("AssignmentExpr", p.range)
@@ -509,8 +509,8 @@ class Dumper {
                 this.head("IfStatement", p.range)
                 this.end()
                 this.child(ind, "condition", p.cond)
-                this.list(ind, "consequent", &p.then_body)
-                this.list(ind, "alternate", &p.else_body)
+                this.list(ind, "consequent", &p.thenBody)
+                this.list(ind, "alternate", &p.elseBody)
             }
             While(p) => {
                 this.head("WhileLoop", p.range)
@@ -525,12 +525,12 @@ class Dumper {
             }
             For(p) => {
                 this.head("ForLoop", p.range)
-                this.str("varName", p.var_name)
-                this.flag("isRange", p.is_range)
+                this.str("varName", p.varName)
+                this.flag("isRange", p.isRange)
                 this.end()
                 this.child(ind, "iterable", p.iterable)
-                this.child(ind, "rangeStart", p.range_start)
-                this.child(ind, "rangeEnd", p.range_end)
+                this.child(ind, "rangeStart", p.rangeStart)
+                this.child(ind, "rangeEnd", p.rangeEnd)
                 this.list(ind, "body", &p.body)
             }
             When(p) => {
@@ -543,7 +543,7 @@ class Dumper {
                 this.head("SwitchStatement", p.range)
                 this.end()
                 this.child(ind, "subject", p.subject)
-                this.label_count(ind, "arms", p.arms.len())
+                this.labelCount(ind, "arms", p.arms.len())
                 for i in 0..p.arms.len() {
                     Arm* arm = p.arms.get(i)
                     this.indent(ind + 4)
@@ -551,7 +551,7 @@ class Dumper {
                     this.str("variant", arm.variant)
                     this.strs("alternatives", &arm.alternatives)
                     this.strs("bindings", &arm.bindings)
-                    this.flag("isDefault", arm.is_default)
+                    this.flag("isDefault", arm.isDefault)
                     this.end()
                     this.list(ind + 4, "body", &arm.body)
                 }
@@ -604,12 +604,12 @@ class Dumper {
             StrLit(p) => {
                 this.head("StringLiteral", p.range)
                 this.str("value", p.value)
-                this.flag("hasInterpolation", p.has_interpolation)
-                this.flag("isRaw", p.is_raw)
-                this.flag("isByte", p.is_byte)
-                this.strs("literalParts", &p.literal_parts)
+                this.flag("hasInterpolation", p.hasInterpolation)
+                this.flag("isRaw", p.isRaw)
+                this.flag("isByte", p.isByte)
+                this.strs("literalParts", &p.literalParts)
                 this.end()
-                this.list(ind, "exprParts", &p.expr_parts)
+                this.list(ind, "exprParts", &p.exprParts)
             }
             Ident(p) => {
                 this.head("IdentifierExpr", p.range)
@@ -652,7 +652,7 @@ class Dumper {
             }
             Call(p) => {
                 this.head("FunctionCall", p.range)
-                this.strs("genericArgs", &p.generic_args)
+                this.strs("genericArgs", &p.genericArgs)
                 this.end()
                 this.child(ind, "callee", p.callee)
                 this.list(ind, "arguments", &p.args)
@@ -660,23 +660,23 @@ class Dumper {
             Builtin(p) => {
                 this.head("BuiltinCall", p.range)
                 this.str("name", p.name)
-                this.strs("genericArgs", &p.generic_args)
+                this.strs("genericArgs", &p.genericArgs)
                 this.end()
                 this.list(ind, "arguments", &p.args)
-                if this.has_sema() && !is_none(p.lowered) {
+                if this.hasSema() && !isNone(p.lowered) {
                     this.child(ind, "lowered", p.lowered)
                 }
             }
             Cast(p) => {
                 this.head("CastExpr", p.range)
-                this.str("targetType", p.target_type)
+                this.str("targetType", p.targetType)
                 this.end()
                 this.child(ind, "expression", p.expr)
             }
             AddrOf(p) => {
                 this.head("AddressOfExpr", p.range)
-                if p.generic_args.len() > 0 {
-                    this.strs("genericArgs", &p.generic_args)
+                if p.genericArgs.len() > 0 {
+                    this.strs("genericArgs", &p.genericArgs)
                 }
                 this.end()
                 this.child(ind, "operand", p.operand)
@@ -697,7 +697,7 @@ class Dumper {
             Member(p) => {
                 this.head("MemberAccess", p.range)
                 this.flag("computed", p.computed)
-                this.flag("isScope", p.is_scope)
+                this.flag("isScope", p.isScope)
                 this.end()
                 this.child(ind, "object", p.object)
                 this.child(ind, "property", p.property)
@@ -732,9 +732,9 @@ class Dumper {
             }
             StructLit(p) => {
                 this.head("StructInstantiation", p.range)
-                this.str("typeName", p.type_name)
+                this.str("typeName", p.typeName)
                 this.end()
-                this.label_count(ind, "fieldValues", p.fields.len())
+                this.labelCount(ind, "fieldValues", p.fields.len())
                 for i in 0..p.fields.len() {
                     FieldValue fv = p.fields.get(i)
                     this.indent(ind + 4)
@@ -746,10 +746,10 @@ class Dumper {
             }
             New(p) => {
                 this.head("NewExpression", p.range)
-                this.str("typeName", p.type_name)
+                this.str("typeName", p.typeName)
                 this.end()
                 this.child(ind, "initializer", p.initializer)
-                this.child(ind, "arraySize", p.array_size)
+                this.child(ind, "arraySize", p.arraySize)
                 this.list(ind, "arguments", &p.args)
             }
             Delete(p) => {
@@ -759,11 +759,11 @@ class Dumper {
             }
             Asm(p) => {
                 this.head("InlineAsmExpr", p.range)
-                this.str("templateString", p.template_string)
+                this.str("templateString", p.templateString)
                 this.str("constraints", p.constraints)
-                this.str("returnType", p.return_type)
-                this.flag("isBlock", p.is_block)
-                this.str("rawBody", p.raw_body)
+                this.str("returnType", p.returnType)
+                this.flag("isBlock", p.isBlock)
+                this.str("rawBody", p.rawBody)
                 this.end()
                 this.attrs(ind, &p.attrs)
                 this.list(ind, "inputs", &p.inputs)
@@ -778,8 +778,8 @@ class Dumper {
             Struct(p) => {
                 this.head("StructDeclaration", p.range)
                 this.str("name", p.name)
-                this.strs("genericParams", &p.generic_params)
-                this.flag("isExported", p.is_exported)
+                this.strs("genericParams", &p.genericParams)
+                this.flag("isExported", p.isExported)
                 this.end()
                 this.attrs(ind, &p.attrs)
                 this.fields(ind, &p.fields)
@@ -788,25 +788,25 @@ class Dumper {
                 this.head("EnumDeclaration", p.range)
                 this.str("name", p.name)
                 this.str("underlyingType", p.underlying)
-                this.flag("isExported", p.is_exported)
+                this.flag("isExported", p.isExported)
                 this.end()
-                this.label_count(ind, "variants", p.variants.len())
+                this.labelCount(ind, "variants", p.variants.len())
                 for i in 0..p.variants.len() {
                     Variant* v = p.variants.get(i)
                     this.indent(ind + 4)
                     this.out.append("Variant")
                     this.str("name", v.name)
                     this.num("value", v.value)
-                    this.flag("hasExplicitValue", v.has_explicit_value)
-                    this.strs("payloadTypes", &v.payload_types)
+                    this.flag("hasExplicitValue", v.hasExplicitValue)
+                    this.strs("payloadTypes", &v.payloadTypes)
                     this.end()
                 }
             }
             Class(p) => {
                 this.head("ClassDeclaration", p.range)
                 this.str("name", p.name)
-                this.strs("genericParams", &p.generic_params)
-                this.flag("isExported", p.is_exported)
+                this.strs("genericParams", &p.genericParams)
+                this.flag("isExported", p.isExported)
                 this.end()
                 this.attrs(ind, &p.attrs)
                 this.fields(ind, &p.fields)
@@ -815,7 +815,7 @@ class Dumper {
             CompIf(p) => {
                 this.head("CompileTimeIf", p.range)
                 this.end()
-                this.label_count(ind, "branches", p.branches.len())
+                this.labelCount(ind, "branches", p.branches.len())
                 for i in 0..p.branches.len() {
                     Branch* b = p.branches.get(i)
                     this.indent(ind + 4)
@@ -829,18 +829,18 @@ class Dumper {
                 this.head("TypeAliasDeclaration", p.range)
                 this.str("name", p.name)
                 this.str("targetType", p.target)
-                this.flag("isExported", p.is_exported)
+                this.flag("isExported", p.isExported)
                 this.end()
             }
             Destructure(p) => {
                 this.head("DestructureStatement", p.range)
                 this.end()
-                this.label_count(ind, "bindings", p.bindings.len())
+                this.labelCount(ind, "bindings", p.bindings.len())
                 for i in 0..p.bindings.len() {
                     Binding b = p.bindings.get(i)
                     this.indent(ind + 4)
                     this.out.append("Binding")
-                    this.str("typeHint", b.type_hint)
+                    this.str("typeHint", b.typeHint)
                     this.str("name", b.name)
                     this.end()
                 }
@@ -859,7 +859,7 @@ export fun dump(Arena* a, Node root, String* out) -> void {
 // `--dump-sema` for one module (see dumpSemaModule in the C++ dumper): the
 // tree annotated with what sema recorded per node, sema's tables, then the
 // module's diagnostics (lexer, parser, sema).
-export fun dump_sema_module(Arena* a, Node root, SemaResult* r, Types* t, Vector<Diag>* diags,
+export fun dumpSemaModule(Arena* a, Node root, SemaResult* r, Types* t, Vector<Diag>* diags,
                             String* out) -> void {
     Dumper d = Dumper(a, out)
     d.sema = r
@@ -874,26 +874,26 @@ export fun dump_sema_module(Arena* a, Node root, SemaResult* r, Types* t, Vector
         d.skey("name", &f.name)
         d.skey("mangled", &f.mangled)
         out.append(" params=[")
-        for p in 0..f.param_types.len() {
+        for p in 0..f.paramTypes.len() {
             if p > 0 { out.append(", ") }
             String e = String()
-            if p < f.param_names.len() {
-                String* n = f.param_names.get_ptr(p)
+            if p < f.paramNames.len() {
+                String* n = f.paramNames.getPtr(p)
                 e.append(n.cstr())
             }
             e.push(':')
-            String ts = d.type_string(f.param_types.get(p))
+            String ts = d.typeString(f.paramTypes.get(p))
             e.append(ts.cstr())
-            d.quote_string(&e)
+            d.quoteString(&e)
         }
         out.push(']')
-        d.tkey("returns", f.return_type)
-        d.flag("external", f.is_external)
-        d.flag("unsafe", f.is_unsafe)
-        d.flag("exported", f.is_exported)
-        d.flag("comptime", f.is_comptime)
-        d.flag("genericInstance", f.is_generic_instance)
-        d.flag("hasDecl", !is_no_function(f.decl))
+        d.tkey("returns", f.returnType)
+        d.flag("external", f.isExternal)
+        d.flag("unsafe", f.isUnsafe)
+        d.flag("exported", f.isExported)
+        d.flag("comptime", f.isComptime)
+        d.flag("genericInstance", f.isGenericInstance)
+        d.flag("hasDecl", !isNoFunction(f.decl))
         out.push('\n')
     }
 
@@ -902,10 +902,10 @@ export fun dump_sema_module(Arena* a, Node root, SemaResult* r, Types* t, Vector
         StructInfo* s = r.structs.get(i)
         out.append("Struct")
         d.skey("name", &s.name)
-        d.field_list(&s.field_names, &s.field_types)
+        d.fieldList(&s.fieldNames, &s.fieldTypes)
         d.flag("packed", s.packed)
         d.num("align", s.align)
-        d.flag("exported", s.is_exported)
+        d.flag("exported", s.isExported)
         out.push('\n')
     }
 
@@ -914,17 +914,17 @@ export fun dump_sema_module(Arena* a, Node root, SemaResult* r, Types* t, Vector
         ClassInfo* c = r.classes.get(i)
         out.append("Class")
         d.skey("name", &c.name)
-        d.field_list(&c.field_names, &c.field_types)
-        d.string_list("methodNames", &c.method_names)
+        d.fieldList(&c.fieldNames, &c.fieldTypes)
+        d.stringList("methodNames", &c.methodNames)
         out.append(" methods=")
-        d.pairs(&c.method_mangled)
+        d.pairs(&c.methodMangled)
         out.append(" operators=")
-        d.pairs(&c.operator_mangled)
-        d.skey("constructor", &c.ctor_mangled)
+        d.pairs(&c.operatorMangled)
+        d.skey("constructor", &c.ctorMangled)
         out.append(" constructorParams=")
-        d.type_list(&c.ctor_params)
-        d.skey("destructor", &c.dtor_mangled)
-        d.flag("exported", c.is_exported)
+        d.typeList(&c.ctorParams)
+        d.skey("destructor", &c.dtorMangled)
+        d.flag("exported", c.isExported)
         out.push('\n')
     }
 
@@ -940,20 +940,20 @@ export fun dump_sema_module(Arena* a, Node root, SemaResult* r, Types* t, Vector
             String* key = e.variants.key(k)
             String v = key.clone()
             v.push('=')
-            v.append_int(e.variants.value(k))
-            d.quote_string(&v)
+            v.appendInt(e.variants.value(k))
+            d.quoteString(&v)
         }
         out.push(']')
-        d.flag("exported", e.is_exported)
+        d.flag("exported", e.isExported)
         out.push('\n')
     }
 
-    d.heading("sumtypes", r.sum_types.len())
-    for i in 0..r.sum_types.len() {
-        SumTypeInfo* st = r.sum_types.get(i)
+    d.heading("sumtypes", r.sumTypes.len())
+    for i in 0..r.sumTypes.len() {
+        SumTypeInfo* st = r.sumTypes.get(i)
         out.append("SumType")
         d.skey("name", &st.name)
-        d.flag("exported", st.is_exported)
+        d.flag("exported", st.isExported)
         out.push('\n')
         for k in 0..st.variants.len() {
             SumVariant* v = st.variants.get(k)
@@ -961,7 +961,7 @@ export fun dump_sema_module(Arena* a, Node root, SemaResult* r, Types* t, Vector
             d.skey("name", &v.name)
             d.num("tag", v.tag)
             out.append(" payload=")
-            d.type_list(&v.payload)
+            d.typeList(&v.payload)
             out.push('\n')
         }
     }
@@ -972,9 +972,9 @@ export fun dump_sema_module(Arena* a, Node root, SemaResult* r, Types* t, Vector
         out.append("Global")
         d.skey("name", &g.name)
         d.tkey("type", g.ty)
-        d.flag("const", g.is_const)
-        d.flag("exported", g.is_exported)
-        d.flag("imported", g.is_imported)
+        d.flag("const", g.isConst)
+        d.flag("exported", g.isExported)
+        d.flag("imported", g.isImported)
         out.push('\n')
     }
 
@@ -982,23 +982,23 @@ export fun dump_sema_module(Arena* a, Node root, SemaResult* r, Types* t, Vector
     for i in 0..r.instantiations.len() {
         GenericInstantiation* gi = r.instantiations.get(i)
         out.append("Generic")
-        d.skey("template", &gi.template_name)
+        d.skey("template", &gi.templateName)
         d.skey("mangled", &gi.mangled)
-        d.string_list("typeArgs", &gi.type_args)
+        d.stringList("typeArgs", &gi.typeArgs)
         out.append(" params=")
-        d.type_list(&gi.param_types)
-        d.tkey("returns", gi.return_type)
+        d.typeList(&gi.paramTypes)
+        d.tkey("returns", gi.returnType)
         out.push('\n')
-        if !is_no_function(gi.decl) { d.function(gi.decl, 2) }
+        if !isNoFunction(gi.decl) { d.function(gi.decl, 2) }
     }
 
-    d.heading("classinstantiations", r.class_instantiations.len())
-    for i in 0..r.class_instantiations.len() {
-        GenericClassInstantiation* gc = r.class_instantiations.get(i)
+    d.heading("classinstantiations", r.classInstantiations.len())
+    for i in 0..r.classInstantiations.len() {
+        GenericClassInstantiation* gc = r.classInstantiations.get(i)
         out.append("GenericClass")
         d.skey("mangled", &gc.mangled)
-        d.str("template", gc.template_decl.name)
-        d.string_list("typeArgs", &gc.type_args)
+        d.str("template", gc.templateDecl.name)
+        d.stringList("typeArgs", &gc.typeArgs)
         out.push('\n')
         for k in 0..gc.methods.len() {
             d.method(gc.methods.get(k), 2)
@@ -1007,23 +1007,23 @@ export fun dump_sema_module(Arena* a, Node root, SemaResult* r, Types* t, Vector
 
     d.heading("diagnostics", diags.len())
     for i in 0..diags.len() {
-        Diag* g = diags.get_ptr(i)
+        Diag* g = diags.getPtr(i)
         out.append("Diag ")
-        if g.level == DIAG_WARNING {
+        if g.level == CDiagWarning {
             out.append("warning")
         } else {
             out.append("error")
         }
         out.append(" code=")
-        d.quote_text(g.code)
+        d.quoteText(g.code)
         d.num("line", g.line)
         d.num("column", g.column)
         d.num("length", g.length)
         d.num("offset", g.offset)
         out.append(" message=")
-        d.quote_text(g.message)
+        d.quoteText(g.message)
         out.append(" hint=")
-        d.quote_text(g.hint)
+        d.quoteText(g.hint)
         out.push('\n')
     }
 }

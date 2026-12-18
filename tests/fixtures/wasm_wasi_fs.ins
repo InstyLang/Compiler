@@ -13,17 +13,17 @@ import wasi::io
 
 fun main() -> i32 {
     // Write a file.
-    i32 out = wasi.create_write("scratch.txt")
+    i32 out = wasi.createWrite("scratch.txt")
     if out < 0 {
         wasi.println("create failed")
         return 1
     }
-    wasi.write_text(out, "hello from wasi fs\n")
-    wasi.write_text(out, "second line\n")
+    wasi.writeText(out, "hello from wasi fs\n")
+    wasi.writeText(out, "second line\n")
     wasi.close(out)
 
     // Read it back.
-    i32 inp = wasi.open_read("scratch.txt")
+    i32 inp = wasi.openRead("scratch.txt")
     if inp < 0 {
         wasi.println("open failed")
         return 2
@@ -37,7 +37,7 @@ fun main() -> i32 {
         wasi.print(cast<text>(cast<u8*>(&buf)))
     }
     wasi.print("bytes read: ")
-    wasi.println_int(n)
+    wasi.printlnInt(n)
 
     wasi.remove("scratch.txt")
     return 0

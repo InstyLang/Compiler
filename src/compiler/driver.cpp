@@ -57,6 +57,7 @@ std::shared_ptr<AST::ProgramRoot> parseSource(const std::string& source,
                                               Parser& parser) {
     ErrorReporting::initErrorReporter(source, path);
     std::string mutableSource = source;
+    parser.sourceDir = std::filesystem::path(path).parent_path().string();
     auto ast = parser.produceAST(mutableSource);
     return ast;
 }
@@ -712,7 +713,9 @@ int CompilerDriver::runSingleFilePipeline(bool checkOnly, bool printModuleSummar
                                !config_.target.isEfi;
         if (!Backend::emitModuleObject(combined, abi, Backend::ObjectFormat::Pe,
                                        exePath, err, entry, combinedProgram.get(),
-                                       runtimeModule, Backend::EntryShim::Pe,
+                                       runtimeModule,
+                                       config_.target.isEfi ? Backend::EntryShim::Efi
+                                                            : Backend::EntryShim::Pe,
                                        config_.optLevel, /*instantOsSyscalls=*/false,
                                        /*preferHostedEntry=*/false,
                                        /*requiredLibsOut=*/nullptr,

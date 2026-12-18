@@ -16,7 +16,7 @@ import std::vec
 import ast
 
 // Token kinds, in the C++ TokenType order. The `T` prefix keeps the bare
-// variant names apart from everything else in the compiler; tk_name drops it.
+// variant names apart from everything else in the compiler; tkName drops it.
 export enum TK : u8 {
     TIdentifier, TIntegerLiteral, TFloatLiteral, TStringLiteral,
     TByteStringLiteral, TRawStringLiteral, TCharLiteral,
@@ -50,9 +50,9 @@ export struct Token {
 }
 
 // A lexical error (E0001..E0004), reported like the C++ lexer's.
-// `level`: DIAG_ERROR or DIAG_WARNING (ErrorReporting::ErrorLevel).
-export const u8 DIAG_ERROR = 0
-export const u8 DIAG_WARNING = 1
+// `level`: CDiagError or CDiagWarning (ErrorReporting::ErrorLevel).
+export const u8 CDiagError = 0
+export const u8 CDiagWarning = 1
 
 export struct Diag {
     u8 level
@@ -78,35 +78,35 @@ export class Lexed {
         this.arena = arena
     }
 
-    fun value_byte(Token* t, i64 i) -> u8 {
+    fun valueByte(Token* t, i64 i) -> u8 {
         return this.arena.at(t.vstart + i)
     }
 }
 
 // A token's text as a Str.
-export fun tok_str(Token* t) -> Str {
+export fun tokStr(Token* t) -> Str {
     return Str{ off: t.vstart, len: t.vlen }
 }
 
 // --- character classes -------------------------------------------------------
 
-fun is_ident_start(u8 c) -> bool {
+fun isIdentStart(u8 c) -> bool {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'
 }
 
-fun is_ident_continue(u8 c) -> bool {
-    return is_ident_start(c) || (c >= '0' && c <= '9')
+fun isIdentContinue(u8 c) -> bool {
+    return isIdentStart(c) || (c >= '0' && c <= '9')
 }
 
-fun is_digit(u8 c) -> bool {
+fun isDigit(u8 c) -> bool {
     return c >= '0' && c <= '9'
 }
 
-fun is_hex(u8 c) -> bool {
-    return is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+fun isHex(u8 c) -> bool {
+    return isDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 }
 
-fun hex_value(u8 c) -> u8 {
+fun hexValue(u8 c) -> u8 {
     if c >= '0' && c <= '9' { return c - '0' }
     if c >= 'a' && c <= 'f' { return c - 'a' + 10 }
     if c >= 'A' && c <= 'F' { return c - 'A' + 10 }
@@ -127,7 +127,7 @@ fun same(u8[] w, text kw) -> bool {
 }
 
 // The keyword `w` spells, or TIdentifier.
-export fun keyword_kind(u8[] w) -> TK {
+export fun keywordKind(u8[] w) -> TK {
     if w.len < 2 || w.len > 11 { return TIdentifier }
     u8 c = w[0]
     if c == 'a' {
@@ -193,9 +193,9 @@ class Lexer {
     i64 line
     i64 column
     // Offset of the '(' that opens a raw asm body, or -1.
-    i64 asm_paren
+    i64 asmParen
     // A token other than Newline has been produced (no leading Newline tokens).
-    bool saw_real
+    bool sawReal
     Lexed* out
 
     constructor(u8[] source, Lexed* out) {
@@ -203,12 +203,12 @@ class Lexer {
         this.pos = 0
         this.line = 1
         this.column = 1
-        this.asm_paren = 0 - 1
-        this.saw_real = false
+        this.asmParen = 0 - 1
+        this.sawReal = false
         this.out = out
     }
 
-    fun at_end() -> bool {
+    fun atEnd() -> bool {
         return this.pos >= this.src.len
     }
 
@@ -249,20 +249,20 @@ class Lexer {
                          vlen: this.out.arena.len() - vstart }
         this.out.tokens.push(t)
         if kind != TNewline {
-            this.saw_real = true
+            this.sawReal = true
         }
     }
 
     fun report(text code, text message, text hint, i64 line, i64 column, i64 start) -> void {
-        Diag d = Diag{ level: DIAG_ERROR, code: code, message: message, hint: hint, line: line,
+        Diag d = Diag{ level: CDiagError, code: code, message: message, hint: hint, line: line,
                        column: column, length: this.pos - start, offset: start }
         this.out.diags.push(d)
     }
 
     fun run() -> void {
-        while !this.at_end() {
-            if this.pos == this.asm_paren {
-                this.lex_asm_body()
+        while !this.atEnd() {
+            if this.pos == this.asmParen {
+                this.lexAsmBody()
                 skip
             }
             u8 c = this.peek(0)
@@ -277,13 +277,13 @@ class Lexer {
                 this.advance()
                 this.newline()
                 // At most one Newline in a row, and none before the first token.
-                bool prev_newline = false
+                bool prevNewline = false
                 i64 n = this.out.tokens.len()
                 if n > 0 {
-                    Token* last = this.out.tokens.get_ptr(n - 1)
-                    prev_newline = last.kind == TNewline
+                    Token* last = this.out.tokens.getPtr(n - 1)
+                    prevNewline = last.kind == TNewline
                 }
-                if this.saw_real && !prev_newline {
+                if this.sawReal && !prevNewline {
                     i64 v = this.mark()
                     this.put('\n')
                     this.emit(TNewline, v, start, line, column)
@@ -291,49 +291,49 @@ class Lexer {
                 skip
             }
             if c == '/' && this.peek(1) == '/' {
-                while !this.at_end() && this.peek(0) != '\n' {
+                while !this.atEnd() && this.peek(0) != '\n' {
                     this.advance()
                 }
                 skip
             }
             if c == 'b' && this.peek(1) == '"' {
                 this.advance()
-                this.lex_string()
-                Token* last = this.out.tokens.get_ptr(this.out.tokens.len() - 1)
+                this.lexString()
+                Token* last = this.out.tokens.getPtr(this.out.tokens.len() - 1)
                 if last.kind == TStringLiteral {
                     last.kind = TByteStringLiteral
                 }
                 skip
             }
             if c == '`' {
-                this.lex_raw_string()
+                this.lexRawString()
                 skip
             }
-            if is_ident_start(c) {
-                this.lex_identifier()
+            if isIdentStart(c) {
+                this.lexIdentifier()
                 skip
             }
-            if is_digit(c) {
-                this.lex_number()
+            if isDigit(c) {
+                this.lexNumber()
                 skip
             }
             if c == '"' {
-                this.lex_string()
+                this.lexString()
                 skip
             }
             if c == '\'' {
-                this.lex_char()
+                this.lexChar()
                 skip
             }
-            this.lex_operator()
+            this.lexOperator()
         }
         i64 v = this.mark()
         this.emit(TEndOfFile, v, this.pos, this.line, this.column)
     }
 
     // `(` body `)` of an asm block: the body is one AsmBody token, verbatim.
-    fun lex_asm_body() -> void {
-        this.asm_paren = 0 - 1
+    fun lexAsmBody() -> void {
+        this.asmParen = 0 - 1
         i64 v = this.mark()
         i64 start = this.pos
         i64 line = this.line
@@ -346,11 +346,11 @@ class Lexer {
         line = this.line
         column = this.column
         i64 depth = 1
-        while !this.at_end() {
+        while !this.atEnd() {
             u8 ch = this.peek(0)
             if ch == ';' {
                 // A comment runs to the end of the line, parens and quotes included.
-                while !this.at_end() && this.peek(0) != '\n' {
+                while !this.atEnd() && this.peek(0) != '\n' {
                     this.take()
                 }
                 skip
@@ -358,17 +358,17 @@ class Lexer {
             if ch == '"' || ch == '\'' {
                 // A quoted run is opaque: a ')' inside does not close the block.
                 this.take()
-                while !this.at_end() && this.peek(0) != ch {
+                while !this.atEnd() && this.peek(0) != ch {
                     if this.peek(0) == '\\' {
                         this.take()
-                        if !this.at_end() { this.take() }
+                        if !this.atEnd() { this.take() }
                         skip
                     }
-                    bool was_newline = this.peek(0) == '\n'
+                    bool wasNewline = this.peek(0) == '\n'
                     this.take()
-                    if was_newline { this.newline() }
+                    if wasNewline { this.newline() }
                 }
-                if !this.at_end() { this.take() }
+                if !this.atEnd() { this.take() }
                 skip
             }
             if ch == '(' {
@@ -390,7 +390,7 @@ class Lexer {
             this.take()
         }
         this.emit(TAsmBody, v, start, line, column)
-        if !this.at_end() {
+        if !this.atEnd() {
             v = this.mark()
             start = this.pos
             line = this.line
@@ -400,27 +400,27 @@ class Lexer {
         }
     }
 
-    fun lex_identifier() -> void {
+    fun lexIdentifier() -> void {
         i64 v = this.mark()
         i64 start = this.pos
         i64 line = this.line
         i64 column = this.column
-        while !this.at_end() && is_ident_continue(this.peek(0)) {
+        while !this.atEnd() && isIdentContinue(this.peek(0)) {
             this.take()
         }
         u8[] word = this.src[start..this.pos]
-        TK kind = keyword_kind(word)
+        TK kind = keywordKind(word)
         this.emit(kind, v, start, line, column)
         if kind == TIdentifier && word.len == 3 && word[0] == 'a' && word[1] == 's' &&
                 word[2] == 'm' {
-            this.note_asm_block()
+            this.noteAsmBlock()
         }
     }
 
     // After `asm`: decide whether a raw block follows and, if so, record the
     // offset of the '(' that opens its body. A `[keep(rax)]` list before it has
     // parens of its own, which are ordinary tokens.
-    fun note_asm_block() -> void {
+    fun noteAsmBlock() -> void {
         i64 p = this.pos
         i64 n = this.src.len
         while p < n && (this.src[p] == ' ' || this.src[p] == '\t' || this.src[p] == '\r') {
@@ -448,7 +448,7 @@ class Lexer {
                 p++
             }
             if p >= n || this.src[p] != '(' { return }
-            this.asm_paren = p
+            this.asmParen = p
             return
         }
         if p >= n || this.src[p] != '(' { return }
@@ -460,10 +460,10 @@ class Lexer {
             q++
         }
         if q < n && (this.src[q] == '"' || this.src[q] == ')') { return }
-        this.asm_paren = p
+        this.asmParen = p
     }
 
-    fun lex_number() -> void {
+    fun lexNumber() -> void {
         i64 v = this.mark()
         i64 start = this.pos
         i64 line = this.line
@@ -473,8 +473,8 @@ class Lexer {
             this.take()
             this.take()
             i64 digits = 0
-            while !this.at_end() && (is_hex(this.peek(0)) || this.peek(0) == '_') {
-                if is_hex(this.peek(0)) { digits++ }
+            while !this.atEnd() && (isHex(this.peek(0)) || this.peek(0) == '_') {
+                if isHex(this.peek(0)) { digits++ }
                 this.take()
             }
             if digits == 0 {
@@ -485,31 +485,31 @@ class Lexer {
             return
         }
 
-        while !this.at_end() && (is_digit(this.peek(0)) || this.peek(0) == '_') {
+        while !this.atEnd() && (isDigit(this.peek(0)) || this.peek(0) == '_') {
             this.take()
         }
-        bool is_float = false
-        if this.peek(0) == '.' && is_digit(this.peek(1)) {
-            is_float = true
+        bool isFloat = false
+        if this.peek(0) == '.' && isDigit(this.peek(1)) {
+            isFloat = true
             this.take()
-            while !this.at_end() && (is_digit(this.peek(0)) || this.peek(0) == '_') {
+            while !this.atEnd() && (isDigit(this.peek(0)) || this.peek(0) == '_') {
                 this.take()
             }
         }
         if this.peek(0) == 'e' || this.peek(0) == 'E' {
             u8 next = this.peek(1)
-            u8 after_sign = next
-            if next == '+' || next == '-' { after_sign = this.peek(2) }
-            if is_digit(after_sign) {
-                is_float = true
+            u8 afterSign = next
+            if next == '+' || next == '-' { afterSign = this.peek(2) }
+            if isDigit(afterSign) {
+                isFloat = true
                 this.take()
                 if this.peek(0) == '+' || this.peek(0) == '-' { this.take() }
-                while !this.at_end() && (is_digit(this.peek(0)) || this.peek(0) == '_') {
+                while !this.atEnd() && (isDigit(this.peek(0)) || this.peek(0) == '_') {
                     this.take()
                 }
             }
         }
-        if is_float {
+        if isFloat {
             this.emit(TFloatLiteral, v, start, line, column)
             return
         }
@@ -543,9 +543,9 @@ class Lexer {
             this.advance()
         } else if esc == 'x' {
             this.advance()
-            if is_hex(this.peek(0)) && is_hex(this.peek(1)) {
-                u8 hi = hex_value(this.advance())
-                u8 lo = hex_value(this.advance())
+            if isHex(this.peek(0)) && isHex(this.peek(1)) {
+                u8 hi = hexValue(this.advance())
+                u8 lo = hexValue(this.advance())
                 this.put((hi << 4) | lo)
             } else {
                 this.put('\\')
@@ -558,14 +558,14 @@ class Lexer {
         }
     }
 
-    fun lex_string() -> void {
+    fun lexString() -> void {
         i64 v = this.mark()
         i64 start = this.pos
         i64 line = this.line
         i64 column = this.column
         this.advance()
         bool terminated = false
-        while !this.at_end() {
+        while !this.atEnd() {
             u8 c = this.peek(0)
             if c == '"' {
                 this.advance()
@@ -579,18 +579,18 @@ class Lexer {
                 this.take()
                 this.take()
                 i64 depth = 1
-                while !this.at_end() && depth > 0 && this.peek(0) != '\n' {
+                while !this.atEnd() && depth > 0 && this.peek(0) != '\n' {
                     u8 d = this.peek(0)
                     if d == '"' || d == '\'' {
                         this.take()
-                        while !this.at_end() && this.peek(0) != d && this.peek(0) != '\n' {
+                        while !this.atEnd() && this.peek(0) != d && this.peek(0) != '\n' {
                             if this.peek(0) == '\\' {
                                 this.take()
-                                if this.at_end() || this.peek(0) == '\n' { break }
+                                if this.atEnd() || this.peek(0) == '\n' { break }
                             }
                             this.take()
                         }
-                        if !this.at_end() && this.peek(0) == d { this.take() }
+                        if !this.atEnd() && this.peek(0) == d { this.take() }
                         skip
                     }
                     if d == '{' {
@@ -604,7 +604,7 @@ class Lexer {
             }
             if c == '\\' {
                 this.advance()
-                if this.at_end() { break }
+                if this.atEnd() { break }
                 this.escape('"')
                 skip
             }
@@ -617,14 +617,14 @@ class Lexer {
         this.emit(TStringLiteral, v, start, line, column)
     }
 
-    fun lex_raw_string() -> void {
+    fun lexRawString() -> void {
         i64 v = this.mark()
         i64 start = this.pos
         i64 line = this.line
         i64 column = this.column
         this.advance()
         bool terminated = false
-        while !this.at_end() {
+        while !this.atEnd() {
             u8 c = this.peek(0)
             if c == '`' {
                 this.advance()
@@ -645,16 +645,16 @@ class Lexer {
         this.emit(TRawStringLiteral, v, start, line, column)
     }
 
-    fun lex_char() -> void {
+    fun lexChar() -> void {
         i64 v = this.mark()
         i64 start = this.pos
         i64 line = this.line
         i64 column = this.column
         this.advance()
-        if !this.at_end() && this.peek(0) != '\'' && this.peek(0) != '\n' {
+        if !this.atEnd() && this.peek(0) != '\'' && this.peek(0) != '\n' {
             if this.peek(0) == '\\' {
                 this.advance()
-                if !this.at_end() {
+                if !this.atEnd() {
                     this.escape('\'')
                 }
             } else {
@@ -662,7 +662,7 @@ class Lexer {
             }
         }
         bool terminated = false
-        if !this.at_end() && this.peek(0) == '\'' {
+        if !this.atEnd() && this.peek(0) == '\'' {
             this.advance()
             terminated = true
         }
@@ -673,7 +673,7 @@ class Lexer {
         this.emit(TCharLiteral, v, start, line, column)
     }
 
-    fun lex_operator() -> void {
+    fun lexOperator() -> void {
         i64 v = this.mark()
         i64 start = this.pos
         i64 line = this.line
@@ -747,7 +747,7 @@ class Lexer {
             return
         }
 
-        TK one = single_kind(c)
+        TK one = singleKind(c)
         this.take()
         if one == TInvalid {
             String* msg = new String()
@@ -760,7 +760,7 @@ class Lexer {
     }
 }
 
-fun single_kind(u8 c) -> TK {
+fun singleKind(u8 c) -> TK {
     if c == '(' { return TLParen }
     if c == ')' { return TRParen }
     if c == '{' { return TLBrace }
@@ -798,7 +798,7 @@ export fun lex(u8[] source, Lexed* out) -> void {
 }
 
 // The C++ TokenType name of `k` (for --emit-tokens).
-export fun tk_name(TK k) -> text {
+export fun tkName(TK k) -> text {
     switch k {
         TIdentifier => return "Identifier"
         TIntegerLiteral => return "IntegerLiteral"

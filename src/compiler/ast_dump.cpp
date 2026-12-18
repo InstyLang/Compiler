@@ -1,6 +1,6 @@
 // `--dump-ast`: the parser's output, every node and field, one line per node.
 //
-// This is the oracle the self-hosted parser (selfhost/src/ast_dump.ins) is
+// This is the oracle the self-hosted parser (selfhost/src/astDump.ins) is
 // diffed against, so the format is fixed and simple:
 //
 //   <Kind> @<startOffset>..<endOffset> <startLine>:<startColumn>..<endLine>:<endColumn>[ key=value]*

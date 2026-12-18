@@ -260,11 +260,11 @@ def gen_intexpr(rng, idx):
             env = {v: rand_value(rng, bits, signed) for v in "abcd"}
             args = []
             for v in "abcd":
-                h = "h%d_%d%s" % (i, j, v)
+                h = "h%dN%d%s" % (i, j, v)
                 checks.raw("    u64 %s = %s" % (h, hexu(env[v])))
                 args.append("cast<%s>(%s)" % (t, h))
-            checks.raw("    u64 x%d_%d = %s" % (i, j, hexu(expect(env))))
-            checks.fail("e%d(%s) != cast<%s>(x%d_%d)" % (i, ", ".join(args), t, i, j))
+            checks.raw("    u64 x%dN%d = %s" % (i, j, hexu(expect(env))))
+            checks.fail("e%d(%s) != cast<%s>(x%dN%d)" % (i, ", ".join(args), t, i, j))
         checks.raw("    u64 y%d = %s" % (i, hexu(expect(vals))))
         checks.fail("k%d() != cast<%s>(y%d)" % (i, t, i))
     return program(["Generated: integer expression trees over every width, at run",

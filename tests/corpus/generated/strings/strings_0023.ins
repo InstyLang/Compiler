@@ -29,7 +29,7 @@ fun main() -> i32 {
     if s.find("a") != 18 { return 8 }
     if s.contains("a") != true { return 9 }
     s.clear()
-    s.append_int((0 - 1))
+    s.appendInt((0 - 1))
     s.append("a1bb-b90")
     if s.find("") != 0 { return 10 }
     if s.contains("") != true { return 11 }
@@ -40,7 +40,7 @@ fun main() -> i32 {
     }
     if !s.equals("-1a1bb-b90") { return 13 }
     s.push(121)
-    if s.byte_at(8) != 57 { return 14 }
+    if s.byteAt(8) != 57 { return 14 }
     if s.hash() != @hash("-1a1bb-b90y") { return 15 }
     s.append("1b0")
     s.append("za")
@@ -50,65 +50,65 @@ fun main() -> i32 {
         if !c.equals("-1a1bb-b90y1b0za1") { return 16 }
     }
     if !s.equals("-1a1bb-b90y1b0za") { return 17 }
-    s.append_int(0)
+    s.appendInt(0)
     if s.hash() != @hash("-1a1bb-b90y1b0za0") { return 18 }
-    s.append_int(0)
-    if s.starts_with("a") != false { return 19 }
-    if s.ends_with("a00") != true { return 20 }
+    s.appendInt(0)
+    if s.startsWith("a") != false { return 19 }
+    if s.endsWith("a00") != true { return 20 }
     if s.find("b") != 4 { return 21 }
     if s.contains("b") != true { return 22 }
-    s.append_int(7)
+    s.appendInt(7)
     s.append("za 1b1xx")
     if true {
         String t = s.substring(7, 13)
         if !t.equals("b90y1b") { return 23 }
         if t.len() != 6 { return 24 }
     }
-    s.append_int((0 - 9223372036854775807 - 1))
+    s.appendInt((0 - 9223372036854775807 - 1))
     s.append("xza")
     s.append("9b1b0zx")
     if s.find("y") != 10 { return 25 }
     if s.contains("y") != true { return 26 }
-    s.append_int((0 - 1))
+    s.appendInt((0 - 1))
     if s.len() != 59 { return 27 }
     s.clear()
-    s.append_int(9223372036854775807)
+    s.appendInt(9223372036854775807)
     if s.hash() != @hash("9223372036854775807") { return 28 }
     if s.find("7") != 5 { return 29 }
     if s.contains("7") != true { return 30 }
     s.append("90by ")
     s.append("")
     if s.hash() != @hash("922337203685477580790by ") { return 31 }
-    if s.starts_with(" bx") != false { return 32 }
-    if s.ends_with("") != true { return 33 }
+    if s.startsWith(" bx") != false { return 32 }
+    if s.endsWith("") != true { return 33 }
     s.append("")
     if !s.equals("922337203685477580790by ") { return 34 }
     if s.hash() != @hash("922337203685477580790by ") { return 35 }
-    s.append_int(0)
+    s.appendInt(0)
     s.append("bcbxx")
     text t = s.cstr()
     if str.len(t) != 30 { return 36 }
     if str.cmp(t, "b1") != (0 - 1) { return 37 }
     if str.eq(t, "b1") != false { return 38 }
-    if str.index_of(t, 97) != (0 - 1) { return 39 }
-    if str.last_index_of(t, 97) != (0 - 1) { return 40 }
-    if str.count_byte(t, 97) != 0 { return 1 }
-    if str.index_of(t, 98) != 21 { return 2 }
-    if str.last_index_of(t, 98) != 27 { return 3 }
-    if str.count_byte(t, 98) != 3 { return 4 }
-    if str.index_of(t, 32) != 23 { return 5 }
-    if str.last_index_of(t, 32) != 23 { return 6 }
-    if str.count_byte(t, 32) != 1 { return 7 }
-    if str.index_of(t, 122) != (0 - 1) { return 8 }
-    if str.last_index_of(t, 122) != (0 - 1) { return 9 }
-    if str.count_byte(t, 122) != 0 { return 10 }
-    if str.index_of(t, 45) != (0 - 1) { return 11 }
-    if str.last_index_of(t, 45) != (0 - 1) { return 12 }
-    if str.count_byte(t, 45) != 0 { return 13 }
+    if str.indexOf(t, 97) != (0 - 1) { return 39 }
+    if str.lastIndexOf(t, 97) != (0 - 1) { return 40 }
+    if str.countByte(t, 97) != 0 { return 1 }
+    if str.indexOf(t, 98) != 21 { return 2 }
+    if str.lastIndexOf(t, 98) != 27 { return 3 }
+    if str.countByte(t, 98) != 3 { return 4 }
+    if str.indexOf(t, 32) != 23 { return 5 }
+    if str.lastIndexOf(t, 32) != 23 { return 6 }
+    if str.countByte(t, 32) != 1 { return 7 }
+    if str.indexOf(t, 122) != (0 - 1) { return 8 }
+    if str.lastIndexOf(t, 122) != (0 - 1) { return 9 }
+    if str.countByte(t, 122) != 0 { return 10 }
+    if str.indexOf(t, 45) != (0 - 1) { return 11 }
+    if str.lastIndexOf(t, 45) != (0 - 1) { return 12 }
+    if str.countByte(t, 45) != 0 { return 13 }
     if "<${t}>" != "<922337203685477580790by 0bcbxx>" { return 14 }
-    if str.to_i64("1") != 1 { return 15 }
-    if str.to_i64("-999999") != (0 - 999999) { return 16 }
-    if str.to_i64("-9223372036854775807") != (0 - 9223372036854775807) { return 17 }
-    if str.to_i64("9223372036854775807") != 9223372036854775807 { return 18 }
+    if str.toI64("1") != 1 { return 15 }
+    if str.toI64("-999999") != (0 - 999999) { return 16 }
+    if str.toI64("-9223372036854775807") != (0 - 9223372036854775807) { return 17 }
+    if str.toI64("9223372036854775807") != 9223372036854775807 { return 18 }
     return 42
 }

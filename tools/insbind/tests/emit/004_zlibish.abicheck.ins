@@ -2,104 +2,104 @@ module main
 
 import std::io
 
-export type size_t = u64
+export type SizeT = u64
 
-export type ptrdiff_t = i64
+export type PtrdiffT = i64
 
-export type wchar_t = u16
+export type WcharT = u16
 
 export type uLong = u32
 
 export type voidpf = void*
 
-export type alloc_func = func<(void*, u32, u32) -> void*>
+export type AllocFunc = func<(void*, u32, u32) -> void*>
 
-export type free_func = func<(void*, void*) -> void>
+export type FreeFunc = func<(void*, void*) -> void>
 
-export struct z_stream_s {
-    u8* next_in,
-    u32 avail_in,
-    u32 total_in,
-    u8* next_out,
-    u32 avail_out,
+export struct ZStreamS {
+    u8* nextIn,
+    u32 availIn,
+    u32 totalIn,
+    u8* nextOut,
+    u32 availOut,
     text msg,
     void* opaque,
     func<(void*, u32, u32) -> void*> zalloc,
     func<(void*, void*) -> void> zfree
 }
 
-export type z_stream = z_stream_s
+export type ZStream = ZStreamS
 
 export extern fun [dll("zlib1.dll")] compressBound(u32 sourceLen) -> u32
 
-export extern fun [dll("zlib1.dll")] deflate(z_stream_s* strm, i32 flush) -> i32
+export extern fun [dll("zlib1.dll")] deflate(ZStreamS* strm, i32 flush) -> i32
 
-export extern fun [dll("zlib1.dll")] deflateEnd(z_stream_s* strm) -> i32
+export extern fun [dll("zlib1.dll")] deflateEnd(ZStreamS* strm) -> i32
 
-export fun z_null() -> i32 {
+export fun CZNull() -> i32 {
     return 0
 }
 
-export fun z_ok() -> i32 {
+export fun CZOk() -> i32 {
     return 0
 }
 
-export fun z_stream_end() -> i32 {
+export fun CZStreamEnd() -> i32 {
     return 1
 }
 
-export fun z_finish() -> i32 {
+export fun CZFinish() -> i32 {
     return 4
 }
 
 fun main() -> i32 {
     i32 fails = 0
     unsafe {
-        if z_stream_s.insize != 64 {
+        if ZStreamS.insize != 64 {
             io.println("FAIL z_stream_s.insize != 64")
             fails = fails + 1
         }
-        z_stream_s _chk_z_stream_s0
-        if cast<u64>(&(_chk_z_stream_s0).next_in) - cast<u64>(&(_chk_z_stream_s0)) != 0 {
+        ZStreamS _chk_z_stream_s0
+        if cast<u64>(&(_chk_z_stream_s0).nextIn) - cast<u64>(&(_chk_z_stream_s0)) != 0 {
             io.println("FAIL z_stream_s.next_in offset != 0")
             fails = fails + 1
         }
-        z_stream_s _chk_z_stream_s1
-        if cast<u64>(&(_chk_z_stream_s1).avail_in) - cast<u64>(&(_chk_z_stream_s1)) != 8 {
+        ZStreamS _chk_z_stream_s1
+        if cast<u64>(&(_chk_z_stream_s1).availIn) - cast<u64>(&(_chk_z_stream_s1)) != 8 {
             io.println("FAIL z_stream_s.avail_in offset != 8")
             fails = fails + 1
         }
-        z_stream_s _chk_z_stream_s2
-        if cast<u64>(&(_chk_z_stream_s2).total_in) - cast<u64>(&(_chk_z_stream_s2)) != 12 {
+        ZStreamS _chk_z_stream_s2
+        if cast<u64>(&(_chk_z_stream_s2).totalIn) - cast<u64>(&(_chk_z_stream_s2)) != 12 {
             io.println("FAIL z_stream_s.total_in offset != 12")
             fails = fails + 1
         }
-        z_stream_s _chk_z_stream_s3
-        if cast<u64>(&(_chk_z_stream_s3).next_out) - cast<u64>(&(_chk_z_stream_s3)) != 16 {
+        ZStreamS _chk_z_stream_s3
+        if cast<u64>(&(_chk_z_stream_s3).nextOut) - cast<u64>(&(_chk_z_stream_s3)) != 16 {
             io.println("FAIL z_stream_s.next_out offset != 16")
             fails = fails + 1
         }
-        z_stream_s _chk_z_stream_s4
-        if cast<u64>(&(_chk_z_stream_s4).avail_out) - cast<u64>(&(_chk_z_stream_s4)) != 24 {
+        ZStreamS _chk_z_stream_s4
+        if cast<u64>(&(_chk_z_stream_s4).availOut) - cast<u64>(&(_chk_z_stream_s4)) != 24 {
             io.println("FAIL z_stream_s.avail_out offset != 24")
             fails = fails + 1
         }
-        z_stream_s _chk_z_stream_s5
+        ZStreamS _chk_z_stream_s5
         if cast<u64>(&(_chk_z_stream_s5).msg) - cast<u64>(&(_chk_z_stream_s5)) != 32 {
             io.println("FAIL z_stream_s.msg offset != 32")
             fails = fails + 1
         }
-        z_stream_s _chk_z_stream_s6
+        ZStreamS _chk_z_stream_s6
         if cast<u64>(&(_chk_z_stream_s6).opaque) - cast<u64>(&(_chk_z_stream_s6)) != 40 {
             io.println("FAIL z_stream_s.opaque offset != 40")
             fails = fails + 1
         }
-        z_stream_s _chk_z_stream_s7
+        ZStreamS _chk_z_stream_s7
         if cast<u64>(&(_chk_z_stream_s7).zalloc) - cast<u64>(&(_chk_z_stream_s7)) != 48 {
             io.println("FAIL z_stream_s.zalloc offset != 48")
             fails = fails + 1
         }
-        z_stream_s _chk_z_stream_s8
+        ZStreamS _chk_z_stream_s8
         if cast<u64>(&(_chk_z_stream_s8).zfree) - cast<u64>(&(_chk_z_stream_s8)) != 56 {
             io.println("FAIL z_stream_s.zfree offset != 56")
             fails = fails + 1

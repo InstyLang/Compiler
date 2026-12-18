@@ -10,6 +10,6 @@ fun apply(func<(i64) -> i64> f, i64 x) -> i64 {
 
 fun main() -> i32 {
     i64 k = 1
-    auto add_k = |i64 x| => x + k
-    return cast<i32>(apply(add_k, 2))
+    auto addK = |i64 x| => x + k
+    return cast<i32>(apply(addK, 2))
 }

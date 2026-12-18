@@ -15,12 +15,12 @@ export struct Item {
 
 export class Inventory {
     Vector<Item> items
-    StringMap<i64> by_name
+    StringMap<i64> byName
     Vector<String> names
 
     constructor() {
         this.items = Vector<Item>()
-        this.by_name = StringMap<i64>()
+        this.byName = StringMap<i64>()
         this.names = Vector<String>()
     }
 }

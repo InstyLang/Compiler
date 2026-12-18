@@ -287,6 +287,7 @@ NodePtr cloneNode(const NodePtr& node) {
             out->name = n.name;
             out->arguments = cloneNodeList(n.arguments);
             out->genericArgs = n.genericArgs;
+            out->embedPath = n.embedPath;
             return out;
         }
         case NodeType::CastExpr: {

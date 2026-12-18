@@ -10,6 +10,8 @@
 // whichever backend runs.
 
 #include <cstdint>
+#include <functional>
+#include <string>
 
 #include <extra/ast.hpp>
 #include <extra/type_system.hpp>
@@ -36,5 +38,29 @@ SizeAlign scalarSizeAlign(Types::TypeRef type);
 // This is what lets `i32 HANDLE = 0 - 11` or `u32 MASK = 1 << 12` hold the right
 // bytes rather than becoming zero.
 bool evalConstInt(const AST::ExprAST* expr, Utilities::Int128& out);
+
+// As above, asking `resolve` for any leaf it does not know itself (a name: an
+// enum variant, an earlier constant global).
+using ConstLeafResolver = std::function<bool(const AST::ExprAST*, Utilities::Int128&)>;
+bool evalConstInt(const AST::ExprAST* expr, Utilities::Int128& out,
+                  const ConstLeafResolver& resolve);
+
+// A global's initializer that is data known at compile time but not an integer:
+// a float, or bytes placed in .rodata that the global points at (a string
+// literal or @embedFile for `text`, @embedBytes or b"..." for a `u8[]` slice).
+struct StaticInit {
+    bool isFloat = false;
+    double floatValue = 0.0;
+    bool hasBlob = false;
+    std::string blob;       // the pointed-at bytes
+    bool nulTerminated = false;
+    bool isSlice = false;   // { ptr, len } rather than a bare pointer
+};
+
+// Folds such an initializer for a global of `type`. Returns false when `expr`
+// is not one; `err` is set when it is one that cannot be used (a file that
+// does not open).
+bool evalStaticInit(const AST::ExprAST* expr, Types::TypeRef type, StaticInit& out,
+                    std::string& err);
 
 }  // namespace Backend

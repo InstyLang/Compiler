@@ -10,8 +10,8 @@
 //     import windows::core
 //
 //     fun main() -> i32 {
-//         windows.sleep_ms(10)
-//         return cast<i32>(windows.last_error())
+//         windows.sleepMs(10)
+//         return cast<i32>(windows.lastError())
 //     }
 //
 // Conventions across the windows::* modules:
@@ -21,7 +21,7 @@
 //   - String parameters are NUL-terminated `text` (ANSI / "A" APIs).
 //   - Insty module-level globals are not visible across `import`, so
 //     named constants are exposed as zero-argument accessor functions
-//     (e.g. windows.std_output_handle()). The split windows::* files
+//     (e.g. windows.stdOutputHandle()). The split windows::* files
 //     each redeclare only the externs they use; duplicate extern
 //     declarations merge into a single PE import.
 
@@ -69,7 +69,7 @@ export fun exit(u32 code) -> void {
 }
 
 // Process id of the calling process.
-export fun process_id() -> u32 {
+export fun processId() -> u32 {
     unsafe {
         return GetCurrentProcessId()
     }
@@ -77,7 +77,7 @@ export fun process_id() -> u32 {
 }
 
 // Thread id of the calling thread.
-export fun thread_id() -> u32 {
+export fun threadId() -> u32 {
     unsafe {
         return GetCurrentThreadId()
     }
@@ -85,7 +85,7 @@ export fun thread_id() -> u32 {
 }
 
 // Pseudo-handle for the current process (does not need to be closed).
-export fun current_process() -> u64 {
+export fun currentProcess() -> u64 {
     unsafe {
         return GetCurrentProcess()
     }
@@ -105,7 +105,7 @@ export fun close(u64 handle) -> bool {
 // =========================================================================
 
 // The last-error code set by the most recent failing Win32 call.
-export fun last_error() -> u32 {
+export fun lastError() -> u32 {
     unsafe {
         return GetLastError()
     }
@@ -113,7 +113,7 @@ export fun last_error() -> u32 {
 }
 
 // Overwrite the calling thread's last-error code.
-export fun set_last_error(u32 code) -> void {
+export fun setLastError(u32 code) -> void {
     unsafe {
         SetLastError(code)
     }
@@ -124,14 +124,14 @@ export fun set_last_error(u32 code) -> void {
 // =========================================================================
 
 // Suspend the current thread for the given number of milliseconds.
-export fun sleep_ms(u32 ms) -> void {
+export fun sleepMs(u32 ms) -> void {
     unsafe {
         Sleep(ms)
     }
 }
 
 // Milliseconds elapsed since the system was started.
-export fun tick_count() -> u64 {
+export fun tickCount() -> u64 {
     unsafe {
         return GetTickCount64()
     }
@@ -139,8 +139,8 @@ export fun tick_count() -> u64 {
 }
 
 // High-resolution performance counter value (raw ticks). Pair with
-// perf_frequency() to convert to seconds.
-export fun perf_counter() -> i64 {
+// perfFrequency() to convert to seconds.
+export fun perfCounter() -> i64 {
     i64 value = 0
     unsafe {
         QueryPerformanceCounter(&value)
@@ -149,7 +149,7 @@ export fun perf_counter() -> i64 {
 }
 
 // Performance-counter ticks per second.
-export fun perf_frequency() -> i64 {
+export fun perfFrequency() -> i64 {
     i64 value = 0
     unsafe {
         QueryPerformanceFrequency(&value)
@@ -162,7 +162,7 @@ export fun perf_frequency() -> i64 {
 // =========================================================================
 
 // Load a DLL by name. Returns the module handle, or 0 on failure.
-export fun load_library(text name) -> u64 {
+export fun loadLibrary(text name) -> u64 {
     unsafe {
         return LoadLibraryA(name)
     }
@@ -171,15 +171,15 @@ export fun load_library(text name) -> u64 {
 
 // Resolve an exported symbol address in a loaded module. Returns 0 if the
 // symbol is not found. Call through the result with fnCall<...>(addr, ...).
-export fun proc_address(u64 hModule, text symbol) -> u64 {
+export fun procAddress(u64 hModule, text symbol) -> u64 {
     unsafe {
         return GetProcAddress(hModule, symbol)
     }
     return 0
 }
 
-// Unload a DLL previously loaded with load_library. Returns true on success.
-export fun free_library(u64 hModule) -> bool {
+// Unload a DLL previously loaded with loadLibrary. Returns true on success.
+export fun freeLibrary(u64 hModule) -> bool {
     unsafe {
         return FreeLibrary(hModule)
     }
@@ -187,7 +187,7 @@ export fun free_library(u64 hModule) -> bool {
 }
 
 // Handle of an already-loaded module (NULL name returns the .exe itself).
-export fun module_handle(text name) -> u64 {
+export fun moduleHandle(text name) -> u64 {
     unsafe {
         return GetModuleHandleA(name)
     }
@@ -202,10 +202,10 @@ export fun module_handle(text name) -> u64 {
 // literal value. Combine flag values with `|`.
 // =========================================================================
 
-export fun std_input_handle() -> i32 { return 0 - 10 }
-export fun std_output_handle() -> i32 { return 0 - 11 }
-export fun std_error_handle() -> i32 { return 0 - 12 }
-export fun invalid_handle_value() -> u64 { return 0xFFFFFFFFFFFFFFFF }
+export fun stdInputHandle() -> i32 { return 0 - 10 }
+export fun stdOutputHandle() -> i32 { return 0 - 11 }
+export fun stdErrorHandle() -> i32 { return 0 - 12 }
+export fun CInvalidHandleValue() -> u64 { return 0xFFFFFFFFFFFFFFFF }
 
 // Common timeout sentinel for the wait functions.
 export fun infinite() -> u32 { return 0xFFFFFFFF }

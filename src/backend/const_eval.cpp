@@ -1,5 +1,7 @@
 #include <backend/const_eval.hpp>
 
+#include <fstream>
+#include <iterator>
 #include <string>
 
 #include <utilities/int128.hpp>
@@ -44,6 +46,11 @@ SizeAlign scalarSizeAlign(Types::TypeRef t) {
 }
 
 bool evalConstInt(const AST::ExprAST* e, Utilities::Int128& out) {
+    return evalConstInt(e, out, ConstLeafResolver{});
+}
+
+bool evalConstInt(const AST::ExprAST* e, Utilities::Int128& out,
+                  const ConstLeafResolver& resolve) {
     if (!e) return false;
     switch (e->nodeType()) {
         case AST::NodeType::IntegerLiteral:
@@ -55,7 +62,7 @@ bool evalConstInt(const AST::ExprAST* e, Utilities::Int128& out) {
         case AST::NodeType::UnaryExpr: {
             const auto* u = static_cast<const AST::UnaryExpr*>(e);
             Utilities::Int128 v{};
-            if (!evalConstInt(u->operand.get(), v)) return false;
+            if (!evalConstInt(u->operand.get(), v, resolve)) return false;
             if (u->op == "-") { out = -v; return true; }
             if (u->op == "+") { out = v; return true; }
             if (u->op == "!") { out = (v == 0) ? 1 : 0; return true; }
@@ -65,12 +72,14 @@ bool evalConstInt(const AST::ExprAST* e, Utilities::Int128& out) {
         case AST::NodeType::BinaryOperation: {
             const auto* b = static_cast<const AST::BinaryOperationExpr*>(e);
             Utilities::Int128 l{}, r{};
-            if (!evalConstInt(b->lhs.get(), l)) return false;
-            if (!evalConstInt(b->rhs.get(), r)) return false;
+            if (!evalConstInt(b->lhs.get(), l, resolve)) return false;
+            if (!evalConstInt(b->rhs.get(), r, resolve)) return false;
             const std::string& op = b->op;
-            if (op == "+") { out = l + r; return true; }
-            if (op == "-") { out = l - r; return true; }
-            if (op == "*") { out = l * r; return true; }
+            // The wrapping forms fold the same: the value is truncated to the
+            // global's width when it is written.
+            if (op == "+" || op == "+%") { out = l + r; return true; }
+            if (op == "-" || op == "-%") { out = l - r; return true; }
+            if (op == "*" || op == "*%") { out = l * r; return true; }
             // Divide/modulo in 64 bits: constant initializers never need more
             // than 64-bit precision here. A divisor whose low word is zero is
             // reported as non-constant rather than dividing by zero.
@@ -94,16 +103,88 @@ bool evalConstInt(const AST::ExprAST* e, Utilities::Int128& out) {
         case AST::NodeType::ShiftOperation: {
             const auto* s = static_cast<const AST::ShiftOperationExpr*>(e);
             Utilities::Int128 l{}, r{};
-            if (!evalConstInt(s->lhs.get(), l)) return false;
-            if (!evalConstInt(s->rhs.get(), r)) return false;
+            if (!evalConstInt(s->lhs.get(), l, resolve)) return false;
+            if (!evalConstInt(s->rhs.get(), r, resolve)) return false;
             if (r < 0 || r >= 128) return false;
             if (s->op == "<<") { out = l << static_cast<unsigned>(r.low64()); return true; }
             if (s->op == ">>") { out = l >> static_cast<unsigned>(r.low64()); return true; }
             return false;
         }
+        case AST::NodeType::CastExpr: {
+            // The value is written at the global's width, which truncates it.
+            const auto* c = static_cast<const AST::CastExpr*>(e);
+            return evalConstInt(c->expression.get(), out, resolve);
+        }
         default:
-            return false;
+            return resolve ? resolve(e, out) : false;
     }
+}
+
+namespace {
+bool readWholeFile(const std::string& path, std::string& out) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open()) return false;
+    out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    return true;
+}
+
+}  // namespace
+
+bool evalStaticInit(const AST::ExprAST* e, Types::TypeRef type, StaticInit& out,
+                    std::string& err) {
+    if (!e || !type) return false;
+    if (type->kind == Types::Kind::Float) {
+        if (e->nodeType() == AST::NodeType::FloatLiteral) {
+            out.isFloat = true;
+            out.floatValue = static_cast<const AST::FloatLiteral*>(e)->value;
+            return true;
+        }
+        if (e->nodeType() == AST::NodeType::UnaryExpr) {
+            const auto* u = static_cast<const AST::UnaryExpr*>(e);
+            StaticInit inner;
+            if ((u->op == "-" || u->op == "+") &&
+                evalStaticInit(u->operand.get(), type, inner, err) && inner.isFloat) {
+                out.isFloat = true;
+                out.floatValue = u->op == "-" ? -inner.floatValue : inner.floatValue;
+                return true;
+            }
+        }
+        Utilities::Int128 iv{};
+        if (evalConstInt(e, iv)) {
+            out.isFloat = true;
+            out.floatValue = static_cast<double>(static_cast<std::int64_t>(iv));
+            return true;
+        }
+        return false;
+    }
+    const bool wantText = type->kind == Types::Kind::Text;
+    const bool wantSlice = type->kind == Types::Kind::Slice;
+    if (!wantText && !wantSlice) return false;
+    if (e->nodeType() == AST::NodeType::StringLiteral) {
+        const auto* lit = static_cast<const AST::StringLiteral*>(e);
+        if (lit->hasInterpolation) return false;
+        out.hasBlob = true;
+        out.blob = lit->value;
+        out.nulTerminated = !lit->isByte;
+        out.isSlice = wantSlice;
+        return true;
+    }
+    if (e->nodeType() == AST::NodeType::BuiltinCall) {
+        const auto* call = static_cast<const AST::BuiltinCallExpr*>(e);
+        if (call->name != "embedFile" && call->name != "embedBytes") return false;
+        auto path = call->arguments.empty() ? nullptr
+            : AST::ast_cast<AST::StringLiteral>(call->arguments[0]);
+        if (!path) return false;
+        if (!readWholeFile(call->embedFileFor(path->value), out.blob)) {
+            err = "backend: @" + call->name + " could not open '" + call->embedFileFor(path->value) + "'";
+            return false;
+        }
+        out.hasBlob = true;
+        out.nulTerminated = call->name == "embedFile";
+        out.isSlice = wantSlice;
+        return true;
+    }
+    return false;
 }
 
 }  // namespace Backend

@@ -1,4 +1,5 @@
 
+#include <filesystem>
 #include <parser/parser.hpp>
 #include <lexer/lexer.hpp>
 
@@ -312,6 +313,16 @@ AST::NodePtr Parser::parsePrimary() {
                 match(TokenType::Gt);
             }
             node->arguments = parseArguments();
+            if ((node->name == "embedFile" || node->name == "embedBytes") && !sourceDir.empty() &&
+                !node->arguments.empty()) {
+                // A relative path names a file beside the source.
+                if (auto lit = AST::ast_cast<AST::StringLiteral>(node->arguments.front())) {
+                    const std::filesystem::path written(lit->value);
+                    if (!lit->value.empty() && written.is_relative()) {
+                        node->embedPath = (std::filesystem::path(sourceDir) / written).lexically_normal().string();
+                    }
+                }
+            }
             fillRange(*node, start);
             return node;
         }

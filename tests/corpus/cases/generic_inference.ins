@@ -22,7 +22,7 @@ fun deref<T>(T* p) -> T {
     unsafe { return ~p }
 }
 
-fun first_of<T>(T[] xs) -> T {
+fun firstOf<T>(T[] xs) -> T {
     return xs[0]
 }
 
@@ -30,11 +30,11 @@ fun twice<T>(T x) -> T {
     return id(x) + id(x)              // inferred inside a generic body
 }
 
-fun len_of<T>(Vector<T>* v) -> i64 {  // Vector<T> is not inferred: explicit below
+fun lenOf<T>(Vector<T>* v) -> i64 {  // Vector<T> is not inferred: explicit below
     return v.len()
 }
 
-fun name_len<S>(S s) -> i64 {
+fun nameLen<S>(S s) -> i64 {
     return s.len()
 }
 
@@ -53,9 +53,9 @@ fun main() -> i32 {
     if deref(&v) != 40 { return 5 }
 
     i32[4] arr = [9, 8, 7, 6]
-    if first_of(arr) != 9 { return 6 }
+    if firstOf(arr) != 9 { return 6 }
     i32[] sl = arr
-    if first_of(sl[1..]) != 8 { return 8 }
+    if firstOf(sl[1..]) != 8 { return 8 }
 
     if twice(21) != 42 { return 9 }
     f64 half = 0.5
@@ -67,11 +67,11 @@ fun main() -> i32 {
 
     String s = String()
     s.append("ada")
-    if name_len(s) != 3 { return 12 }
+    if nameLen(s) != 3 { return 12 }
 
     Vector<i64> xs = Vector<i64>()
     xs.push(1)
-    if len_of<i64>(&xs) != 1 { return 13 }
+    if lenOf<i64>(&xs) != 1 { return 13 }
     if id<i64>(2) + id(2) != 4 { return 14 }   // explicit and inferred share code
     return 42
 }

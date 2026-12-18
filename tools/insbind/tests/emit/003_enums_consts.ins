@@ -22,7 +22,7 @@ export enum Negative : i32 {
     Ok = 0
 }
 
-export fun negative_erra() -> i32 {
+export fun CNegativeErra() -> i32 {
     return -3
 }
 
@@ -30,27 +30,27 @@ export extern fun [dll("m3.dll")] zlibVersion() -> i32
 
 export extern fun [dll("m3.dll")] deflate(i32 level) -> i32
 
-export fun z_no_compression() -> i32 {
+export fun CZNoCompression() -> i32 {
     return 0
 }
 
-export fun z_best_speed() -> i32 {
+export fun CZBestSpeed() -> i32 {
     return 1
 }
 
-export fun z_best_compression() -> i32 {
+export fun CZBestCompression() -> i32 {
     return 9
 }
 
-export fun z_default_compression() -> i32 {
+export fun CZDefaultCompression() -> i32 {
     return -1
 }
 
-export fun z_block() -> i32 {
+export fun CZBlock() -> i32 {
     return 32
 }
 
-export fun z_null() -> i32 {
+export fun CZNull() -> i32 {
     return 0
 }
 

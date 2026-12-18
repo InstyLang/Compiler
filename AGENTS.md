@@ -251,6 +251,14 @@ fun main() -> i32 {
   (E1361; write `a - -b`).
 - `main` returns the exit status (`i32`); on hosted targets it takes no
   parameters. Read the command line and environment with `std::os`.
+- Names have no underscores (no snake_case, E2036): values, fields and
+  functions are camelCase (`readFile`, `maxLen`), types PascalCase
+  (`ZStream`), constants `C` + PascalCase with acronyms kept upper case
+  (`CMaxLen`, `CEFISuccess`, `CGLColorBufferBit`). Two numbers that would
+  run together get an `N` (`a1N0`). The error's hint gives the spelling.
+  Exempt: `extern` declarations and their parameters, `[extern]` and
+  `[mangle(off)]` definitions (they carry C's names), and names starting
+  with `_`. A link name written in `[name(kernel_main)]` is not an Insty name.
 
 ### Module-level declarations
 
@@ -270,6 +278,13 @@ export fun bump() -> i32 {
 
 Declarations are private to their module by default; `export` makes a
 function, struct, class, enum, type alias or constant visible to importers.
+
+A module-level variable starts with a value known when the program is built,
+since nothing runs before `main`: integer, `bool`, float, pointer and enum
+constants (earlier globals and enum variants may appear in them), a string
+literal, `@embedFile`/`@embedBytes` or `b"..."` (placed in read-only data),
+and struct and array literals of those. Anything else, a call for instance,
+is E2035: set it in `main` instead.
 
 ### Imports
 
@@ -367,6 +382,12 @@ in a hot loop unless they go straight into a call.
 - Comparison `== != < > <= >=`; logical `&& ||` (short-circuit) and `!`.
 - Bitwise `& | ^ << >>`. There is **no bitwise not**: `~` is pointer
   dereference. Use `x ^ (0 - 1)`.
+- Precedence, loosest first: `&& ||` (one level, left to right: parenthesize
+  a mix), `== !=`, `< > <= >=`, `?:`
+  (elvis), `|`, `^`, `&`, `<< >>`, `+ -`, `* / %`, then unary operators. So
+  `a & b + 1` is `a & (b + 1)` and `flags | bit << 3` is `flags | (bit << 3)`,
+  as in Rust; but bitwise operators bind tighter than comparisons, so
+  `x & 1 == 0` is `(x & 1) == 0`.
 - `!n` on an integer is true when `n == 0`.
 - `==`/`!=` on `text` compare contents (null-safe); other pointers compare
   addresses. Structs, sum types, tuples and fixed arrays have no `==`/`!=`
@@ -596,13 +617,13 @@ enum Status : u8 {
     Done                             // 6
 }
 
-fun is_busy(Status s) -> bool {
+fun isBusy(Status s) -> bool {
     return s == Busy                 // variants are referred to by bare name
 }
 
 fun main() -> i32 {
     Status s = Busy
-    if is_busy(s) { return 1 }
+    if isBusy(s) { return 1 }
     return 0
 }
 ```
@@ -733,12 +754,12 @@ fun adder(i64 k) -> closure<(i64) -> i64> {
     return |i64 x| => x + k                  // the closure outlives this call
 }
 
-fun double_it(i64 x) -> i64 { return x * 2 }
+fun doubleIt(i64 x) -> i64 { return x * 2 }
 
 fun main() -> i32 {
     i64 base = 30
     i64 a = apply(|i64 x| => x + base, 2)   // 32
-    i64 b = apply(double_it, 3)             // 6: a named function converts
+    i64 b = apply(doubleIt, 3)             // 6: a named function converts
     closure<(i64) -> i64> f = adder(4)
     return cast<i32>(a + b + f(0))          // 42
 }
@@ -791,14 +812,14 @@ A generic function's address takes its type arguments: `&f<i64>`.
 ## Tuples
 
 ```ecx
-fun get_coords() -> (i32, i32, text) {
+fun getCoords() -> (i32, i32, text) {
     return (100, 200, "player")
 }
 
 fun main() -> i32 {
-    (i32, i32, text) t = get_coords()
+    (i32, i32, text) t = getCoords()
     i32 x = t.0
-    (i32 px, i32 py, text name) = get_coords()
+    (i32 px, i32 py, text name) = getCoords()
     return x + px - py
 }
 ```
@@ -812,11 +833,11 @@ Any free function `f(x, y)` can be called as `x.f(y)`, and calls chain:
 
 ```ecx
 fun inc(i32 x) -> i32 { return x + 1 }
-fun double_it(i32 x) -> i32 { return x * 2 }
+fun doubleIt(i32 x) -> i32 { return x * 2 }
 
 fun main() -> i32 {
     i32 n = 5
-    return n.inc().double_it()       // 12
+    return n.inc().doubleIt()       // 12
 }
 ```
 
@@ -904,9 +925,9 @@ through the Linux syscall numbers today, which InstantOS does not share.
 
 ## Builtins
 
-- `@malloc(size[, align])`, `@realloc(ptr, old_size, new_size, align)`,
+- `@malloc(size[, align])`, `@realloc(ptr, oldSize, newSize, align)`,
   `@free(ptr[, size, align])` - inside `unsafe`. The two-argument legacy
-  `@realloc(ptr, new_size)` copies `new_size` bytes out of the old block (which
+  `@realloc(ptr, newSize)` copies `newSize` bytes out of the old block (which
   may read past its end when growing) and does not free it; prefer the
   four-argument form.
 - `@memcpy(dest, src, size)`, `@memset(ptr, value, size)` - inside `unsafe`;
@@ -1052,7 +1073,7 @@ literals; anything else is a compile error.
 ```ecx
 extern fun [dll("kernel32.dll")] GetTickCount() -> u32   // Windows: PE import table
 extern fun [lib("m")] cos(f64 x) -> f64                  // ELF: shared library import
-extern fun write_raw(i64 fd, u8* buf, u64 n) -> i64      // resolved by the linker
+extern fun writeRaw(i64 fd, u8* buf, u64 n) -> i64      // resolved by the linker
 ```
 
 - `dll("...")` imports a function on Windows targets (an ELF build rejects it).
@@ -1081,7 +1102,7 @@ fun find(i32 k) -> i32? {
     return k * 2
 }
 
-fun first_or_zero(i32? x) -> i32 {
+fun firstOrZero(i32? x) -> i32 {
     i32 v = x ?: return 0          // `?:` gives a default, or leaves
     return v
 }
@@ -1096,7 +1117,7 @@ fun main() -> i32 {
     i64 len = s?.len() ?: 0        // `?.` gives null when the left side is null
     if a != 6 { return 2 }         // comparing with a value is allowed
     i32? c = find(1)
-    return n + m + cast<i32>(len) + c!! + first_or_zero(b) + 28  // `!!` traps on null
+    return n + m + cast<i32>(len) + c!! + firstOrZero(b) + 28  // `!!` traps on null
 }
 ```
 
@@ -1187,7 +1208,7 @@ fun [unsafe(on)] poke(i32* p, i32 v) -> void {
     unsafe { ~p = v }
 }
 
-fun double_it(i64 n) -> i64 { return n * 2 }
+fun doubleIt(i64 n) -> i64 { return n * 2 }
 
 fun main() -> i32 {
     i32 counter = 1
@@ -1198,7 +1219,7 @@ fun main() -> i32 {
         u32 word = 7
         u32 seen = volatileLoad<u32>(&word)
         volatileStore<u32>(&word, seen)
-        u64 f = cast<u64>(&double_it)
+        u64 f = cast<u64>(&doubleIt)
         i64 r = fnCall<i64>(f, 18)
         return counter + cast<i32>(r)
     }
@@ -1283,7 +1304,7 @@ fun [naked(on), mangle(off)] trampoline() -> void {
 }
 
 section ".init" {
-    fun [mangle(off)] early_init() -> void {
+    fun [mangle(off)] earlyInit() -> void {
         return
     }
 }
@@ -1304,28 +1325,28 @@ The library is `<insty dir>/libs/`; `import <dir>::<name>` loads
   compiler embeds: `__ins_memcpy`, `__ins_fmt_*`, allocator hooks), `core::mem`
   (`copy`, `set`, `zero`, `eq`), `core::bits`, `core::bytes`.
 - `std`:
-  - `std::io` - `print`, `println`, `eprint`, `eprintln`, `print_int`,
-    `println_int`, `eprintln_int`; Linux syscalls, WASI or `WriteFile`, chosen
+  - `std::io` - `print`, `println`, `eprint`, `eprintln`, `printInt`,
+    `printlnInt`, `eprintlnInt`; Linux syscalls, WASI or `WriteFile`, chosen
     with `#if`.
-  - `std::str` - `text` helpers: `len`, `eq`, `cmp`, `starts_with`, `ends_with`,
-    `find`, `contains`, `index_of`, `byte_at`, `hash`, `to_i64`, ASCII helpers.
-  - `std::string` - `String`, an owned growable string (`append`, `append_int`,
-    `append_bytes`, `push`, `cstr`, `as_bytes`, `equals`, `starts_with`,
+  - `std::str` - `text` helpers: `len`, `eq`, `cmp`, `startsWith`, `endsWith`,
+    `find`, `contains`, `indexOf`, `byteAt`, `hash`, `toI64`, ASCII helpers.
+  - `std::string` - `String`, an owned growable string (`append`, `appendInt`,
+    `appendBytes`, `push`, `cstr`, `asBytes`, `equals`, `startsWith`,
     `contains`, `find`, `substring`, `hash`, `clone`, ...).
-  - `std::vec` - `Vector<T>` (`push`, `pop`, `get`, `get_ptr`, `set`, `clear`,
-    `len`, `as_slice`, `clone`). `T` may be an owning class such as `String`
+  - `std::vec` - `Vector<T>` (`push`, `pop`, `get`, `getPtr`, `set`, `clear`,
+    `len`, `asSlice`, `clone`). `T` may be an owning class such as `String`
     if it has `clone`: `push`/`set` store a copy (`@clone`), `get` returns a
-    copy, `get_ptr` reaches the element in place, `pop` moves it out, and the
+    copy, `getPtr` reaches the element in place, `pop` moves it out, and the
     vector destroys its elements. Growth moves elements without copying.
-  - `std::map` - `StringMap<V>`, a hash map keyed by `text` (`put`, `get_or`,
-    `get_ptr`, `has`, `len`, `clone`). Keys are stored by reference, so they
+  - `std::map` - `StringMap<V>`, a hash map keyed by `text` (`put`, `getOr`,
+    `getPtr`, `has`, `len`, `clone`). Keys are stored by reference, so they
     must outlive their entries. Values follow the same rules as `Vector`'s
     elements; `put` on an existing key destroys the old value.
-  - `std::fs` - `open`, `read`, `write`, `close`, `read_file`, `write_file`,
-    `file_exists`, `dir_exists`. Paths are UTF-8 on every target (Windows
+  - `std::fs` - `open`, `read`, `write`, `close`, `readFile`, `writeFile`,
+    `fileExists`, `dirExists`. Paths are UTF-8 on every target (Windows
     converts them for the `*W` APIs).
   - `std::os` - `args()` (`Vector<String>`, element 0 is the program),
-    `env(name)`, `has_env(name)`, `exe_path()`, `exe_dir()`, `cwd()`, all
+    `env(name)`, `hasEnv(name)`, `exePath()`, `exeDir()`, `cwd()`, all
     UTF-8. Windows
     (Win32 wide APIs), Linux (`/proc/self`; the environment the process started
     with) and WASI (`args_get`/`environ_get`; no executable path). Other targets
@@ -1335,10 +1356,10 @@ The library is `<insty dir>/libs/`; `import <dir>::<name>` loads
   - `std::window` - native windows (X11 on Linux, Win32 on Windows).
   - `std::syscall` - `sys0`..`sys6`, raw syscalls from `asm` (Linux or
     InstantOS register convention). Not on wasm or freestanding.
-  - `std::parse` - `u64_at`, `i64_at`, `bool_at`, and `f64_at` / `f64`:
+  - `std::parse` - `u64At`, `i64At`, `boolAt`, and `f64At` / `f64`:
     decimal text to the correctly rounded `f64` (what a correct `strtod`
     gives; no inf/nan/hex).
-  - `std::wide` - `to_wide` / `from_wide`: UTF-8 to and from UTF-16 for
+  - `std::wide` - `toWide` / `fromWide`: UTF-8 to and from UTF-16 for
     Win32 `*W` calls (Windows only).
   - `std::box` - `Box<T>`, `std::shared` - `Shared<T>`/`Weak<T>`,
     `std::thread` - `spawn`/`Thread` (see "Safety").
@@ -1347,13 +1368,13 @@ The library is `<insty dir>/libs/`; `import <dir>::<name>` loads
   `net::quic`, `net::ws`, `net::wss`.
 - `windows` (Win32 via `dll(...)` externs): `windows::core`, `windows::io`,
   `windows::files`, `windows::mem`, `windows::ui`, `windows::window`. Win32
-  constants are zero-argument functions (`windows.mb_yesno()`).
+  constants are zero-argument functions (`windows.CMbYesno()`).
 - `unix`: `unix::unix`, `unix::x11`, `unix::wayland` (Xlib / Wayland via
   `lib(...)`, so programs using them link dynamically).
 - `posix::posix`.
 - `instantos`: `instantos::sys` (`exit`, `write`, `read`, `open`, `close`,
-  `getpid`, `seek`, `yield_now`, `sleep_ms`, `nr_*()`), `instantos::io`,
-  `instantos::mem` (`map`, `map_rw`, `unmap`, `protect`).
+  `getpid`, `seek`, `yieldNow`, `sleepMs`, `nr_*()`), `instantos::io`,
+  `instantos::mem` (`map`, `mapRw`, `unmap`, `protect`).
 - `wasi`: `wasi::sys` (raw preview1 imports), `wasi::io`, `wasi::fs`. Portable
   code should prefer `std::io` / `std::fs`.
 
@@ -1368,7 +1389,7 @@ fun main() -> i32 {
     Vector<i32> v = Vector<i32>()
     v.push(40)
     v.push(2)
-    s.append_int(v.get(0) + v.get(1))
+    s.appendInt(v.get(0) + v.get(1))
     io.println(s.cstr())
     return 0
 }
@@ -1384,14 +1405,14 @@ pointer parameters the entry shim passes `(ImageHandle, SystemTable)`:
 ```ecx target=x86_64_efi
 import std::uefi
 
-fun main(u8* image_handle, u8* system_table) -> i64 {
-    uefi.init(image_handle, system_table)
+fun main(u8* imageHandle, u8* systemTable) -> i64 {
+    uefi.init(imageHandle, systemTable)
     uefi.println("hello from Insty")
     return 0
 }
 ```
 
-`std::uefi`: `init`, `print`, `println`, `print_int`, `println_int`, `clear`,
+`std::uefi`: `init`, `print`, `println`, `printInt`, `printlnInt`, `clear`,
 `stall(us)`.
 
 ### InstantOS

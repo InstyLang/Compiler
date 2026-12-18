@@ -26,7 +26,10 @@ constexpr std::uint16_t IMAGE_DLLCHARACTERISTICS_NX_COMPAT = 0x0100;
 constexpr std::uint32_t IMAGE_SCN_CNT_CODE = 0x00000020;
 constexpr std::uint32_t IMAGE_SCN_CNT_INITIALIZED_DATA = 0x00000040;
 constexpr std::uint32_t IMAGE_SCN_CNT_UNINITIALIZED_DATA = 0x00000080;
+constexpr std::uint32_t IMAGE_SCN_MEM_DISCARDABLE = 0x02000000;
 constexpr std::uint32_t IMAGE_SCN_MEM_EXECUTE = 0x20000000;
+constexpr std::uint16_t IMAGE_REL_BASED_HIGHLOW = 3;
+constexpr std::uint16_t IMAGE_REL_BASED_DIR64 = 10;
 constexpr std::uint32_t IMAGE_SCN_MEM_READ = 0x40000000;
 constexpr std::uint32_t IMAGE_SCN_MEM_WRITE = 0x80000000;
 
@@ -148,7 +151,18 @@ bool PeWriter::write(const MachineCode& code, const std::string& path,
     if (!data.data.empty()) secs.push_back(&data);
     if (code.bss.bssSize > 0) { bss.vsize = static_cast<std::uint32_t>(code.bss.bssSize); secs.push_back(&bss); }
 
-    const std::uint32_t numSecs = static_cast<std::uint32_t>(secs.size());
+    // An EFI application is loaded wherever the firmware finds room, so its
+    // absolute fixups need a base relocation table (.reloc, laid out last
+    // once the sites' RVAs are known). Windows executables keep their
+    // preferred base and need none.
+    const bool wantBaseRelocs = subsystem == kSubsystemEfiApplication &&
+        std::any_of(code.relocations.begin(), code.relocations.end(), [](const Relocation& r) {
+            return r.kind == RelocKind::Abs64 || r.kind == RelocKind::Addr32;
+        });
+    OutSec reloc{".reloc", IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_DISCARDABLE};
+    std::vector<std::pair<std::uint32_t, std::uint16_t>> baseRelocs;  // site RVA, type
+
+    const std::uint32_t numSecs = static_cast<std::uint32_t>(secs.size()) + (wantBaseRelocs ? 1 : 0);
     const std::uint32_t kDosSize = 0x40;
     const std::uint32_t kNtHeaders = 4 /*sig*/ + 20 /*file hdr*/ + 240 /*opt hdr64*/;
     const std::uint32_t kSecHdr = 40;
@@ -344,9 +358,11 @@ bool PeWriter::write(const MachineCode& code, const std::string& path,
             }
             case RelocKind::Abs64:
                 w64(*buf, r.offset, kImageBase + tgtRva);
+                baseRelocs.push_back({siteRva, IMAGE_REL_BASED_DIR64});
                 break;
             case RelocKind::Addr32:
                 w32(*buf, r.offset, static_cast<std::uint32_t>(kImageBase + tgtRva));
+                baseRelocs.push_back({siteRva, IMAGE_REL_BASED_HIGHLOW});
                 break;
             case RelocKind::Addr32NB:
                 w32(*buf, r.offset, tgtRva);
@@ -355,6 +371,31 @@ bool PeWriter::write(const MachineCode& code, const std::string& path,
                 errorOut = "PE writer: unsupported relocation kind";
                 return false;
         }
+    }
+
+    // --- the base relocation table: one block per 4 KiB page -----------------
+    if (wantBaseRelocs) {
+        std::sort(baseRelocs.begin(), baseRelocs.end());
+        std::size_t i = 0;
+        while (i < baseRelocs.size()) {
+            const std::uint32_t page = baseRelocs[i].first & ~0xFFFu;
+            const std::size_t blockStart = reloc.data.size();
+            a32(reloc.data, page);
+            a32(reloc.data, 0);  // block size, patched below
+            for (; i < baseRelocs.size() && (baseRelocs[i].first & ~0xFFFu) == page; ++i) {
+                a16(reloc.data, static_cast<std::uint16_t>(baseRelocs[i].second << 12 |
+                                                           (baseRelocs[i].first & 0xFFFu)));
+            }
+            if ((reloc.data.size() - blockStart) % 4 != 0) a16(reloc.data, 0);  // ABSOLUTE pad
+            w32(reloc.data, blockStart + 4, static_cast<std::uint32_t>(reloc.data.size() - blockStart));
+        }
+        reloc.rva = rva;
+        reloc.vsize = static_cast<std::uint32_t>(reloc.data.size());
+        reloc.fileOff = fileCur;
+        reloc.fileSize = alignUp(reloc.vsize, kFileAlign);
+        fileCur += reloc.fileSize;
+        rva += alignUp(std::max<std::uint32_t>(reloc.vsize, 1), kSectionAlign);
+        secs.push_back(&reloc);
     }
 
     // --- compute image size and entry ----------------------------------------
@@ -394,7 +435,8 @@ bool PeWriter::write(const MachineCode& code, const std::string& path,
     out[opt + 3] = 0;
     w32(out, opt + 4, sizeOfCode);
     w32(out, opt + 8, alignUp(static_cast<std::uint32_t>(rdata.data.size()), kFileAlign) +
-                          alignUp(static_cast<std::uint32_t>(data.data.size()), kFileAlign));  // SizeOfInitializedData
+                          alignUp(static_cast<std::uint32_t>(data.data.size()), kFileAlign) +
+                          reloc.fileSize);  // SizeOfInitializedData
     w32(out, opt + 12, 0);  // SizeOfUninitializedData
     w32(out, opt + 16, entryRva);  // AddressOfEntryPoint
     w32(out, opt + 20, text.rva);  // BaseOfCode
@@ -424,6 +466,11 @@ bool PeWriter::write(const MachineCode& code, const std::string& path,
     // [1] Import directory
     w32(out, dd + 1 * 8 + 0, importDirRva);
     w32(out, dd + 1 * 8 + 4, importDirSize);
+    // [5] Base relocation directory
+    if (wantBaseRelocs) {
+        w32(out, dd + 5 * 8 + 0, reloc.rva);
+        w32(out, dd + 5 * 8 + 4, reloc.vsize);
+    }
     // [12] IAT directory
     w32(out, dd + 12 * 8 + 0, iatDirRva);
     w32(out, dd + 12 * 8 + 4, iatDirSize);

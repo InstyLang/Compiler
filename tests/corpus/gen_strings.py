@@ -26,7 +26,7 @@ def gen_strings(rng, idx):
         elif r < 0.35:
             n = rng.choice([0, 7, -1, -45, 123456789, -(1 << 63), (1 << 63) - 1, rng.randint(-10 ** 6, 10 ** 6)])
             model += str(n)
-            L.append("    s.append_int(%s)" % lit(n))
+            L.append("    s.appendInt(%s)" % lit(n))
         elif r < 0.42:
             c = rng.choice(ALPHABET)
             model += c
@@ -44,9 +44,9 @@ def gen_strings(rng, idx):
             checks.fail('s.contains("%s") != %s' % (needle, "true" if needle in model else "false"))
         elif r < 0.72:
             p = model[:rng.randint(0, len(model))] if rng.random() < 0.6 else word(rng, 0, 3)
-            checks.fail('s.starts_with("%s") != %s' % (p, "true" if model.startswith(p) else "false"))
+            checks.fail('s.startsWith("%s") != %s' % (p, "true" if model.startswith(p) else "false"))
             q = model[rng.randint(0, len(model)):] if rng.random() < 0.6 else word(rng, 0, 3)
-            checks.fail('s.ends_with("%s") != %s' % (q, "true" if model.endswith(q) else "false"))
+            checks.fail('s.endsWith("%s") != %s' % (q, "true" if model.endswith(q) else "false"))
         elif r < 0.80:
             a = rng.randint(-3, len(model) + 3)
             b = rng.randint(-3, len(model) + 3)
@@ -61,7 +61,7 @@ def gen_strings(rng, idx):
             L.append("    }")
         elif r < 0.85 and model:
             i = rng.randrange(len(model))
-            checks.fail("s.byte_at(%d) != %d" % (i, ord(model[i])))
+            checks.fail("s.byteAt(%d) != %d" % (i, ord(model[i])))
         elif r < 0.90:
             # A clone is independent of the original.
             extra = word(rng, 1, 4)
@@ -83,14 +83,14 @@ def gen_strings(rng, idx):
     checks.fail('str.cmp(t, "%s") != %s' % (other, lit(cmpv)))
     checks.fail('str.eq(t, "%s") != %s' % (other, "true" if model == other else "false"))
     for c in "ab z-":
-        checks.fail("str.index_of(t, %d) != %s" % (ord(c), lit(model.find(c))))
-        checks.fail("str.last_index_of(t, %d) != %s" % (ord(c), lit(model.rfind(c))))
-        checks.fail("str.count_byte(t, %d) != %d" % (ord(c), model.count(c)))
+        checks.fail("str.indexOf(t, %d) != %s" % (ord(c), lit(model.find(c))))
+        checks.fail("str.lastIndexOf(t, %d) != %s" % (ord(c), lit(model.rfind(c))))
+        checks.fail("str.countByte(t, %d) != %d" % (ord(c), model.count(c)))
     checks.fail('"<${t}>" != "<%s>"' % model)
     # to_i64 round trip
     for _ in range(4):
         n = rng.choice([0, 1, -1, 42, -999999, (1 << 63) - 1, -(1 << 63) + 1, rng.randint(-10 ** 12, 10 ** 12)])
-        checks.fail('str.to_i64("%d") != %s' % (n, lit(n)))
+        checks.fail('str.toI64("%d") != %s' % (n, lit(n)))
     return program(["Generated: std::string String edits and queries and std::str helpers,",
                     "checked against Python's str; run-time vs compile-time @hash."],
                    [], checks, imports=["std::string", "std::str"])

@@ -60,13 +60,13 @@ export fun args() -> Vector<String> {
             }
             u64* entries = cast<u64*>(argv)
             for i in 0..argc {
-                out.push(wide.from_wide(cast<u16*>(entries[i])))
+                out.push(wide.fromWide(cast<u16*>(entries[i])))
             }
             LocalFree(argv)
         }
     } #else if @targetIs("wasm") {
-        String block = wasi_block(true)
-        split_nul(&block, &out)
+        String block = wasiBlock(true)
+        splitNul(&block, &out)
     } #else if @targetIs("instantos") {
         // Zandex's /proc/self/cmdline holds only the program: the entry stack
         // the startup code kept has argc and argv.
@@ -81,35 +81,35 @@ export fun args() -> Vector<String> {
                         n = n + 1
                     }
                     String s = String()
-                    s.append_bytes(a, n)
+                    s.appendBytes(a, n)
                     out.push(s)
                 }
             }
         }
     } #else if @targetIs("linux") {
-        String block = fs.read_file("/proc/self/cmdline")
-        split_nul(&block, &out)
+        String block = fs.readFile("/proc/self/cmdline")
+        splitNul(&block, &out)
     }
     return out
 }
 
 // The value of environment variable `name`, or an empty String when it is not
-// set (use `has_env` to tell an unset variable from an empty one).
+// set (use `hasEnv` to tell an unset variable from an empty one).
 export fun env(text name) -> String {
     String value = String()
-    env_lookup(name, &value)
+    envLookup(name, &value)
     return value
 }
 
 // Whether environment variable `name` is set (possibly to the empty string).
-export fun has_env(text name) -> bool {
+export fun hasEnv(text name) -> bool {
     String value = String()
-    return env_lookup(name, &value)
+    return envLookup(name, &value)
 }
 
 // The absolute path of the running executable, or an empty String when the
 // target has none.
-export fun exe_path() -> String {
+export fun exePath() -> String {
     String out = String()
     #if @targetIs("windows") {
         unsafe {
@@ -119,7 +119,7 @@ export fun exe_path() -> String {
                 u32 n = GetModuleFileNameW(0, buf, cap)
                 // A truncated path fills the buffer exactly: grow and retry.
                 if n > 0 && n < cap {
-                    out = wide.from_wide(buf)
+                    out = wide.fromWide(buf)
                     @free(cast<u8*>(buf))
                     break
                 }
@@ -135,9 +135,9 @@ export fun exe_path() -> String {
     } #else if @targetIs("instantos") {
         u8[4096] buf
         unsafe {
-            i64 n = libc.c_readlink(cast<u8*>("/proc/self/exe"), buf.ptr, 4096)
+            i64 n = libc.cReadlink(cast<u8*>("/proc/self/exe"), buf.ptr, 4096)
             if n > 0 {
-                out.append_bytes(buf.ptr, n)
+                out.appendBytes(buf.ptr, n)
             }
         }
     } #else if @targetIs("linux") {
@@ -145,7 +145,7 @@ export fun exe_path() -> String {
         unsafe {
             i64 n = syscall.sys3(89, cast<i64>("/proc/self/exe"), cast<i64>(buf.ptr), 4096)
             if n > 0 {
-                out.append_bytes(buf.ptr, n)
+                out.appendBytes(buf.ptr, n)
             }
         }
     }
@@ -166,7 +166,7 @@ export fun cwd() -> String {
             u16* buf = cast<u16*>(@malloc(cast<u64>(need) * 2))
             u32 n = GetCurrentDirectoryW(need, buf)
             if n > 0 && n < need {
-                out = wide.from_wide(buf)
+                out = wide.fromWide(buf)
             }
             @free(cast<u8*>(buf))
         }
@@ -175,12 +175,12 @@ export fun cwd() -> String {
     } #else if @targetIs("instantos") {
         u8[4096] buf
         unsafe {
-            if cast<u64>(libc.c_getcwd(buf.ptr, 4096)) != 0 {
+            if cast<u64>(libc.cGetcwd(buf.ptr, 4096)) != 0 {
                 i64 n = 0
                 while n < 4096 && buf[n] != 0 {
                     n = n + 1
                 }
-                out.append_bytes(buf.ptr, n)
+                out.appendBytes(buf.ptr, n)
             }
         }
     } #else if @targetIs("linux") {
@@ -189,7 +189,7 @@ export fun cwd() -> String {
             // getcwd returns the length including the terminating NUL.
             i64 n = syscall.sys2(79, cast<i64>(buf.ptr), 4096)
             if n > 1 {
-                out.append_bytes(buf.ptr, n - 1)
+                out.appendBytes(buf.ptr, n - 1)
             }
         }
     }
@@ -197,12 +197,12 @@ export fun cwd() -> String {
 }
 
 // The directory holding the running executable, without a trailing separator
-// (empty when exe_path is).
-export fun exe_dir() -> String {
-    String path = exe_path()
+// (empty when exePath is).
+export fun exeDir() -> String {
+    String path = exePath()
     i64 cut = 0 - 1
     for i in 0..path.len() {
-        u8 b = path.byte_at(i)
+        u8 b = path.byteAt(i)
         if b == '/' || b == '\\' {
             cut = i
         }
@@ -219,10 +219,10 @@ export fun exe_dir() -> String {
 // --- helpers -------------------------------------------------------------------
 
 // Splits a block of NUL-terminated strings (`a\0b\0`) into `out`.
-fun split_nul(String* block, Vector<String>* out) -> void {
+fun splitNul(String* block, Vector<String>* out) -> void {
     i64 start = 0
     for i in 0..block.len() {
-        if block.byte_at(i) == 0 {
+        if block.byteAt(i) == 0 {
             out.push(block.substring(start, i))
             start = i + 1
         }
@@ -233,21 +233,21 @@ fun split_nul(String* block, Vector<String>* out) -> void {
 }
 
 // Finds `name=value` in a block of NUL-terminated `NAME=value` strings.
-fun find_in_block(String* block, text name, String* value) -> bool {
+fun findInBlock(String* block, text name, String* value) -> bool {
     i64 nameLen = str.len(name)
     i64 start = 0
     i64 total = block.len()
     while start < total {
         i64 end = start
-        while end < total && block.byte_at(end) != 0 {
+        while end < total && block.byteAt(end) != 0 {
             end = end + 1
         }
-        if end - start > nameLen && block.byte_at(start + nameLen) == '=' {
+        if end - start > nameLen && block.byteAt(start + nameLen) == '=' {
             bool same = true
             for k in 0..nameLen {
                 u8 want
                 unsafe { want = name[k] }
-                if block.byte_at(start + k) != want {
+                if block.byteAt(start + k) != want {
                     same = false
                     break
                 }
@@ -255,7 +255,7 @@ fun find_in_block(String* block, text name, String* value) -> bool {
             if same {
                 value.clear()
                 String part = block.substring(start + nameLen + 1, end)
-                value.append_string(&part)
+                value.appendString(&part)
                 return true
             }
         }
@@ -264,10 +264,10 @@ fun find_in_block(String* block, text name, String* value) -> bool {
     return false
 }
 
-fun env_lookup(text name, String* value) -> bool {
+fun envLookup(text name, String* value) -> bool {
     #if @targetIs("windows") {
         unsafe {
-            u16* wname = wide.to_wide(name)
+            u16* wname = wide.toWide(name)
             // The size query returns the length including the terminator (so
             // at least 1 for a set, empty variable) and 0 when it is unset.
             u32 need = GetEnvironmentVariableW(wname, cast<u16*>(0), 0)
@@ -279,20 +279,20 @@ fun env_lookup(text name, String* value) -> bool {
             u32 got = GetEnvironmentVariableW(wname, buf, need)
             value.clear()
             if got > 0 {
-                String part = wide.from_wide(buf)
-                value.append_string(&part)
+                String part = wide.fromWide(buf)
+                value.appendString(&part)
             }
             @free(cast<u8*>(buf))
             @free(cast<u8*>(wname))
             return true
         }
     } #else if @targetIs("wasm") {
-        String block = wasi_block(false)
-        return find_in_block(&block, name, value)
+        String block = wasiBlock(false)
+        return findInBlock(&block, name, value)
     } #else if @targetIs("instantos") {
         // No /proc/self/environ on Zandex: mlibc's environment.
         unsafe {
-            u8* v = libc.c_getenv(cast<u8*>(name))
+            u8* v = libc.cGetenv(cast<u8*>(name))
             if cast<u64>(v) == 0 {
                 return false
             }
@@ -301,19 +301,19 @@ fun env_lookup(text name, String* value) -> bool {
                 n = n + 1
             }
             value.clear()
-            value.append_bytes(v, n)
+            value.appendBytes(v, n)
             return true
         }
     } #else if @targetIs("linux") {
-        String block = fs.read_file("/proc/self/environ")
-        return find_in_block(&block, name, value)
+        String block = fs.readFile("/proc/self/environ")
+        return findInBlock(&block, name, value)
     }
     return false
 }
 
 // WASI's argument (`args`) or environment block: NUL-terminated strings packed
 // back to back, the layout /proc/self/cmdline uses.
-fun wasi_block(bool args) -> String {
+fun wasiBlock(bool args) -> String {
     String out = String()
     #if @targetIs("wasm") {
         unsafe {
@@ -336,7 +336,7 @@ fun wasi_block(bool args) -> String {
                 rc = environ_get(ptrs, buf)
             }
             if rc == 0 {
-                out.append_bytes(buf, cast<i64>(size))
+                out.appendBytes(buf, cast<i64>(size))
             }
             @free(buf)
             @free(cast<u8*>(ptrs))

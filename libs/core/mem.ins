@@ -109,7 +109,7 @@ export fun find(u8* p, u8 value, u64 n) -> i64 {
 }
 
 // Index one past the first byte that is not value. Returns n if all bytes match.
-export fun skip_value(u8* p, u8 value, u64 n) -> u64 {
+export fun skipValue(u8* p, u8 value, u64 n) -> u64 {
     unsafe {
         u64 i = 0
         while i < n {

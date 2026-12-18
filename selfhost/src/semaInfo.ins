@@ -6,14 +6,14 @@
 // copied first (`copy()`), as the C++ copies its vectors of records, so
 // nothing one module changes reaches another.
 
-module sema_info
+module semaInfo
 
 import std::string
 import std::vec
 import ast
 import types
 
-export fun text_string(text t) -> String {
+export fun textString(text t) -> String {
     String s = String()
     s.append(t)
     return s
@@ -23,12 +23,12 @@ export fun text_string(text t) -> String {
 
 // Bytewise `a < b` (std::string ordering). Exported because Map<V> calls it
 // and generic bodies are checked in the importing module.
-export fun bytes_less(String* a, String* b) -> bool {
+export fun bytesLess(String* a, String* b) -> bool {
     i64 n = a.len()
     if b.len() < n { n = b.len() }
     for i in 0..n {
-        u8 x = a.byte_at(i)
-        u8 y = b.byte_at(i)
+        u8 x = a.byteAt(i)
+        u8 y = b.byteAt(i)
         if x != y { return x < y }
     }
     return a.len() < b.len()
@@ -51,7 +51,7 @@ export class Map<V> {
     // The index of `key`, or -1.
     fun find(text key) -> i64 {
         for i in 0..this.keys.len() {
-            String* k = this.keys.get_ptr(i)
+            String* k = this.keys.getPtr(i)
             if k.equals(key) { return i }
         }
         return 0 - 1
@@ -62,15 +62,15 @@ export class Map<V> {
     }
 
     fun key(i64 i) -> String* {
-        return this.keys.get_ptr(i)
+        return this.keys.getPtr(i)
     }
 
     fun value(i64 i) -> V {
         return this.values.get(i)
     }
 
-    fun value_ptr(i64 i) -> V* {
-        return this.values.get_ptr(i)
+    fun valuePtr(i64 i) -> V* {
+        return this.values.getPtr(i)
     }
 
     // `map[key] = value`.
@@ -80,10 +80,10 @@ export class Map<V> {
             this.values.set(at, value)
             return
         }
-        String k = text_string(key)
+        String k = textString(key)
         i64 pos = this.keys.len()
         for i in 0..this.keys.len() {
-            if bytes_less(&k, this.keys.get_ptr(i)) {
+            if bytesLess(&k, this.keys.getPtr(i)) {
                 pos = i
                 break
             }
@@ -189,7 +189,7 @@ export class StrIndex {
         }
     }
 
-    fun hash_of(text key) -> u64 {
+    fun hashOf(text key) -> u64 {
         // FNV-1a.
         u64 h = cast<u64>(1469598103934665603)
         unsafe {
@@ -204,10 +204,10 @@ export class StrIndex {
 
     fun probe(text key) -> i64 {
         u64 mask = cast<u64>(this.keys.len() - 1)
-        i64 i = cast<i64>(this.hash_of(key) & mask)
+        i64 i = cast<i64>(this.hashOf(key) & mask)
         loop {
             if !this.used.get(i) { return i }
-            String* k = this.keys.get_ptr(i)
+            String* k = this.keys.getPtr(i)
             if k.equals(key) { return i }
             i = cast<i64>((cast<u64>(i) + 1) & mask)
         }
@@ -215,10 +215,10 @@ export class StrIndex {
     }
 
     fun grow() -> void {
-        Vector<String> old_keys = this.keys.clone()
-        Vector<bool> old_used = this.used.clone()
-        Vector<i64> old_values = this.values.clone()
-        i64 n = old_keys.len() * 2
+        Vector<String> oldKeys = this.keys.clone()
+        Vector<bool> oldUsed = this.used.clone()
+        Vector<i64> oldValues = this.values.clone()
+        i64 n = oldKeys.len() * 2
         this.keys.clear()
         this.used.clear()
         this.values.clear()
@@ -227,13 +227,13 @@ export class StrIndex {
             this.used.push(false)
             this.values.push(0)
         }
-        for i in 0..old_keys.len() {
-            if !old_used.get(i) { skip }
-            String* k = old_keys.get_ptr(i)
+        for i in 0..oldKeys.len() {
+            if !oldUsed.get(i) { skip }
+            String* k = oldKeys.getPtr(i)
             i64 s = this.probe(k.cstr())
             this.keys.set(s, k.clone())
             this.used.set(s, true)
-            this.values.set(s, old_values.get(i))
+            this.values.set(s, oldValues.get(i))
         }
     }
 
@@ -242,7 +242,7 @@ export class StrIndex {
         if (this.count + 1) * 2 > this.keys.len() { this.grow() }
         i64 s = this.probe(key)
         if this.used.get(s) { return false }
-        this.keys.set(s, text_string(key))
+        this.keys.set(s, textString(key))
         this.used.set(s, true)
         this.values.set(s, value)
         this.count++
@@ -253,7 +253,7 @@ export class StrIndex {
         if (this.count + 1) * 2 > this.keys.len() { this.grow() }
         i64 s = this.probe(key)
         if !this.used.get(s) {
-            this.keys.set(s, text_string(key))
+            this.keys.set(s, textString(key))
             this.used.set(s, true)
             this.count++
         }
@@ -302,21 +302,21 @@ export class AddrMap {
     }
 
     fun grow() -> void {
-        Vector<u64> old_keys = this.keys.clone()
-        Vector<i64> old_values = this.values.clone()
-        i64 n = old_keys.len() * 2
+        Vector<u64> oldKeys = this.keys.clone()
+        Vector<i64> oldValues = this.values.clone()
+        i64 n = oldKeys.len() * 2
         this.keys.clear()
         this.values.clear()
         for i in 0..n {
             this.keys.push(0)
             this.values.push(0)
         }
-        for i in 0..old_keys.len() {
-            u64 k = old_keys.get(i)
+        for i in 0..oldKeys.len() {
+            u64 k = oldKeys.get(i)
             if k != 0 {
                 i64 s = this.probe(k)
                 this.keys.set(s, k)
-                this.values.set(s, old_values.get(i))
+                this.values.set(s, oldValues.get(i))
             }
         }
     }
@@ -345,21 +345,21 @@ export class AddrMap {
 
 // --- records ----------------------------------------------------------------------
 
-export fun no_function() -> FunctionN* {
+export fun noFunction() -> FunctionN* {
     unsafe { return cast<FunctionN*>(0) }
 }
 
-export fun is_no_function(FunctionN* f) -> bool {
+export fun isNoFunction(FunctionN* f) -> bool {
     unsafe { return cast<u64>(f) == 0 }
 }
 
-fun copy_types(Vector<Type*>* v) -> Vector<Type*> {
+fun copyTypes(Vector<Type*>* v) -> Vector<Type*> {
     Vector<Type*> out = Vector<Type*>()
     for i in 0..v.len() { out.push(v.get(i)) }
     return out
 }
 
-fun copy_strings(Vector<String>* v) -> Vector<String> {
+fun copyStrings(Vector<String>* v) -> Vector<String> {
     Vector<String> out = Vector<String>()
     for i in 0..v.len() { out.push(v.get(i)) }
     return out
@@ -368,42 +368,42 @@ fun copy_strings(Vector<String>* v) -> Vector<String> {
 export class FunctionInfo {
     String name
     String mangled
-    Vector<Type*> param_types
-    Vector<String> param_names
-    Type* return_type
-    bool is_external
-    bool is_unsafe
-    bool is_exported
-    bool is_comptime
-    bool is_generic_instance
+    Vector<Type*> paramTypes
+    Vector<String> paramNames
+    Type* returnType
+    bool isExternal
+    bool isUnsafe
+    bool isExported
+    bool isComptime
+    bool isGenericInstance
     FunctionN* decl                      // null for methods and instances
 
     constructor() {
         this.name = String()
         this.mangled = String()
-        this.param_types = Vector<Type*>()
-        this.param_names = Vector<String>()
-        this.return_type = no_type()
-        this.is_external = false
-        this.is_unsafe = false
-        this.is_exported = false
-        this.is_comptime = false
-        this.is_generic_instance = false
-        this.decl = no_function()
+        this.paramTypes = Vector<Type*>()
+        this.paramNames = Vector<String>()
+        this.returnType = noType()
+        this.isExternal = false
+        this.isUnsafe = false
+        this.isExported = false
+        this.isComptime = false
+        this.isGenericInstance = false
+        this.decl = noFunction()
     }
 
     fun copy() -> FunctionInfo* {
         FunctionInfo* out = new FunctionInfo()
         out.name = this.name.clone()
         out.mangled = this.mangled.clone()
-        out.param_types = copy_types(&this.param_types)
-        out.param_names = copy_strings(&this.param_names)
-        out.return_type = this.return_type
-        out.is_external = this.is_external
-        out.is_unsafe = this.is_unsafe
-        out.is_exported = this.is_exported
-        out.is_comptime = this.is_comptime
-        out.is_generic_instance = this.is_generic_instance
+        out.paramTypes = copyTypes(&this.paramTypes)
+        out.paramNames = copyStrings(&this.paramNames)
+        out.returnType = this.returnType
+        out.isExternal = this.isExternal
+        out.isUnsafe = this.isUnsafe
+        out.isExported = this.isExported
+        out.isComptime = this.isComptime
+        out.isGenericInstance = this.isGenericInstance
         out.decl = this.decl
         return out
     }
@@ -411,78 +411,78 @@ export class FunctionInfo {
 
 export class StructInfo {
     String name
-    Vector<String> field_names
-    Vector<Type*> field_types
+    Vector<String> fieldNames
+    Vector<Type*> fieldTypes
     bool packed
     i64 align
-    bool is_exported
+    bool isExported
 
     constructor() {
         this.name = String()
-        this.field_names = Vector<String>()
-        this.field_types = Vector<Type*>()
+        this.fieldNames = Vector<String>()
+        this.fieldTypes = Vector<Type*>()
         this.packed = false
         this.align = 0
-        this.is_exported = false
+        this.isExported = false
     }
 
     fun copy() -> StructInfo* {
         StructInfo* out = new StructInfo()
         out.name = this.name.clone()
-        out.field_names = copy_strings(&this.field_names)
-        out.field_types = copy_types(&this.field_types)
+        out.fieldNames = copyStrings(&this.fieldNames)
+        out.fieldTypes = copyTypes(&this.fieldTypes)
         out.packed = this.packed
         out.align = this.align
-        out.is_exported = this.is_exported
+        out.isExported = this.isExported
         return out
     }
 }
 
 export class ClassInfo {
     String name
-    Vector<String> field_names
-    Vector<Type*> field_types
-    Vector<String> method_names
-    String ctor_mangled
-    Vector<Type*> ctor_params
-    String dtor_mangled
-    Map<String> method_mangled
-    Map<String> operator_mangled
-    bool is_exported
-    String deref_field                   // `[deref(field)]`: a smart pointer
-    bool send_set                        // `[send(on|off)]` given
+    Vector<String> fieldNames
+    Vector<Type*> fieldTypes
+    Vector<String> methodNames
+    String ctorMangled
+    Vector<Type*> ctorParams
+    String dtorMangled
+    Map<String> methodMangled
+    Map<String> operatorMangled
+    bool isExported
+    String derefField                   // `[deref(field)]`: a smart pointer
+    bool sendSet                        // `[send(on|off)]` given
     bool send
 
     constructor() {
         this.name = String()
-        this.deref_field = String()
-        this.send_set = false
+        this.derefField = String()
+        this.sendSet = false
         this.send = false
-        this.field_names = Vector<String>()
-        this.field_types = Vector<Type*>()
-        this.method_names = Vector<String>()
-        this.ctor_mangled = String()
-        this.ctor_params = Vector<Type*>()
-        this.dtor_mangled = String()
-        this.method_mangled = Map<String>()
-        this.operator_mangled = Map<String>()
-        this.is_exported = false
+        this.fieldNames = Vector<String>()
+        this.fieldTypes = Vector<Type*>()
+        this.methodNames = Vector<String>()
+        this.ctorMangled = String()
+        this.ctorParams = Vector<Type*>()
+        this.dtorMangled = String()
+        this.methodMangled = Map<String>()
+        this.operatorMangled = Map<String>()
+        this.isExported = false
     }
 
     fun copy() -> ClassInfo* {
         ClassInfo* out = new ClassInfo()
         out.name = this.name.clone()
-        out.field_names = copy_strings(&this.field_names)
-        out.field_types = copy_types(&this.field_types)
-        out.method_names = copy_strings(&this.method_names)
-        out.ctor_mangled = this.ctor_mangled.clone()
-        out.ctor_params = copy_types(&this.ctor_params)
-        out.dtor_mangled = this.dtor_mangled.clone()
-        out.method_mangled = this.method_mangled.copy()
-        out.operator_mangled = this.operator_mangled.copy()
-        out.is_exported = this.is_exported
-        out.deref_field = this.deref_field.clone()
-        out.send_set = this.send_set
+        out.fieldNames = copyStrings(&this.fieldNames)
+        out.fieldTypes = copyTypes(&this.fieldTypes)
+        out.methodNames = copyStrings(&this.methodNames)
+        out.ctorMangled = this.ctorMangled.clone()
+        out.ctorParams = copyTypes(&this.ctorParams)
+        out.dtorMangled = this.dtorMangled.clone()
+        out.methodMangled = this.methodMangled.copy()
+        out.operatorMangled = this.operatorMangled.copy()
+        out.isExported = this.isExported
+        out.derefField = this.derefField.clone()
+        out.sendSet = this.sendSet
         out.send = this.send
         return out
     }
@@ -492,13 +492,13 @@ export class EnumInfo {
     String name
     Type* underlying
     Map<i64> variants
-    bool is_exported
+    bool isExported
 
     constructor() {
         this.name = String()
-        this.underlying = no_type()
+        this.underlying = noType()
         this.variants = Map<i64>()
-        this.is_exported = false
+        this.isExported = false
     }
 
     fun copy() -> EnumInfo* {
@@ -506,7 +506,7 @@ export class EnumInfo {
         out.name = this.name.clone()
         out.underlying = this.underlying
         out.variants = this.variants.copy()
-        out.is_exported = this.is_exported
+        out.isExported = this.isExported
         return out
     }
 }
@@ -514,26 +514,26 @@ export class EnumInfo {
 export class GlobalInfo {
     String name
     Type* ty
-    bool is_const
-    bool is_exported
+    bool isConst
+    bool isExported
     // Declared in an imported module, which owns (and emits) the storage.
-    bool is_imported
+    bool isImported
 
     constructor() {
         this.name = String()
-        this.ty = no_type()
-        this.is_const = false
-        this.is_exported = false
-        this.is_imported = false
+        this.ty = noType()
+        this.isConst = false
+        this.isExported = false
+        this.isImported = false
     }
 
     fun copy() -> GlobalInfo* {
         GlobalInfo* out = new GlobalInfo()
         out.name = this.name.clone()
         out.ty = this.ty
-        out.is_const = this.is_const
-        out.is_exported = this.is_exported
-        out.is_imported = this.is_imported
+        out.isConst = this.isConst
+        out.isExported = this.isExported
+        out.isImported = this.isImported
         return out
     }
 }
@@ -555,12 +555,12 @@ export class SumVariant {
 export class SumTypeInfo {
     String name
     Vector<SumVariant*> variants
-    bool is_exported
+    bool isExported
 
     constructor() {
         this.name = String()
         this.variants = Vector<SumVariant*>()
-        this.is_exported = false
+        this.isExported = false
     }
 
     fun copy() -> SumTypeInfo* {
@@ -571,136 +571,136 @@ export class SumTypeInfo {
             SumVariant* c = new SumVariant()
             c.name = v.name.clone()
             c.tag = v.tag
-            c.payload = copy_types(&v.payload)
+            c.payload = copyTypes(&v.payload)
             out.variants.push(c)
         }
-        out.is_exported = this.is_exported
+        out.isExported = this.isExported
         return out
     }
 }
 
 export class GenericInstantiation {
-    String template_name
-    FunctionN* template_decl
-    Vector<String> type_args
+    String templateName
+    FunctionN* templateDecl
+    Vector<String> typeArgs
     String mangled
-    Vector<Type*> param_types
-    Vector<String> param_names
-    Type* return_type
+    Vector<Type*> paramTypes
+    Vector<String> paramNames
+    Type* returnType
     FunctionN* decl                      // this instance's own copy
 
     constructor() {
-        this.template_name = String()
-        this.template_decl = no_function()
-        this.type_args = Vector<String>()
+        this.templateName = String()
+        this.templateDecl = noFunction()
+        this.typeArgs = Vector<String>()
         this.mangled = String()
-        this.param_types = Vector<Type*>()
-        this.param_names = Vector<String>()
-        this.return_type = no_type()
-        this.decl = no_function()
+        this.paramTypes = Vector<Type*>()
+        this.paramNames = Vector<String>()
+        this.returnType = noType()
+        this.decl = noFunction()
     }
 }
 
 export class GenericClassInstantiation {
     String mangled
-    ClassN* template_decl
-    Vector<String> type_args
+    ClassN* templateDecl
+    Vector<String> typeArgs
     Vector<Method*> methods              // this instance's own copies
 
     constructor(ClassN* tmpl) {
         this.mangled = String()
-        this.template_decl = tmpl
-        this.type_args = Vector<String>()
+        this.templateDecl = tmpl
+        this.typeArgs = Vector<String>()
         this.methods = Vector<Method*>()
     }
 }
 
 export class SemaResult {
-    String module_name
+    String moduleName
     Vector<FunctionInfo*> functions
     Vector<StructInfo*> structs
     Vector<ClassInfo*> classes
     Vector<EnumInfo*> enums
-    Vector<SumTypeInfo*> sum_types
+    Vector<SumTypeInfo*> sumTypes
     Vector<GlobalInfo*> globals
     Vector<GenericInstantiation*> instantiations
-    Vector<GenericClassInstantiation*> class_instantiations
+    Vector<GenericClassInstantiation*> classInstantiations
     // Generic templates this module declares (only exported ones propagate).
-    Vector<ClassN*> class_templates
-    Vector<FunctionN*> function_templates
-    Vector<String> exported_alias_names
-    Vector<String> exported_alias_targets
+    Vector<ClassN*> classTemplates
+    Vector<FunctionN*> functionTemplates
+    Vector<String> exportedAliasNames
+    Vector<String> exportedAliasTargets
 
     // Per node (by address): its type, the symbol a call binds to, the type
     // `.insize` / `.inalign` measures, and comptime call sites.
-    AddrMap expr_types                   // -> index into `type_pool`
-    AddrMap call_targets                 // -> index into `strings`
-    AddrMap insize_types
-    AddrMap inalign_types
-    AddrMap comptime_calls
-    Vector<Type*> type_pool
+    AddrMap exprTypes                   // -> index into `typePool`
+    AddrMap callTargets                 // -> index into `strings`
+    AddrMap insizeTypes
+    AddrMap inalignTypes
+    AddrMap comptimeCalls
+    Vector<Type*> typePool
     Vector<String> strings
 
     constructor() {
-        this.module_name = String()
+        this.moduleName = String()
         this.functions = Vector<FunctionInfo*>()
         this.structs = Vector<StructInfo*>()
         this.classes = Vector<ClassInfo*>()
         this.enums = Vector<EnumInfo*>()
-        this.sum_types = Vector<SumTypeInfo*>()
+        this.sumTypes = Vector<SumTypeInfo*>()
         this.globals = Vector<GlobalInfo*>()
         this.instantiations = Vector<GenericInstantiation*>()
-        this.class_instantiations = Vector<GenericClassInstantiation*>()
-        this.class_templates = Vector<ClassN*>()
-        this.function_templates = Vector<FunctionN*>()
-        this.exported_alias_names = Vector<String>()
-        this.exported_alias_targets = Vector<String>()
-        this.expr_types = AddrMap()
-        this.call_targets = AddrMap()
-        this.insize_types = AddrMap()
-        this.inalign_types = AddrMap()
-        this.comptime_calls = AddrMap()
-        this.type_pool = Vector<Type*>()
+        this.classInstantiations = Vector<GenericClassInstantiation*>()
+        this.classTemplates = Vector<ClassN*>()
+        this.functionTemplates = Vector<FunctionN*>()
+        this.exportedAliasNames = Vector<String>()
+        this.exportedAliasTargets = Vector<String>()
+        this.exprTypes = AddrMap()
+        this.callTargets = AddrMap()
+        this.insizeTypes = AddrMap()
+        this.inalignTypes = AddrMap()
+        this.comptimeCalls = AddrMap()
+        this.typePool = Vector<Type*>()
         this.strings = Vector<String>()
     }
 
-    fun set_type(u64 node, Type* t) -> void {
-        this.type_pool.push(t)
-        this.expr_types.set(node, this.type_pool.len() - 1)
+    fun setType(u64 node, Type* t) -> void {
+        this.typePool.push(t)
+        this.exprTypes.set(node, this.typePool.len() - 1)
     }
 
-    fun type_of(u64 node) -> Type* {
-        i64 i = this.expr_types.get(node, 0 - 1)
-        if i < 0 { return no_type() }
-        return this.type_pool.get(i)
+    fun typeOf(u64 node) -> Type* {
+        i64 i = this.exprTypes.get(node, 0 - 1)
+        if i < 0 { return noType() }
+        return this.typePool.get(i)
     }
 
-    fun set_call_target(u64 node, text symbol) -> void {
-        this.strings.push(text_string(symbol))
-        this.call_targets.set(node, this.strings.len() - 1)
+    fun setCallTarget(u64 node, text symbol) -> void {
+        this.strings.push(textString(symbol))
+        this.callTargets.set(node, this.strings.len() - 1)
     }
 
     // Empty when the node has none.
-    fun call_target(u64 node) -> String {
-        i64 i = this.call_targets.get(node, 0 - 1)
+    fun callTarget(u64 node) -> String {
+        i64 i = this.callTargets.get(node, 0 - 1)
         if i < 0 { return String() }
         return this.strings.get(i)
     }
 
-    fun set_insize(u64 node, Type* t) -> void {
-        this.type_pool.push(t)
-        this.insize_types.set(node, this.type_pool.len() - 1)
+    fun setInsize(u64 node, Type* t) -> void {
+        this.typePool.push(t)
+        this.insizeTypes.set(node, this.typePool.len() - 1)
     }
 
-    fun set_inalign(u64 node, Type* t) -> void {
-        this.type_pool.push(t)
-        this.inalign_types.set(node, this.type_pool.len() - 1)
+    fun setInalign(u64 node, Type* t) -> void {
+        this.typePool.push(t)
+        this.inalignTypes.set(node, this.typePool.len() - 1)
     }
 
-    fun table_type(AddrMap* m, u64 node) -> Type* {
+    fun tableType(AddrMap* m, u64 node) -> Type* {
         i64 i = m.get(node, 0 - 1)
-        if i < 0 { return no_type() }
-        return this.type_pool.get(i)
+        if i < 0 { return noType() }
+        return this.typePool.get(i)
     }
 }
 
@@ -708,56 +708,56 @@ export class SemaResult {
 
 // A module's function: `module.name`, except in `main` (or a module without a
 // name). `.` cannot occur in an identifier, so this cannot collide.
-export fun mangle_function(text module_name, text name) -> String {
-    String m = text_string(module_name)
+export fun mangleFunction(text moduleName, text name) -> String {
+    String m = textString(moduleName)
     String out = String()
     if m.len() == 0 || m.equals("main") {
         out.append(name)
         return out
     }
-    out.append(module_name)
+    out.append(moduleName)
     out.push('.')
     out.append(name)
     return out
 }
 
-export fun operator_mangle_name(text symbol) -> String {
-    String s = text_string(symbol)
-    if s.equals("+") { return text_string("add") }
-    if s.equals("-") { return text_string("sub") }
-    if s.equals("*") { return text_string("mul") }
-    if s.equals("/") { return text_string("div") }
-    if s.equals("%") { return text_string("rem") }
-    if s.equals("==") { return text_string("eq") }
-    if s.equals("!=") { return text_string("neq") }
-    if s.equals("<") { return text_string("lt") }
-    if s.equals(">") { return text_string("gt") }
-    if s.equals("<=") { return text_string("le") }
-    if s.equals(">=") { return text_string("ge") }
-    if s.equals("&") { return text_string("and") }
-    if s.equals("|") { return text_string("or") }
-    if s.equals("^") { return text_string("xor") }
-    if s.equals("<<") { return text_string("shl") }
-    if s.equals(">>") { return text_string("shr") }
-    if s.equals("[]") { return text_string("index") }
+export fun operatorMangleName(text symbol) -> String {
+    String s = textString(symbol)
+    if s.equals("+") { return textString("add") }
+    if s.equals("-") { return textString("sub") }
+    if s.equals("*") { return textString("mul") }
+    if s.equals("/") { return textString("div") }
+    if s.equals("%") { return textString("rem") }
+    if s.equals("==") { return textString("eq") }
+    if s.equals("!=") { return textString("neq") }
+    if s.equals("<") { return textString("lt") }
+    if s.equals(">") { return textString("gt") }
+    if s.equals("<=") { return textString("le") }
+    if s.equals(">=") { return textString("ge") }
+    if s.equals("&") { return textString("and") }
+    if s.equals("|") { return textString("or") }
+    if s.equals("^") { return textString("xor") }
+    if s.equals("<<") { return textString("shl") }
+    if s.equals(">>") { return textString("shr") }
+    if s.equals("[]") { return textString("index") }
     return s
 }
 
-export fun mangle_class_member(text class_name, text member, bool is_ctor, bool is_operator,
-                               text operator_symbol, Vector<String>* param_types) -> String {
-    String out = text_string(class_name)
-    if is_ctor {
+export fun mangleClassMember(text className, text member, bool isCtor, bool isOperator,
+                               text operatorSymbol, Vector<String>* paramTypes) -> String {
+    String out = textString(className)
+    if isCtor {
         out.append("_constructor")
-        for i in 0..param_types.len() {
+        for i in 0..paramTypes.len() {
             out.push('_')
-            String* p = param_types.get_ptr(i)
+            String* p = paramTypes.getPtr(i)
             out.append(p.cstr())
         }
         return out
     }
-    if is_operator {
+    if isOperator {
         out.append("_operator_")
-        String op = operator_mangle_name(operator_symbol)
+        String op = operatorMangleName(operatorSymbol)
         out.append(op.cstr())
         return out
     }
@@ -766,13 +766,13 @@ export fun mangle_class_member(text class_name, text member, bool is_ctor, bool 
     return out
 }
 
-export fun mangle_generic_instance(text template_name, Vector<String>* type_args) -> String {
-    String out = text_string(template_name)
-    for i in 0..type_args.len() {
+export fun mangleGenericInstance(text templateName, Vector<String>* typeArgs) -> String {
+    String out = textString(templateName)
+    for i in 0..typeArgs.len() {
         out.push('_')
-        String* arg = type_args.get_ptr(i)
+        String* arg = typeArgs.getPtr(i)
         for j in 0..arg.len() {
-            u8 ch = arg.byte_at(j)
+            u8 ch = arg.byteAt(j)
             if ch == '*' {
                 out.append("ptr")
             } else if ch == '[' || ch == ']' || ch == ' ' {

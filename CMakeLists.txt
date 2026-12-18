@@ -146,6 +146,7 @@ add_library(InstySema STATIC
     src/sema/declarations.cpp
     src/sema/typecheck.cpp
     src/sema/optional.cpp
+    src/sema/naming.cpp
     src/sema/diagnostics.cpp
 
     include/sema/sema.hpp
@@ -196,6 +197,7 @@ if(INSTY_BUILD_BACKEND)
         src/backend/pe_writer.cpp
         src/backend/macho_writer.cpp
     src/backend/const_eval.cpp
+    src/backend/global_init.cpp
     src/backend/comptime_vm.cpp
     src/backend/asm_block.cpp
     src/backend/wasm_writer.cpp
@@ -382,8 +384,8 @@ if(INSTY_BUILD_TESTS)
                     -DINSTY=$<TARGET_FILE:insty>
                     -DLLD=${INSTY_LLD_LINK}
                     -DOBJDIR=${CMAKE_CURRENT_BINARY_DIR}/comdat_objs
-                    -DSRC_A=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/comdat_a.ins
-                    -DSRC_B=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/comdat_b.ins
+                    -DSRC_A=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/comdatA.ins
+                    -DSRC_B=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/comdatB.ins
                     -DSRC_MAIN=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/comdat_main.ins
                     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/backend_comdat_link.cmake
             )

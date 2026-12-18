@@ -110,23 +110,23 @@ fun [comptime(on)] f3(i64 p0) -> i64 {
 fun main() -> i32 {
     u64 x0 = 0x0000000000000005
     if cast<u64>(f3(5)) != x0 { return 1 }
-    i64 a0_0 = 5
-    i64 r0 = f3(a0_0)
+    i64 a0N0 = 5
+    i64 r0 = f3(a0N0)
     if cast<u64>(r0) != x0 { return 2 }
     u64 x1 = 0xffffffffffffffff
     if cast<u64>(f3((0 - 1))) != x1 { return 3 }
-    i64 a1_0 = (0 - 1)
-    i64 r1 = f3(a1_0)
+    i64 a1N0 = (0 - 1)
+    i64 r1 = f3(a1N0)
     if cast<u64>(r1) != x1 { return 4 }
     u64 x2 = 0xffffffffffffffff
     if cast<u64>(f3((0 - 1))) != x2 { return 5 }
-    i64 a2_0 = (0 - 1)
-    i64 r2 = f3(a2_0)
+    i64 a2N0 = (0 - 1)
+    i64 r2 = f3(a2N0)
     if cast<u64>(r2) != x2 { return 6 }
     u64 x3 = 0x0000000000000005
     if cast<u64>(f3(5)) != x3 { return 7 }
-    i64 a3_0 = 5
-    i64 r3 = f3(a3_0)
+    i64 a3N0 = 5
+    i64 r3 = f3(a3N0)
     if cast<u64>(r3) != x3 { return 8 }
     return 42
 }

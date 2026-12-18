@@ -53,6 +53,7 @@ void Checker::popScope() {
 bool Checker::declareLocal(const std::string& name, Types::TypeRef type,
                            const AST::ExprAST* at) {
     if (scopes_.empty()) pushScope();
+    if (at) checkName(name, "the name", at);
     auto& cur = scopes_.back().vars;
     if (cur.find(name) != cur.end()) {
         emit("E2003", "duplicate declaration of '" + name + "'", at,

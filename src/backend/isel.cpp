@@ -5466,7 +5466,7 @@ VReg InstructionSelector::selBuiltinCall(const AST::BuiltinCallExpr& call) {
             fail("selector: @embedFile requires a string literal path");
             return kInvalidVReg;
         }
-        std::string filePath = lit->value;
+        std::string filePath = call.embedFileFor(lit->value);
         std::ifstream in(filePath, std::ios::binary);
         if (!in.is_open()) {
             fail("selector: @embedFile could not open '" + filePath + "'");
@@ -5487,7 +5487,7 @@ VReg InstructionSelector::selBuiltinCall(const AST::BuiltinCallExpr& call) {
             fail("selector: @embedBytes requires a string literal path");
             return kInvalidVReg;
         }
-        std::string filePath = lit->value;
+        std::string filePath = call.embedFileFor(lit->value);
         std::ifstream in(filePath, std::ios::binary);
         if (!in.is_open()) {
             fail("selector: @embedBytes could not open '" + filePath + "'");

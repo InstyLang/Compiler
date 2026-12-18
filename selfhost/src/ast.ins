@@ -35,7 +35,7 @@ export class Arena {
     }
 
     fun at(i64 i) -> u8 {
-        return this.bytes.byte_at(i)
+        return this.bytes.byteAt(i)
     }
 
     fun push(u8 b) -> void {
@@ -46,12 +46,12 @@ export class Arena {
     fun add(u8[] b) -> Str {
         i64 off = this.bytes.len()
         unsafe {
-            this.bytes.append_bytes(b.ptr, b.len)
+            this.bytes.appendBytes(b.ptr, b.len)
         }
         return Str{ off: off, len: b.len }
     }
 
-    fun add_text(text t) -> Str {
+    fun addText(text t) -> Str {
         i64 off = this.bytes.len()
         this.bytes.append(t)
         return Str{ off: off, len: this.bytes.len() - off }
@@ -62,7 +62,7 @@ export class Arena {
     fun copy(Str s) -> String {
         String out = String()
         for i in 0..s.len {
-            out.push(this.bytes.byte_at(s.off + i))
+            out.push(this.bytes.byteAt(s.off + i))
         }
         return out
     }
@@ -71,7 +71,7 @@ export class Arena {
         for i in 0..s.len {
             u8 c
             unsafe { c = t[i] }
-            if c == 0 || c != this.bytes.byte_at(s.off + i) { return false }
+            if c == 0 || c != this.bytes.byteAt(s.off + i) { return false }
         }
         u8 tail
         unsafe { tail = t[s.len] }
@@ -80,16 +80,16 @@ export class Arena {
 
     fun first(Str s) -> u8 {
         if s.len == 0 { return 0 }
-        return this.bytes.byte_at(s.off)
+        return this.bytes.byteAt(s.off)
     }
 
     fun last(Str s) -> u8 {
         if s.len == 0 { return 0 }
-        return this.bytes.byte_at(s.off + s.len - 1)
+        return this.bytes.byteAt(s.off + s.len - 1)
     }
 }
 
-export fun no_str() -> Str {
+export fun noStr() -> Str {
     return Str{ off: 0, len: 0 }
 }
 
@@ -106,7 +106,7 @@ export struct Range {
     i64 ec
 }
 
-export fun no_range() -> Range {
+export fun noRange() -> Range {
     return Range{ so: 0 - 1, eo: 0 - 1, sl: 0, sc: 0, el: 0, ec: 0 }
 }
 
@@ -115,7 +115,7 @@ export fun no_range() -> Range {
 export struct Param {
     Str name
     Str ty
-    bool is_volatile
+    bool isVolatile
 }
 
 export struct Attr {
@@ -129,7 +129,7 @@ export struct Field {
 }
 
 export struct Binding {
-    Str type_hint
+    Str typeHint
     Str name
 }
 
@@ -187,7 +187,7 @@ export enum Node {
     Optional(OptionalN*)
 }
 
-export fun is_none(Node n) -> bool {
+export fun isNone(Node n) -> bool {
     switch n {
         NoNode => return true
         _ => return false
@@ -199,39 +199,39 @@ export fun is_none(Node n) -> bool {
 
 export class RangeN {
     Range range
-    constructor() { this.range = no_range() }
+    constructor() { this.range = noRange() }
 }
 
 export class ProgramN {
     Range range
-    Str module_name
+    Str moduleName
     Vector<Str> imports
     // `import a::b as x`: x -> "a::b", the last binding of an alias winning.
-    Vector<Str> alias_names
-    Vector<Str> alias_modules
+    Vector<Str> aliasNames
+    Vector<Str> aliasModules
     Vector<Node> body
     constructor() {
-        this.range = no_range()
-        this.module_name = no_str()
+        this.range = noRange()
+        this.moduleName = noStr()
         this.imports = Vector<Str>()
-        this.alias_names = Vector<Str>()
-        this.alias_modules = Vector<Str>()
+        this.aliasNames = Vector<Str>()
+        this.aliasModules = Vector<Str>()
         this.body = Vector<Node>()
     }
 }
 
 export class ImportN {
     Range range
-    Str module_name
+    Str moduleName
     Str alias
     Vector<Str> symbols
-    bool is_wildcard
+    bool isWildcard
     constructor() {
-        this.range = no_range()
-        this.module_name = no_str()
-        this.alias = no_str()
+        this.range = noRange()
+        this.moduleName = noStr()
+        this.alias = noStr()
         this.symbols = Vector<Str>()
-        this.is_wildcard = false
+        this.isWildcard = false
     }
 }
 
@@ -239,49 +239,49 @@ export class FunctionN {
     Range range
     Str name
     Vector<Param> params
-    Str return_type
-    Vector<Str> generic_params
+    Str returnType
+    Vector<Str> genericParams
     Vector<Attr> attrs
     Vector<Node> body
-    bool has_body
-    bool is_extern
-    bool is_exported
-    bool is_comptime
+    bool hasBody
+    bool isExtern
+    bool isExported
+    bool isComptime
     constructor() {
-        this.range = no_range()
-        this.name = no_str()
+        this.range = noRange()
+        this.name = noStr()
         this.params = Vector<Param>()
-        this.return_type = no_str()
-        this.generic_params = Vector<Str>()
+        this.returnType = noStr()
+        this.genericParams = Vector<Str>()
         this.attrs = Vector<Attr>()
         this.body = Vector<Node>()
-        this.has_body = true
-        this.is_extern = false
-        this.is_exported = false
-        this.is_comptime = false
+        this.hasBody = true
+        this.isExtern = false
+        this.isExported = false
+        this.isComptime = false
     }
 }
 
 export class VarDeclN {
     Range range
     Str identifier
-    Str type_hint
+    Str typeHint
     Node init
-    Vector<Node> ctor_args
-    bool is_const
-    bool is_array
-    i64 array_size
-    bool is_exported
+    Vector<Node> ctorArgs
+    bool isConst
+    bool isArray
+    i64 arraySize
+    bool isExported
     constructor() {
-        this.range = no_range()
-        this.identifier = no_str()
-        this.type_hint = no_str()
+        this.range = noRange()
+        this.identifier = noStr()
+        this.typeHint = noStr()
         this.init = Node.NoNode
-        this.ctor_args = Vector<Node>()
-        this.is_const = false
-        this.is_array = false
-        this.array_size = 0
-        this.is_exported = false
+        this.ctorArgs = Vector<Node>()
+        this.isConst = false
+        this.isArray = false
+        this.arraySize = 0
+        this.isExported = false
     }
 }
 
@@ -291,7 +291,7 @@ export class AssignN {
     Node value
     bool initializes
     constructor() {
-        this.range = no_range()
+        this.range = noRange()
         this.target = Node.NoNode
         this.value = Node.NoNode
         this.initializes = false
@@ -301,13 +301,13 @@ export class AssignN {
 export class IfN {
     Range range
     Node cond
-    Vector<Node> then_body
-    Vector<Node> else_body
+    Vector<Node> thenBody
+    Vector<Node> elseBody
     constructor() {
-        this.range = no_range()
+        this.range = noRange()
         this.cond = Node.NoNode
-        this.then_body = Vector<Node>()
-        this.else_body = Vector<Node>()
+        this.thenBody = Vector<Node>()
+        this.elseBody = Vector<Node>()
     }
 }
 
@@ -317,7 +317,7 @@ export class CondBodyN {
     Node cond
     Vector<Node> body
     constructor() {
-        this.range = no_range()
+        this.range = noRange()
         this.cond = Node.NoNode
         this.body = Vector<Node>()
     }
@@ -329,7 +329,7 @@ export class BodyN {
     Vector<Node> body
     bool unchecked      // an `unchecked { }` block (Unsafe only)
     constructor() {
-        this.range = no_range()
+        this.range = noRange()
         this.body = Vector<Node>()
         this.unchecked = false
     }
@@ -337,19 +337,19 @@ export class BodyN {
 
 export class ForN {
     Range range
-    Str var_name
-    bool is_range
+    Str varName
+    bool isRange
     Node iterable
-    Node range_start
-    Node range_end
+    Node rangeStart
+    Node rangeEnd
     Vector<Node> body
     constructor() {
-        this.range = no_range()
-        this.var_name = no_str()
-        this.is_range = false
+        this.range = noRange()
+        this.varName = noStr()
+        this.isRange = false
         this.iterable = Node.NoNode
-        this.range_start = Node.NoNode
-        this.range_end = Node.NoNode
+        this.rangeStart = Node.NoNode
+        this.rangeEnd = Node.NoNode
         this.body = Vector<Node>()
     }
 }
@@ -359,13 +359,13 @@ export class Arm {
     Vector<Str> alternatives
     Vector<Str> bindings
     Vector<Node> body
-    bool is_default
+    bool isDefault
     constructor() {
-        this.variant = no_str()
+        this.variant = noStr()
         this.alternatives = Vector<Str>()
         this.bindings = Vector<Str>()
         this.body = Vector<Node>()
-        this.is_default = false
+        this.isDefault = false
     }
 }
 
@@ -374,7 +374,7 @@ export class SwitchN {
     Node subject
     Vector<Arm*> arms
     constructor() {
-        this.range = no_range()
+        this.range = noRange()
         this.subject = Node.NoNode
         this.arms = Vector<Arm*>()
     }
@@ -384,7 +384,7 @@ export class ReturnN {
     Range range
     Node value
     constructor() {
-        this.range = no_range()
+        this.range = noRange()
         this.value = Node.NoNode
     }
 }
@@ -394,9 +394,9 @@ export class IntN {
     u128 value
     Str raw
     constructor() {
-        this.range = no_range()
+        this.range = noRange()
         this.value = 0
-        this.raw = no_str()
+        this.raw = noStr()
     }
 }
 
@@ -405,9 +405,9 @@ export class FloatN {
     f64 value
     Str raw
     constructor() {
-        this.range = no_range()
+        this.range = noRange()
         this.value = 0.0
-        this.raw = no_str()
+        this.raw = noStr()
     }
 }
 
@@ -415,7 +415,7 @@ export class BoolN {
     Range range
     bool value
     constructor() {
-        this.range = no_range()
+        this.range = noRange()
         this.value = false
     }
 }
@@ -423,19 +423,19 @@ export class BoolN {
 export class StringN {
     Range range
     Str value
-    bool has_interpolation
-    bool is_raw
-    bool is_byte
-    Vector<Str> literal_parts
-    Vector<Node> expr_parts
+    bool hasInterpolation
+    bool isRaw
+    bool isByte
+    Vector<Str> literalParts
+    Vector<Node> exprParts
     constructor() {
-        this.range = no_range()
-        this.value = no_str()
-        this.has_interpolation = false
-        this.is_raw = false
-        this.is_byte = false
-        this.literal_parts = Vector<Str>()
-        this.expr_parts = Vector<Node>()
+        this.range = noRange()
+        this.value = noStr()
+        this.hasInterpolation = false
+        this.isRaw = false
+        this.isByte = false
+        this.literalParts = Vector<Str>()
+        this.exprParts = Vector<Node>()
     }
 }
 
@@ -443,8 +443,8 @@ export class IdentN {
     Range range
     Str name
     constructor() {
-        this.range = no_range()
-        this.name = no_str()
+        this.range = noRange()
+        this.name = noStr()
     }
 }
 
@@ -453,8 +453,8 @@ export class UnaryN {
     Str op
     Node operand
     constructor() {
-        this.range = no_range()
-        this.op = no_str()
+        this.range = noRange()
+        this.op = noStr()
         this.operand = Node.NoNode
     }
 }
@@ -466,8 +466,8 @@ export class BinaryN {
     Node lhs
     Node rhs
     constructor() {
-        this.range = no_range()
-        this.op = no_str()
+        this.range = noRange()
+        this.op = noStr()
         this.lhs = Node.NoNode
         this.rhs = Node.NoNode
     }
@@ -477,12 +477,12 @@ export class CallN {
     Range range
     Node callee
     Vector<Node> args
-    Vector<Str> generic_args
+    Vector<Str> genericArgs
     constructor() {
-        this.range = no_range()
+        this.range = noRange()
         this.callee = Node.NoNode
         this.args = Vector<Node>()
-        this.generic_args = Vector<Str>()
+        this.genericArgs = Vector<Str>()
     }
 }
 
@@ -490,25 +490,25 @@ export class BuiltinN {
     Range range
     Str name
     Vector<Node> args
-    Vector<Str> generic_args
+    Vector<Str> genericArgs
     // Set by sema: what @clone/@take/@place lowers to (the backend emits it).
     Node lowered
     constructor() {
-        this.range = no_range()
-        this.name = no_str()
+        this.range = noRange()
+        this.name = noStr()
         this.args = Vector<Node>()
-        this.generic_args = Vector<Str>()
+        this.genericArgs = Vector<Str>()
         this.lowered = Node.NoNode
     }
 }
 
 export class CastN {
     Range range
-    Str target_type
+    Str targetType
     Node expr
     constructor() {
-        this.range = no_range()
-        this.target_type = no_str()
+        this.range = noRange()
+        this.targetType = noStr()
         this.expr = Node.NoNode
     }
 }
@@ -517,19 +517,19 @@ export class CastN {
 export class OperandN {
     Range range
     Node operand
-    Vector<Str> generic_args   // `&f<T>` (AddrOf only)
+    Vector<Str> genericArgs   // `&f<T>` (AddrOf only)
     // Set by sema: a Deref reading an `inout` parameter, an AddrOf passing a
     // variable as one, and the instance `&f<T>` names.
-    bool via_inout
-    bool for_inout
-    Str instance_symbol
+    bool viaInout
+    bool forInout
+    Str instanceSymbol
     constructor() {
-        this.range = no_range()
+        this.range = noRange()
         this.operand = Node.NoNode
-        this.generic_args = Vector<Str>()
-        this.via_inout = false
-        this.for_inout = false
-        this.instance_symbol = no_str()
+        this.genericArgs = Vector<Str>()
+        this.viaInout = false
+        this.forInout = false
+        this.instanceSymbol = noStr()
     }
 }
 
@@ -541,11 +541,11 @@ export class OptionalN {
     Node body
     Str binder
     constructor() {
-        this.range = no_range()
-        this.op = no_str()
+        this.range = noRange()
+        this.op = noStr()
         this.subject = Node.NoNode
         this.body = Node.NoNode
-        this.binder = no_str()
+        this.binder = noStr()
     }
 }
 
@@ -554,17 +554,17 @@ export class MemberN {
     Node object
     Node property
     bool computed
-    bool is_scope
+    bool isScope
     // Set by sema: 1 a smart-cast read, 2 `!!` (both the payload `__val`),
     // 3 the `__has` flag of an optional.
-    i64 optional_part
+    i64 optionalPart
     constructor() {
-        this.range = no_range()
+        this.range = noRange()
         this.object = Node.NoNode
         this.property = Node.NoNode
         this.computed = false
-        this.is_scope = false
-        this.optional_part = 0
+        this.isScope = false
+        this.optionalPart = 0
     }
 }
 
@@ -574,7 +574,7 @@ export class SliceN {
     Node start
     Node end
     constructor() {
-        this.range = no_range()
+        this.range = noRange()
         this.object = Node.NoNode
         this.start = Node.NoNode
         this.end = Node.NoNode
@@ -586,7 +586,7 @@ export class ListN {
     Range range
     Vector<Node> elements
     constructor() {
-        this.range = no_range()
+        this.range = noRange()
         this.elements = Vector<Node>()
     }
 }
@@ -596,8 +596,8 @@ export class PropN {
     Str key
     Node value
     constructor() {
-        this.range = no_range()
-        this.key = no_str()
+        this.range = noRange()
+        this.key = noStr()
         this.value = Node.NoNode
     }
 }
@@ -609,47 +609,47 @@ export struct FieldValue {
 
 export class StructLitN {
     Range range
-    Str type_name
+    Str typeName
     Vector<FieldValue> fields
     constructor() {
-        this.range = no_range()
-        this.type_name = no_str()
+        this.range = noRange()
+        this.typeName = noStr()
         this.fields = Vector<FieldValue>()
     }
 }
 
 export class NewN {
     Range range
-    Str type_name
+    Str typeName
     Node initializer
-    Node array_size
+    Node arraySize
     Vector<Node> args
     constructor() {
-        this.range = no_range()
-        this.type_name = no_str()
+        this.range = noRange()
+        this.typeName = noStr()
         this.initializer = Node.NoNode
-        this.array_size = Node.NoNode
+        this.arraySize = Node.NoNode
         this.args = Vector<Node>()
     }
 }
 
 export class AsmN {
     Range range
-    Str template_string
+    Str templateString
     Str constraints
-    Str return_type
+    Str returnType
     Vector<Node> inputs
-    bool is_block
-    Str raw_body
+    bool isBlock
+    Str rawBody
     Vector<Attr> attrs
     constructor() {
-        this.range = no_range()
-        this.template_string = no_str()
-        this.constraints = no_str()
-        this.return_type = no_str()
+        this.range = noRange()
+        this.templateString = noStr()
+        this.constraints = noStr()
+        this.returnType = noStr()
         this.inputs = Vector<Node>()
-        this.is_block = false
-        this.raw_body = no_str()
+        this.isBlock = false
+        this.rawBody = noStr()
         this.attrs = Vector<Attr>()
     }
 }
@@ -659,50 +659,50 @@ export class LambdaN {
     Str name
     FunctionN* function
     // Set by sema: the enclosing locals it captures, its environment struct,
-    // and whether its value is a closure (it captures, or `force_closure`: it
+    // and whether its value is a closure (it captures, or `forceClosure`: it
     // initializes a closure<...>).
     Vector<Str> captures
-    Str env_struct_name
-    bool force_closure
-    bool is_closure
+    Str envStructName
+    bool forceClosure
+    bool isClosure
     constructor(FunctionN* f) {
-        this.range = no_range()
-        this.name = no_str()
+        this.range = noRange()
+        this.name = noStr()
         this.function = f
         this.captures = Vector<Str>()
-        this.env_struct_name = no_str()
-        this.force_closure = false
-        this.is_closure = false
+        this.envStructName = noStr()
+        this.forceClosure = false
+        this.isClosure = false
     }
 }
 
 export class StructN {
     Range range
     Str name
-    Vector<Str> generic_params
+    Vector<Str> genericParams
     Vector<Attr> attrs
     Vector<Field> fields
-    bool is_exported
+    bool isExported
     constructor() {
-        this.range = no_range()
-        this.name = no_str()
-        this.generic_params = Vector<Str>()
+        this.range = noRange()
+        this.name = noStr()
+        this.genericParams = Vector<Str>()
         this.attrs = Vector<Attr>()
         this.fields = Vector<Field>()
-        this.is_exported = false
+        this.isExported = false
     }
 }
 
 export class Variant {
     Str name
     i64 value
-    bool has_explicit_value
-    Vector<Str> payload_types
+    bool hasExplicitValue
+    Vector<Str> payloadTypes
     constructor() {
-        this.name = no_str()
+        this.name = noStr()
         this.value = 0
-        this.has_explicit_value = false
-        this.payload_types = Vector<Str>()
+        this.hasExplicitValue = false
+        this.payloadTypes = Vector<Str>()
     }
 }
 
@@ -711,37 +711,37 @@ export class EnumN {
     Str name
     Str underlying
     Vector<Variant*> variants
-    bool is_exported
+    bool isExported
     constructor() {
-        this.range = no_range()
-        this.name = no_str()
-        this.underlying = no_str()
+        this.range = noRange()
+        this.name = noStr()
+        this.underlying = noStr()
         this.variants = Vector<Variant*>()
-        this.is_exported = false
+        this.isExported = false
     }
 }
 
 export class Method {
     Str name
     Vector<Param> params
-    Str return_type
-    bool has_explicit_return_type
+    Str returnType
+    bool hasExplicitReturnType
     Vector<Attr> attrs
-    bool is_constructor
-    bool is_destructor
-    bool is_operator
-    Str operator_symbol
+    bool isConstructor
+    bool isDestructor
+    bool isOperator
+    Str operatorSymbol
     Vector<Node> body
     constructor() {
-        this.name = no_str()
+        this.name = noStr()
         this.params = Vector<Param>()
-        this.return_type = no_str()
-        this.has_explicit_return_type = false
+        this.returnType = noStr()
+        this.hasExplicitReturnType = false
         this.attrs = Vector<Attr>()
-        this.is_constructor = false
-        this.is_destructor = false
-        this.is_operator = false
-        this.operator_symbol = no_str()
+        this.isConstructor = false
+        this.isDestructor = false
+        this.isOperator = false
+        this.operatorSymbol = noStr()
         this.body = Vector<Node>()
     }
 }
@@ -749,19 +749,19 @@ export class Method {
 export class ClassN {
     Range range
     Str name
-    Vector<Str> generic_params
+    Vector<Str> genericParams
     Vector<Attr> attrs
     Vector<Field> fields
     Vector<Method*> methods
-    bool is_exported
+    bool isExported
     constructor() {
-        this.range = no_range()
-        this.name = no_str()
-        this.generic_params = Vector<Str>()
+        this.range = noRange()
+        this.name = noStr()
+        this.genericParams = Vector<Str>()
         this.attrs = Vector<Attr>()
         this.fields = Vector<Field>()
         this.methods = Vector<Method*>()
-        this.is_exported = false
+        this.isExported = false
     }
 }
 
@@ -778,7 +778,7 @@ export class CompIfN {
     Range range
     Vector<Branch*> branches
     constructor() {
-        this.range = no_range()
+        this.range = noRange()
         this.branches = Vector<Branch*>()
     }
 }
@@ -787,12 +787,12 @@ export class TypeAliasN {
     Range range
     Str name
     Str target
-    bool is_exported
+    bool isExported
     constructor() {
-        this.range = no_range()
-        this.name = no_str()
-        this.target = no_str()
-        this.is_exported = false
+        this.range = noRange()
+        this.name = noStr()
+        this.target = noStr()
+        this.isExported = false
     }
 }
 
@@ -801,7 +801,7 @@ export class DestructN {
     Vector<Binding> bindings
     Node value
     constructor() {
-        this.range = no_range()
+        this.range = noRange()
         this.bindings = Vector<Binding>()
         this.value = Node.NoNode
     }
@@ -810,7 +810,7 @@ export class DestructN {
 // --- range of any node -------------------------------------------------------------
 
 // The node's address: what sema's per-node tables are keyed by (0 for NoNode).
-export fun node_addr(Node n) -> u64 {
+export fun nodeAddr(Node n) -> u64 {
     unsafe {
         switch n {
             NoNode => return 0
@@ -867,9 +867,9 @@ export fun node_addr(Node n) -> u64 {
     return 0
 }
 
-export fun range_of(Node n) -> Range {
+export fun rangeOf(Node n) -> Range {
     switch n {
-        NoNode => return no_range()
+        NoNode => return noRange()
         Program(p) => return p.range
         Import(p) => return p.range
         Function(p) => return p.range
@@ -919,5 +919,5 @@ export fun range_of(Node n) -> Range {
         Destructure(p) => return p.range
         Optional(p) => return p.range
     }
-    return no_range()
+    return noRange()
 }

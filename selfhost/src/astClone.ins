@@ -1,4 +1,4 @@
-// Deep copies of trees: a port of src/utilities/ast_clone.cpp.
+// Deep copies of trees: a port of src/utilities/astClone.cpp.
 //
 // Each generic instance is checked (and later emitted) from its own copy of
 // the template's body, so the types sema records per node stay apart. A copy
@@ -6,208 +6,208 @@
 // copies. Text (`Str`) is immutable in the arena, so spans are shared; a
 // lambda keeps pointing at the same lifted function, which is emitted once.
 
-module ast_clone
+module astClone
 
 import std::vec
 import ast
 
-export fun clone_list(Vector<Node>* list) -> Vector<Node> {
+export fun cloneList(Vector<Node>* list) -> Vector<Node> {
     Vector<Node> out = Vector<Node>()
     for i in 0..list.len() {
-        out.push(clone_node(list.get(i)))
+        out.push(cloneNode(list.get(i)))
     }
     return out
 }
 
-fun copy_strs(Vector<Str>* v) -> Vector<Str> {
+fun copyStrs(Vector<Str>* v) -> Vector<Str> {
     Vector<Str> out = Vector<Str>()
     for i in 0..v.len() { out.push(v.get(i)) }
     return out
 }
 
-fun copy_attrs(Vector<Attr>* v) -> Vector<Attr> {
+fun copyAttrs(Vector<Attr>* v) -> Vector<Attr> {
     Vector<Attr> out = Vector<Attr>()
     for i in 0..v.len() { out.push(v.get(i)) }
     return out
 }
 
-fun copy_params(Vector<Param>* v) -> Vector<Param> {
+fun copyParams(Vector<Param>* v) -> Vector<Param> {
     Vector<Param> out = Vector<Param>()
     for i in 0..v.len() { out.push(v.get(i)) }
     return out
 }
 
-fun copy_fields(Vector<Field>* v) -> Vector<Field> {
+fun copyFields(Vector<Field>* v) -> Vector<Field> {
     Vector<Field> out = Vector<Field>()
     for i in 0..v.len() { out.push(v.get(i)) }
     return out
 }
 
-export fun clone_function(FunctionN* f) -> FunctionN* {
+export fun cloneFunction(FunctionN* f) -> FunctionN* {
     FunctionN* out = new FunctionN()
     out.range = f.range
     out.name = f.name
-    out.params = copy_params(&f.params)
-    out.return_type = f.return_type
-    out.generic_params = copy_strs(&f.generic_params)
-    out.attrs = copy_attrs(&f.attrs)
-    out.body = clone_list(&f.body)
-    out.has_body = f.has_body
-    out.is_extern = f.is_extern
-    out.is_exported = f.is_exported
-    out.is_comptime = f.is_comptime
+    out.params = copyParams(&f.params)
+    out.returnType = f.returnType
+    out.genericParams = copyStrs(&f.genericParams)
+    out.attrs = copyAttrs(&f.attrs)
+    out.body = cloneList(&f.body)
+    out.hasBody = f.hasBody
+    out.isExtern = f.isExtern
+    out.isExported = f.isExported
+    out.isComptime = f.isComptime
     return out
 }
 
-export fun clone_method(Method* m) -> Method* {
+export fun cloneMethod(Method* m) -> Method* {
     Method* out = new Method()
     out.name = m.name
-    out.params = copy_params(&m.params)
-    out.return_type = m.return_type
-    out.has_explicit_return_type = m.has_explicit_return_type
-    out.attrs = copy_attrs(&m.attrs)
-    out.is_constructor = m.is_constructor
-    out.is_destructor = m.is_destructor
-    out.is_operator = m.is_operator
-    out.operator_symbol = m.operator_symbol
-    out.body = clone_list(&m.body)
+    out.params = copyParams(&m.params)
+    out.returnType = m.returnType
+    out.hasExplicitReturnType = m.hasExplicitReturnType
+    out.attrs = copyAttrs(&m.attrs)
+    out.isConstructor = m.isConstructor
+    out.isDestructor = m.isDestructor
+    out.isOperator = m.isOperator
+    out.operatorSymbol = m.operatorSymbol
+    out.body = cloneList(&m.body)
     return out
 }
 
-fun clone_binary(BinaryN* n) -> BinaryN* {
+fun cloneBinary(BinaryN* n) -> BinaryN* {
     BinaryN* out = new BinaryN()
     out.range = n.range
     out.op = n.op
-    out.lhs = clone_node(n.lhs)
-    out.rhs = clone_node(n.rhs)
+    out.lhs = cloneNode(n.lhs)
+    out.rhs = cloneNode(n.rhs)
     return out
 }
 
-fun clone_cond_body(CondBodyN* n) -> CondBodyN* {
+fun cloneCondBody(CondBodyN* n) -> CondBodyN* {
     CondBodyN* out = new CondBodyN()
     out.range = n.range
-    out.cond = clone_node(n.cond)
-    out.body = clone_list(&n.body)
+    out.cond = cloneNode(n.cond)
+    out.body = cloneList(&n.body)
     return out
 }
 
-fun clone_body(BodyN* n) -> BodyN* {
+fun cloneBody(BodyN* n) -> BodyN* {
     BodyN* out = new BodyN()
     out.range = n.range
-    out.body = clone_list(&n.body)
+    out.body = cloneList(&n.body)
     out.unchecked = n.unchecked
     return out
 }
 
-fun clone_optional(OptionalN* n) -> OptionalN* {
+fun cloneOptional(OptionalN* n) -> OptionalN* {
     OptionalN* out = new OptionalN()
     out.range = n.range
     out.op = n.op
-    out.subject = clone_node(n.subject)
-    out.body = clone_node(n.body)
+    out.subject = cloneNode(n.subject)
+    out.body = cloneNode(n.body)
     out.binder = n.binder
     return out
 }
 
-fun clone_range(RangeN* n) -> RangeN* {
+fun cloneRange(RangeN* n) -> RangeN* {
     RangeN* out = new RangeN()
     out.range = n.range
     return out
 }
 
-fun clone_operand(OperandN* n) -> OperandN* {
+fun cloneOperand(OperandN* n) -> OperandN* {
     OperandN* out = new OperandN()
     out.range = n.range
-    out.operand = clone_node(n.operand)
-    for i in 0..n.generic_args.len() { out.generic_args.push(n.generic_args.get(i)) }
+    out.operand = cloneNode(n.operand)
+    for i in 0..n.genericArgs.len() { out.genericArgs.push(n.genericArgs.get(i)) }
     return out
 }
 
-fun clone_elements(ListN* n) -> ListN* {
+fun cloneElements(ListN* n) -> ListN* {
     ListN* out = new ListN()
     out.range = n.range
-    out.elements = clone_list(&n.elements)
+    out.elements = cloneList(&n.elements)
     return out
 }
 
-export fun clone_node(Node node) -> Node {
+export fun cloneNode(Node node) -> Node {
     switch node {
         NoNode => return Node.NoNode
         Program(n) => {
             ProgramN* out = new ProgramN()
             out.range = n.range
-            out.module_name = n.module_name
-            out.imports = copy_strs(&n.imports)
-            out.alias_names = copy_strs(&n.alias_names)
-            out.alias_modules = copy_strs(&n.alias_modules)
-            out.body = clone_list(&n.body)
+            out.moduleName = n.moduleName
+            out.imports = copyStrs(&n.imports)
+            out.aliasNames = copyStrs(&n.aliasNames)
+            out.aliasModules = copyStrs(&n.aliasModules)
+            out.body = cloneList(&n.body)
             return Node.Program(out)
         }
         Import(n) => {
             ImportN* out = new ImportN()
             out.range = n.range
-            out.module_name = n.module_name
+            out.moduleName = n.moduleName
             out.alias = n.alias
-            out.symbols = copy_strs(&n.symbols)
-            out.is_wildcard = n.is_wildcard
+            out.symbols = copyStrs(&n.symbols)
+            out.isWildcard = n.isWildcard
             return Node.Import(out)
         }
-        Function(n) => return Node.Function(clone_function(n))
+        Function(n) => return Node.Function(cloneFunction(n))
         VarDecl(n) => {
             VarDeclN* out = new VarDeclN()
             out.range = n.range
             out.identifier = n.identifier
-            out.type_hint = n.type_hint
-            out.init = clone_node(n.init)
-            out.ctor_args = clone_list(&n.ctor_args)
-            out.is_const = n.is_const
-            out.is_array = n.is_array
-            out.array_size = n.array_size
-            out.is_exported = n.is_exported
+            out.typeHint = n.typeHint
+            out.init = cloneNode(n.init)
+            out.ctorArgs = cloneList(&n.ctorArgs)
+            out.isConst = n.isConst
+            out.isArray = n.isArray
+            out.arraySize = n.arraySize
+            out.isExported = n.isExported
             return Node.VarDecl(out)
         }
         Assign(n) => {
             AssignN* out = new AssignN()
             out.range = n.range
-            out.target = clone_node(n.target)
-            out.value = clone_node(n.value)
+            out.target = cloneNode(n.target)
+            out.value = cloneNode(n.value)
             out.initializes = n.initializes
             return Node.Assign(out)
         }
         If(n) => {
             IfN* out = new IfN()
             out.range = n.range
-            out.cond = clone_node(n.cond)
-            out.then_body = clone_list(&n.then_body)
-            out.else_body = clone_list(&n.else_body)
+            out.cond = cloneNode(n.cond)
+            out.thenBody = cloneList(&n.thenBody)
+            out.elseBody = cloneList(&n.elseBody)
             return Node.If(out)
         }
-        While(n) => return Node.While(clone_cond_body(n))
-        Loop(n) => return Node.Loop(clone_body(n))
+        While(n) => return Node.While(cloneCondBody(n))
+        Loop(n) => return Node.Loop(cloneBody(n))
         For(n) => {
             ForN* out = new ForN()
             out.range = n.range
-            out.var_name = n.var_name
-            out.is_range = n.is_range
-            out.iterable = clone_node(n.iterable)
-            out.range_start = clone_node(n.range_start)
-            out.range_end = clone_node(n.range_end)
-            out.body = clone_list(&n.body)
+            out.varName = n.varName
+            out.isRange = n.isRange
+            out.iterable = cloneNode(n.iterable)
+            out.rangeStart = cloneNode(n.rangeStart)
+            out.rangeEnd = cloneNode(n.rangeEnd)
+            out.body = cloneList(&n.body)
             return Node.For(out)
         }
-        When(n) => return Node.When(clone_cond_body(n))
+        When(n) => return Node.When(cloneCondBody(n))
         Switch(n) => {
             SwitchN* out = new SwitchN()
             out.range = n.range
-            out.subject = clone_node(n.subject)
+            out.subject = cloneNode(n.subject)
             for i in 0..n.arms.len() {
                 Arm* arm = n.arms.get(i)
                 Arm* copy = new Arm()
                 copy.variant = arm.variant
-                copy.alternatives = copy_strs(&arm.alternatives)
-                copy.bindings = copy_strs(&arm.bindings)
-                copy.body = clone_list(&arm.body)
-                copy.is_default = arm.is_default
+                copy.alternatives = copyStrs(&arm.alternatives)
+                copy.bindings = copyStrs(&arm.bindings)
+                copy.body = cloneList(&arm.body)
+                copy.isDefault = arm.isDefault
                 out.arms.push(copy)
             }
             return Node.Switch(out)
@@ -215,12 +215,12 @@ export fun clone_node(Node node) -> Node {
         Return(n) => {
             ReturnN* out = new ReturnN()
             out.range = n.range
-            out.value = clone_node(n.value)
+            out.value = cloneNode(n.value)
             return Node.Return(out)
         }
-        Break(n) => return Node.Break(clone_range(n))
-        Skip(n) => return Node.Skip(clone_range(n))
-        Unsafe(n) => return Node.Unsafe(clone_body(n))
+        Break(n) => return Node.Break(cloneRange(n))
+        Skip(n) => return Node.Skip(cloneRange(n))
+        Unsafe(n) => return Node.Unsafe(cloneBody(n))
         Int(n) => {
             IntN* out = new IntN()
             out.range = n.range
@@ -245,11 +245,11 @@ export fun clone_node(Node node) -> Node {
             StringN* out = new StringN()
             out.range = n.range
             out.value = n.value
-            out.has_interpolation = n.has_interpolation
-            out.is_raw = n.is_raw
-            out.is_byte = n.is_byte
-            out.literal_parts = copy_strs(&n.literal_parts)
-            out.expr_parts = clone_list(&n.expr_parts)
+            out.hasInterpolation = n.hasInterpolation
+            out.isRaw = n.isRaw
+            out.isByte = n.isByte
+            out.literalParts = copyStrs(&n.literalParts)
+            out.exprParts = cloneList(&n.exprParts)
             return Node.StrLit(out)
         }
         Ident(n) => {
@@ -262,96 +262,96 @@ export fun clone_node(Node node) -> Node {
             UnaryN* out = new UnaryN()
             out.range = n.range
             out.op = n.op
-            out.operand = clone_node(n.operand)
+            out.operand = cloneNode(n.operand)
             return Node.Unary(out)
         }
-        Binary(n) => return Node.Binary(clone_binary(n))
-        Equality(n) => return Node.Equality(clone_binary(n))
-        Logical(n) => return Node.Logical(clone_binary(n))
-        Shift(n) => return Node.Shift(clone_binary(n))
+        Binary(n) => return Node.Binary(cloneBinary(n))
+        Equality(n) => return Node.Equality(cloneBinary(n))
+        Logical(n) => return Node.Logical(cloneBinary(n))
+        Shift(n) => return Node.Shift(cloneBinary(n))
         Call(n) => {
             CallN* out = new CallN()
             out.range = n.range
-            out.callee = clone_node(n.callee)
-            out.args = clone_list(&n.args)
-            out.generic_args = copy_strs(&n.generic_args)
+            out.callee = cloneNode(n.callee)
+            out.args = cloneList(&n.args)
+            out.genericArgs = copyStrs(&n.genericArgs)
             return Node.Call(out)
         }
         Builtin(n) => {
             BuiltinN* out = new BuiltinN()
             out.range = n.range
             out.name = n.name
-            out.args = clone_list(&n.args)
-            out.generic_args = copy_strs(&n.generic_args)
+            out.args = cloneList(&n.args)
+            out.genericArgs = copyStrs(&n.genericArgs)
             return Node.Builtin(out)
         }
         Cast(n) => {
             CastN* out = new CastN()
             out.range = n.range
-            out.target_type = n.target_type
-            out.expr = clone_node(n.expr)
+            out.targetType = n.targetType
+            out.expr = cloneNode(n.expr)
             return Node.Cast(out)
         }
-        AddrOf(n) => return Node.AddrOf(clone_operand(n))
-        Deref(n) => return Node.Deref(clone_operand(n))
-        Optional(n) => return Node.Optional(clone_optional(n))
+        AddrOf(n) => return Node.AddrOf(cloneOperand(n))
+        Deref(n) => return Node.Deref(cloneOperand(n))
+        Optional(n) => return Node.Optional(cloneOptional(n))
         Member(n) => {
             MemberN* out = new MemberN()
             out.range = n.range
-            out.object = clone_node(n.object)
-            out.property = clone_node(n.property)
+            out.object = cloneNode(n.object)
+            out.property = cloneNode(n.property)
             out.computed = n.computed
-            out.is_scope = n.is_scope
+            out.isScope = n.isScope
             return Node.Member(out)
         }
         Slice(n) => {
             SliceN* out = new SliceN()
             out.range = n.range
-            out.object = clone_node(n.object)
-            out.start = clone_node(n.start)
-            out.end = clone_node(n.end)
+            out.object = cloneNode(n.object)
+            out.start = cloneNode(n.start)
+            out.end = cloneNode(n.end)
             return Node.Slice(out)
         }
-        Array(n) => return Node.Array(clone_elements(n))
-        Object(n) => return Node.Object(clone_elements(n))
-        Tuple(n) => return Node.Tuple(clone_elements(n))
+        Array(n) => return Node.Array(cloneElements(n))
+        Object(n) => return Node.Object(cloneElements(n))
+        Tuple(n) => return Node.Tuple(cloneElements(n))
         Prop(n) => {
             PropN* out = new PropN()
             out.range = n.range
             out.key = n.key
-            out.value = clone_node(n.value)
+            out.value = cloneNode(n.value)
             return Node.Prop(out)
         }
         StructLit(n) => {
             StructLitN* out = new StructLitN()
             out.range = n.range
-            out.type_name = n.type_name
+            out.typeName = n.typeName
             for i in 0..n.fields.len() {
                 FieldValue fv = n.fields.get(i)
-                out.fields.push(FieldValue{ name: fv.name, value: clone_node(fv.value) })
+                out.fields.push(FieldValue{ name: fv.name, value: cloneNode(fv.value) })
             }
             return Node.StructLit(out)
         }
         New(n) => {
             NewN* out = new NewN()
             out.range = n.range
-            out.type_name = n.type_name
-            out.initializer = clone_node(n.initializer)
-            out.array_size = clone_node(n.array_size)
-            out.args = clone_list(&n.args)
+            out.typeName = n.typeName
+            out.initializer = cloneNode(n.initializer)
+            out.arraySize = cloneNode(n.arraySize)
+            out.args = cloneList(&n.args)
             return Node.New(out)
         }
-        Delete(n) => return Node.Delete(clone_operand(n))
+        Delete(n) => return Node.Delete(cloneOperand(n))
         Asm(n) => {
             AsmN* out = new AsmN()
             out.range = n.range
-            out.template_string = n.template_string
+            out.templateString = n.templateString
             out.constraints = n.constraints
-            out.return_type = n.return_type
-            out.inputs = clone_list(&n.inputs)
-            out.is_block = n.is_block
-            out.raw_body = n.raw_body
-            out.attrs = copy_attrs(&n.attrs)
+            out.returnType = n.returnType
+            out.inputs = cloneList(&n.inputs)
+            out.isBlock = n.isBlock
+            out.rawBody = n.rawBody
+            out.attrs = copyAttrs(&n.attrs)
             return Node.Asm(out)
         }
         Lambda(n) => {
@@ -365,10 +365,10 @@ export fun clone_node(Node node) -> Node {
             StructN* out = new StructN()
             out.range = n.range
             out.name = n.name
-            out.generic_params = copy_strs(&n.generic_params)
-            out.attrs = copy_attrs(&n.attrs)
-            out.fields = copy_fields(&n.fields)
-            out.is_exported = n.is_exported
+            out.genericParams = copyStrs(&n.genericParams)
+            out.attrs = copyAttrs(&n.attrs)
+            out.fields = copyFields(&n.fields)
+            out.isExported = n.isExported
             return Node.Struct(out)
         }
         Enum(n) => {
@@ -377,18 +377,18 @@ export fun clone_node(Node node) -> Node {
             out.name = n.name
             out.underlying = n.underlying
             for i in 0..n.variants.len() { out.variants.push(n.variants.get(i)) }
-            out.is_exported = n.is_exported
+            out.isExported = n.isExported
             return Node.Enum(out)
         }
         Class(n) => {
             ClassN* out = new ClassN()
             out.range = n.range
             out.name = n.name
-            out.generic_params = copy_strs(&n.generic_params)
-            out.attrs = copy_attrs(&n.attrs)
-            out.fields = copy_fields(&n.fields)
-            for i in 0..n.methods.len() { out.methods.push(clone_method(n.methods.get(i))) }
-            out.is_exported = n.is_exported
+            out.genericParams = copyStrs(&n.genericParams)
+            out.attrs = copyAttrs(&n.attrs)
+            out.fields = copyFields(&n.fields)
+            for i in 0..n.methods.len() { out.methods.push(cloneMethod(n.methods.get(i))) }
+            out.isExported = n.isExported
             return Node.Class(out)
         }
         CompIf(n) => {
@@ -397,8 +397,8 @@ export fun clone_node(Node node) -> Node {
             for i in 0..n.branches.len() {
                 Branch* b = n.branches.get(i)
                 Branch* copy = new Branch()
-                copy.cond = clone_node(b.cond)
-                copy.body = clone_list(&b.body)
+                copy.cond = cloneNode(b.cond)
+                copy.body = cloneList(&b.body)
                 out.branches.push(copy)
             }
             return Node.CompIf(out)
@@ -408,14 +408,14 @@ export fun clone_node(Node node) -> Node {
             out.range = n.range
             out.name = n.name
             out.target = n.target
-            out.is_exported = n.is_exported
+            out.isExported = n.isExported
             return Node.TypeAlias(out)
         }
         Destructure(n) => {
             DestructN* out = new DestructN()
             out.range = n.range
             for i in 0..n.bindings.len() { out.bindings.push(n.bindings.get(i)) }
-            out.value = clone_node(n.value)
+            out.value = cloneNode(n.value)
             return Node.Destructure(out)
         }
     }

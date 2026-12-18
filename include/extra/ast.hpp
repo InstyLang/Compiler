@@ -327,6 +327,13 @@ struct BuiltinCallExpr : ExprAST {
     // `.clone()` call, a dereference, an initializing assignment), or null. Not
     // cloned: each generic instantiation lowers its own copy.
     NodePtr lowered;
+    // @embedFile/@embedBytes: the file the path names, resolved beside the
+    // source file by the parser; the argument keeps the path as written.
+    std::string embedPath;
+    // The file to read for @embedFile/@embedBytes with literal `written`.
+    const std::string& embedFileFor(const std::string& written) const {
+        return embedPath.empty() ? written : embedPath;
+    }
     NodeType nodeType() const override { return NodeType::BuiltinCall; }
 };
 

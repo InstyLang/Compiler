@@ -8,23 +8,23 @@ import std::json
 
 fun main() -> i32 {
     Json* j = json.parse("{\"e\": \"a\\\"b\", \"n\": \"x\\ny\", \"u\": \"x\\u0041y\", \"k\\\"ey\": 5, \"emoji\": \"\\ud83d\\ude00\", \"two\": \"\\u00e9\\u20ac\", \"sl\": \"a\\/b\\\\c\", \"after\": 7}")
-    if json.get_str(json.object_get(j, "e"), "?") != "a\"b" { return 1 }
-    if json.get_str(json.object_get(j, "n"), "?") != "x\ny" { return 2 }
-    if json.get_str(json.object_get(j, "u"), "?") != "xAy" { return 3 }
-    if json.get_int(json.object_get(j, "k\"ey"), 0) != 5 { return 4 }
-    if json.get_str(json.object_get(j, "emoji"), "?") != "\xf0\x9f\x98\x80" { return 5 }
-    if json.get_str(json.object_get(j, "two"), "?") != "\xc3\xa9\xe2\x82\xac" { return 6 }
-    if json.get_str(json.object_get(j, "sl"), "?") != "a/b\\c" { return 7 }
-    if json.get_int(json.object_get(j, "after"), 0) != 7 { return 8 }
+    if json.getStr(json.objectGet(j, "e"), "?") != "a\"b" { return 1 }
+    if json.getStr(json.objectGet(j, "n"), "?") != "x\ny" { return 2 }
+    if json.getStr(json.objectGet(j, "u"), "?") != "xAy" { return 3 }
+    if json.getInt(json.objectGet(j, "k\"ey"), 0) != 5 { return 4 }
+    if json.getStr(json.objectGet(j, "emoji"), "?") != "\xf0\x9f\x98\x80" { return 5 }
+    if json.getStr(json.objectGet(j, "two"), "?") != "\xc3\xa9\xe2\x82\xac" { return 6 }
+    if json.getStr(json.objectGet(j, "sl"), "?") != "a/b\\c" { return 7 }
+    if json.getInt(json.objectGet(j, "after"), 0) != 7 { return 8 }
 
     Json* doc = json.parse("{\"name\": \"ada\", \"n\": -12.5, \"ok\": true, \"xs\": [1, 2, 3, {\"deep\": null}]}")
-    if json.get_str(json.object_get(doc, "name"), "?") != "ada" { return 9 }
-    if json.get_number(json.object_get(doc, "n"), 0.0) != -12.5 { return 10 }
-    if !json.get_bool(json.object_get(doc, "ok"), false) { return 11 }
-    Json* xs = json.object_get(doc, "xs")
-    if json.array_len(xs) != 4 { return 12 }
-    if json.get_int(json.array_get(xs, 2), 0) != 3 { return 13 }
-    if !json.is_null(json.object_get(json.array_get(xs, 3), "deep")) { return 14 }
-    if json.object_has(doc, "missing") { return 15 }
+    if json.getStr(json.objectGet(doc, "name"), "?") != "ada" { return 9 }
+    if json.getNumber(json.objectGet(doc, "n"), 0.0) != -12.5 { return 10 }
+    if !json.getBool(json.objectGet(doc, "ok"), false) { return 11 }
+    Json* xs = json.objectGet(doc, "xs")
+    if json.arrayLen(xs) != 4 { return 12 }
+    if json.getInt(json.arrayGet(xs, 2), 0) != 3 { return 13 }
+    if !json.isNull(json.objectGet(json.arrayGet(xs, 3), "deep")) { return 14 }
+    if json.objectHas(doc, "missing") { return 15 }
     return 42
 }

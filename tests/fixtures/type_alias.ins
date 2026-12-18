@@ -5,7 +5,7 @@ module main
 type num = i64
 type Callback = func<(num) -> num>
 
-fun double_it(num x) -> num {
+fun doubleIt(num x) -> num {
     return x * 2
 }
 
@@ -20,12 +20,12 @@ struct Container {
 
 fun main() -> i32 {
     num a = 21
-    Callback cb = double_it
+    Callback cb = doubleIt
     num res = apply(cb, a)
 
     Container c
     c.value = 10
-    c.operation = double_it
+    c.operation = doubleIt
     Callback op = c.operation
     num res2 = op(c.value)
 

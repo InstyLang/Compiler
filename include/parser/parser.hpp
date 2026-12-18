@@ -15,6 +15,10 @@ public:
     Parser() = default;
 
     std::shared_ptr<AST::ProgramRoot> produceAST(std::string& sourceCode);
+    // The directory of the file being parsed: `@embedFile`/`@embedBytes` paths
+    // are relative to it (empty: left as written, relative to the working
+    // directory).
+    std::string sourceDir;
     std::shared_ptr<AST::ProgramRoot> produceASTFromTokens(std::vector<Token> tokens);
     // Parses `tokens` as exactly one expression (an interpolation fragment
     // such as `a * b`, which as a statement would read as a declaration of a
@@ -77,6 +81,9 @@ public:
     AST::NodePtr parseLogical();
     AST::NodePtr parseEquality();
     AST::NodePtr parseComparison();
+    AST::NodePtr parseBitOr();
+    AST::NodePtr parseBitXor();
+    AST::NodePtr parseBitAnd();
     AST::NodePtr parseShift();
     AST::NodePtr parseAdditive();
     AST::NodePtr parseMultiplicative();

@@ -1,4 +1,4 @@
-module sum_xmod_dep
+module sumXmodDep
 
 // A tagged-union enum exported for use by another module (cross-module sum type).
 export enum Expr {
@@ -7,13 +7,13 @@ export enum Expr {
     Neg(Expr*)
 }
 
-export fun mk_lit(i64 v) -> Expr* {
+export fun mkLit(i64 v) -> Expr* {
     Expr* e = new Expr
     unsafe { ~e = Expr.Lit(v) }
     return e
 }
 
-export fun mk_add(Expr* l, Expr* r) -> Expr* {
+export fun mkAdd(Expr* l, Expr* r) -> Expr* {
     Expr* e = new Expr
     unsafe { ~e = Expr.Add(l, r) }
     return e

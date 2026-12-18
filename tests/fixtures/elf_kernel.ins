@@ -7,12 +7,12 @@ module main
 extern fun __ins_bss_start() -> void
 extern fun __ins_bss_end() -> void
 
-u64 bss_bytes
-u8[4096] boot_stack
+u64 bssBytes
+u8[4096] bootStack
 
 fun [name(kernel_main), mangle(off)] kmain() -> void {
     unsafe {
-        bss_bytes = cast<u64>(&__ins_bss_end) - cast<u64>(&__ins_bss_start)
+        bssBytes = cast<u64>(&__ins_bss_end) - cast<u64>(&__ins_bss_start)
         asm( hlt )
     }
 }

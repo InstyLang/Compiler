@@ -80,7 +80,7 @@ fun main() -> i32 {
     v.clear()
     if v.len() != 0 { return 23 }
     i64 vs = 0
-    for x in v.as_slice() { vs = vs + x }
+    for x in v.asSlice() { vs = vs + x }
     if vs != 0 { return 24 }
     Vector<i64> w = v.clone()
     w.push(7)
@@ -134,7 +134,7 @@ fun main() -> i32 {
         s.append("a")
         names.push(s)
     }
-    if !names.get_ptr(0).equals("ceccbc") { return 30 }
+    if !names.getPtr(0).equals("ceccbc") { return 30 }
     if true {
         String s = String()
         s.append("fcd")
@@ -161,24 +161,24 @@ fun main() -> i32 {
     m.put("k7", 345316138)
     m.put("k15", 950850767)
     m.put("k5", 735943216)
-    if m.get_or("k1", 0 - 1) != (0 - 1) { return 33 }
+    if m.getOr("k1", 0 - 1) != (0 - 1) { return 33 }
     m.put("k22", (0 - 291093270))
     m.put("k2", (0 - 729277187))
     m.put("k21", 396145659)
     m.put("k1", (0 - 995655717))
     if m.has("k14") != false { return 34 }
     m.put("k7", 197066526)
-    if m.get_or("k16", 0 - 1) != (0 - 1) { return 35 }
+    if m.getOr("k16", 0 - 1) != (0 - 1) { return 35 }
     if m.has("k20") != false { return 36 }
     if m.has("k16") != false { return 37 }
     m.put("k0", 906396317)
-    if m.get_or("k13", 0 - 1) != (0 - 1) { return 38 }
+    if m.getOr("k13", 0 - 1) != (0 - 1) { return 38 }
     if m.has("k22") != true { return 39 }
     if m.has("k8") != false { return 40 }
-    if m.get_or("k15", 0 - 1) != 950850767 { return 1 }
-    if m.get_or("k3", 0 - 1) != (0 - 1) { return 2 }
+    if m.getOr("k15", 0 - 1) != 950850767 { return 1 }
+    if m.getOr("k3", 0 - 1) != (0 - 1) { return 2 }
     m.put("k10", (0 - 91777284))
-    if m.get_or("k8", 0 - 1) != (0 - 1) { return 3 }
+    if m.getOr("k8", 0 - 1) != (0 - 1) { return 3 }
     m.put("k22", (0 - 728414657))
     if m.len() != 11 { return 4 }
     return 42

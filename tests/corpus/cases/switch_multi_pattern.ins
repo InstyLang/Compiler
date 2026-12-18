@@ -24,7 +24,7 @@ fun prec(TK k) -> i64 {
     return 99
 }
 
-fun class_of(TK k) -> i64 {
+fun classOf(TK k) -> i64 {
     // Exhaustive without a default: every variant appears exactly once.
     switch k {
         TNum | TIdent => return 1
@@ -50,7 +50,7 @@ fun main() -> i32 {
     if prec(TStar) != 2 || prec(TSlash) != 2 { return 2 }
     if prec(TLParen) != 9 || prec(TIdent) != 9 { return 3 }
     if prec(TEof) != 0 || prec(TRParen) != 0 { return 4 }
-    if class_of(TRParen) != 3 || class_of(TEof) != 4 || class_of(TSlash) != 2 { return 5 }
+    if classOf(TRParen) != 3 || classOf(TEof) != 4 || classOf(TSlash) != 2 { return 5 }
 
     Expr leaf = Expr.Lit(1)
     Expr* p = &leaf

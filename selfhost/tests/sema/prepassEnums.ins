@@ -1,4 +1,4 @@
-module prepass_enums
+module prepassEnums
 
 // sema oracle input: enum underlying types and value ranges (E2005), unknown
 // types in every declaration position (E2001).
@@ -13,13 +13,13 @@ enum Bad : f64 { X }
 enum Missing : nosuch { Y }
 export enum Shared : u16 { Sa, Sb = 3 }
 
-struct S { nosuch_t f, i64 g }
+struct S { nosuchT f, i64 g }
 class C {
-    nosuch_c f
-    fun m(nosuch_p p) -> nosuch_r { return p }
+    nosuchC f
+    fun m(nosuchP p) -> nosuchR { return p }
 }
-enum Sum2 { Q1(nosuch_q), Q2(Shared, Def) }
+enum Sum2 { Q1(nosuchQ), Q2(Shared, Def) }
 
-fun sig(nosuch_a a) -> nosuch_b { return a }
+fun sig(nosuchA a) -> nosuchB { return a }
 
 fun main() -> i32 { return 0 }

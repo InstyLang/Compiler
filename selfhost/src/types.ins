@@ -6,7 +6,7 @@
 // compare by kind and name. One Types context is shared by every module of a
 // build, as the C++ one is.
 //
-// Spellings are parsed by `from_string`, quirks included: a type that does
+// Spellings are parsed by `fromString`, quirks included: a type that does
 // not parse is the error type, an unknown name of at most two characters
 // starting with an uppercase letter is a generic parameter, and inside
 // `func<...>` the `>` of a nested `->` closes a bracket level.
@@ -39,86 +39,86 @@ export enum Kind : u8 {
 
 export class Type {
     Kind kind
-    i64 bit_width
-    bool is_signed
+    i64 bitWidth
+    bool isSigned
     Type* element                        // pointer, array, slice; closure: its func
-    bool is_volatile
+    bool isVolatile
     // A pointer that is an `inout` parameter: read and written as the T it
     // points at.
-    bool is_ref
-    i64 array_length
+    bool isRef
+    i64 arrayLength
     String name                          // struct, enum, class, generic
     Vector<Type*> params                 // function parameters, tuple elements
-    Type* return_type
+    Type* returnType
 
     constructor(Kind k) {
         this.kind = k
-        this.bit_width = 0
-        this.is_signed = true
+        this.bitWidth = 0
+        this.isSigned = true
         unsafe {
             this.element = cast<Type*>(0)
-            this.return_type = cast<Type*>(0)
+            this.returnType = cast<Type*>(0)
         }
-        this.is_volatile = false
-        this.is_ref = false
-        this.array_length = 0
+        this.isVolatile = false
+        this.isRef = false
+        this.arrayLength = 0
         this.name = String()
         this.params = Vector<Type*>()
     }
 
-    fun is_integer() -> bool { return this.kind == KInt }
-    fun is_float() -> bool { return this.kind == KFloat }
-    fun is_numeric() -> bool { return this.kind == KInt || this.kind == KFloat }
-    fun is_pointer_like() -> bool { return this.kind == KPointer || this.kind == KText }
-    fun is_error() -> bool { return this.kind == KError }
-    fun is_void() -> bool { return this.kind == KVoid }
+    fun isInteger() -> bool { return this.kind == KInt }
+    fun isFloat() -> bool { return this.kind == KFloat }
+    fun isNumeric() -> bool { return this.kind == KInt || this.kind == KFloat }
+    fun isPointerLike() -> bool { return this.kind == KPointer || this.kind == KText }
+    fun isError() -> bool { return this.kind == KError }
+    fun isVoid() -> bool { return this.kind == KVoid }
 }
 
-export fun no_type() -> Type* {
+export fun noType() -> Type* {
     unsafe { return cast<Type*>(0) }
 }
 
-export fun is_null(Type* t) -> bool {
+export fun isNull(Type* t) -> bool {
     unsafe { return cast<u64>(t) == 0 }
 }
 
 // `T?`: a struct `{ T __val; bool __has }` whose element is T.
-export fun is_optional(Type* t) -> bool {
-    return !is_null(t) && t.kind == KStruct && !is_null(t.element)
+export fun isOptional(Type* t) -> bool {
+    return !isNull(t) && t.kind == KStruct && !isNull(t.element)
 }
 
-fun same_name(String* a, String* b) -> bool {
+fun sameName(String* a, String* b) -> bool {
     return a.equals(b.cstr())
 }
 
 // TypeContext::equals: structural, with named types by kind and name.
-export fun type_equals(Type* a, Type* b) -> bool {
+export fun typeEquals(Type* a, Type* b) -> bool {
     unsafe {
         if cast<u64>(a) == cast<u64>(b) { return true }
     }
-    if is_null(a) || is_null(b) { return false }
+    if isNull(a) || isNull(b) { return false }
     if a.kind != b.kind { return false }
     switch a.kind {
-        KInt => return a.bit_width == b.bit_width && a.is_signed == b.is_signed
-        KFloat => return a.bit_width == b.bit_width
-        KPointer => return a.is_volatile == b.is_volatile && a.is_ref == b.is_ref &&
-                           type_equals(a.element, b.element)
-        KSlice => return type_equals(a.element, b.element)
-        KArray => return a.array_length == b.array_length && type_equals(a.element, b.element)
-        KStruct | KEnum | KClass | KGeneric => return same_name(&a.name, &b.name)
+        KInt => return a.bitWidth == b.bitWidth && a.isSigned == b.isSigned
+        KFloat => return a.bitWidth == b.bitWidth
+        KPointer => return a.isVolatile == b.isVolatile && a.isRef == b.isRef &&
+                           typeEquals(a.element, b.element)
+        KSlice => return typeEquals(a.element, b.element)
+        KArray => return a.arrayLength == b.arrayLength && typeEquals(a.element, b.element)
+        KStruct | KEnum | KClass | KGeneric => return sameName(&a.name, &b.name)
         KFunction => {
-            if !type_equals(a.return_type, b.return_type) { return false }
+            if !typeEquals(a.returnType, b.returnType) { return false }
             if a.params.len() != b.params.len() { return false }
             for i in 0..a.params.len() {
-                if !type_equals(a.params.get(i), b.params.get(i)) { return false }
+                if !typeEquals(a.params.get(i), b.params.get(i)) { return false }
             }
             return true
         }
-        KClosure => return type_equals(a.element, b.element)
+        KClosure => return typeEquals(a.element, b.element)
         KTuple => {
             if a.params.len() != b.params.len() { return false }
             for i in 0..a.params.len() {
-                if !type_equals(a.params.get(i), b.params.get(i)) { return false }
+                if !typeEquals(a.params.get(i), b.params.get(i)) { return false }
             }
             return true
         }
@@ -129,12 +129,12 @@ export fun type_equals(Type* a, Type* b) -> bool {
 
 // --- spelling helpers ----------------------------------------------------------------
 
-fun is_space(u8 c) -> bool {
+fun isSpace(u8 c) -> bool {
     return c == ' ' || c == '\t' || c == '\n' || c == 11 || c == 12 || c == '\r'
 }
 
-fun bytes_of(String* s) -> u8[] {
-    return s.as_bytes()
+fun bytesOf(String* s) -> u8[] {
+    return s.asBytes()
 }
 
 fun sub(String* s, i64 start, i64 end) -> String {
@@ -145,28 +145,28 @@ fun sub(String* s, i64 start, i64 end) -> String {
 fun trim(String* s) -> String {
     i64 a = 0
     i64 b = s.len()
-    while a < b && s.byte_at(a) == ' ' { a++ }
-    while b > a && s.byte_at(b - 1) == ' ' { b-- }
+    while a < b && s.byteAt(a) == ' ' { a++ }
+    while b > a && s.byteAt(b - 1) == ' ' { b-- }
     return sub(s, a, b)
 }
 
 fun starts(String* s, text prefix) -> bool {
-    return s.starts_with(prefix)
+    return s.startsWith(prefix)
 }
 
 fun last(String* s) -> u8 {
     if s.len() == 0 { return 0 }
-    return s.byte_at(s.len() - 1)
+    return s.byteAt(s.len() - 1)
 }
 
 // std::stoll(s, &consumed, 10) consuming all of `s`: an optional sign and
 // decimal digits, within i64.
-fun parse_integer(String* s, i64* out) -> bool {
+fun parseInteger(String* s, i64* out) -> bool {
     if s.len() == 0 { return false }
     i64 i = 0
     bool neg = false
-    if s.byte_at(0) == '+' || s.byte_at(0) == '-' {
-        neg = s.byte_at(0) == '-'
+    if s.byteAt(0) == '+' || s.byteAt(0) == '-' {
+        neg = s.byteAt(0) == '-'
         i = 1
     }
     if i >= s.len() { return false }
@@ -175,7 +175,7 @@ fun parse_integer(String* s, i64* out) -> bool {
     if neg { limit = limit + 1 }
     u64 value = 0
     while i < s.len() {
-        u8 c = s.byte_at(i)
+        u8 c = s.byteAt(i)
         if c < '0' || c > '9' { return false }
         u64 d = cast<u64>(c - '0')
         // value * 10 + d <= limit, without overflowing.
@@ -194,67 +194,67 @@ fun parse_integer(String* s, i64* out) -> bool {
 }
 
 export class Types {
-    Type* void_t
-    Type* bool_t
-    Type* text_t
-    Type* error_t
-    Type* any_t
-    Type* object_t
+    Type* voidT
+    Type* boolT
+    Type* textT
+    Type* errorT
+    Type* anyT
+    Type* objectT
     Vector<Type*> pool
-    Vector<String> named_names
-    Vector<Kind> named_kinds
+    Vector<String> namedNames
+    Vector<Kind> namedKinds
 
     constructor() {
-        this.void_t = new Type(KVoid)
-        this.bool_t = new Type(KBool)
-        this.bool_t.bit_width = 1
-        this.text_t = new Type(KText)
-        this.error_t = new Type(KError)
-        this.any_t = new Type(KAny)
-        this.object_t = new Type(KObject)
+        this.voidT = new Type(KVoid)
+        this.boolT = new Type(KBool)
+        this.boolT.bitWidth = 1
+        this.textT = new Type(KText)
+        this.errorT = new Type(KError)
+        this.anyT = new Type(KAny)
+        this.objectT = new Type(KObject)
         this.pool = Vector<Type*>()
-        this.named_names = Vector<String>()
-        this.named_kinds = Vector<Kind>()
+        this.namedNames = Vector<String>()
+        this.namedKinds = Vector<Kind>()
     }
 
     fun intern(Type* proto) -> Type* {
         for i in 0..this.pool.len() {
             Type* t = this.pool.get(i)
-            if type_equals(t, proto) { return t }
+            if typeEquals(t, proto) { return t }
         }
         this.pool.push(proto)
         return proto
     }
 
-    fun int_type(i64 bits, bool signed) -> Type* {
+    fun intType(i64 bits, bool signed) -> Type* {
         Type* t = new Type(KInt)
-        t.bit_width = bits
-        t.is_signed = signed
+        t.bitWidth = bits
+        t.isSigned = signed
         return this.intern(t)
     }
 
-    fun float_type(i64 bits) -> Type* {
+    fun floatType(i64 bits) -> Type* {
         Type* t = new Type(KFloat)
-        t.bit_width = bits
+        t.bitWidth = bits
         return this.intern(t)
     }
 
-    fun pointer_type(Type* element, bool vol) -> Type* {
+    fun pointerType(Type* element, bool vol) -> Type* {
         Type* t = new Type(KPointer)
         t.element = element
-        t.is_volatile = vol
+        t.isVolatile = vol
         return this.intern(t)
     }
 
-    fun ref_type(Type* element) -> Type* {
+    fun refType(Type* element) -> Type* {
         Type* t = new Type(KPointer)
         t.element = element
-        t.is_ref = true
+        t.isRef = true
         return this.intern(t)
     }
 
     // TypeContext::optionalType: the struct named `name`, element T.
-    fun optional_type(Type* element, text name) -> Type* {
+    fun optionalType(Type* element, text name) -> Type* {
         for i in 0..this.pool.len() {
             Type* t = this.pool.get(i)
             if t.kind == KStruct && t.name.equals(name) {
@@ -269,64 +269,64 @@ export class Types {
         return t
     }
 
-    fun array_type(Type* element, i64 length) -> Type* {
+    fun arrayType(Type* element, i64 length) -> Type* {
         Type* t = new Type(KArray)
         t.element = element
-        t.array_length = length
+        t.arrayLength = length
         return this.intern(t)
     }
 
-    fun slice_type(Type* element) -> Type* {
+    fun sliceType(Type* element) -> Type* {
         Type* t = new Type(KSlice)
         t.element = element
         return this.intern(t)
     }
 
-    fun function_type(Vector<Type*>* params, Type* ret) -> Type* {
+    fun functionType(Vector<Type*>* params, Type* ret) -> Type* {
         Type* t = new Type(KFunction)
         for i in 0..params.len() { t.params.push(params.get(i)) }
-        t.return_type = ret
+        t.returnType = ret
         return this.intern(t)
     }
 
-    fun tuple_type(Vector<Type*>* elements) -> Type* {
+    fun tupleType(Vector<Type*>* elements) -> Type* {
         Type* t = new Type(KTuple)
         for i in 0..elements.len() { t.params.push(elements.get(i)) }
         return this.intern(t)
     }
 
-    fun closure_type(Type* fn) -> Type* {
+    fun closureType(Type* fn) -> Type* {
         Type* t = new Type(KClosure)
         t.element = fn
         return this.intern(t)
     }
 
-    fun named_type(Kind k, text name) -> Type* {
+    fun namedType(Kind k, text name) -> Type* {
         Type* t = new Type(k)
         t.name.append(name)
         return this.intern(t)
     }
 
-    fun register_named(text name, Kind k) -> void {
-        for i in 0..this.named_names.len() {
-            String* n = this.named_names.get_ptr(i)
+    fun registerNamed(text name, Kind k) -> void {
+        for i in 0..this.namedNames.len() {
+            String* n = this.namedNames.getPtr(i)
             if n.equals(name) {
-                this.named_kinds.set(i, k)
+                this.namedKinds.set(i, k)
                 return
             }
         }
         String s = String()
         s.append(name)
-        this.named_names.push(s)
-        this.named_kinds.push(k)
+        this.namedNames.push(s)
+        this.namedKinds.push(k)
     }
 
     // The kind `name` was registered with; false when it never was.
-    fun named_kind(String* name, Kind* out) -> bool {
-        for i in 0..this.named_names.len() {
-            String* n = this.named_names.get_ptr(i)
+    fun namedKind(String* name, Kind* out) -> bool {
+        for i in 0..this.namedNames.len() {
+            String* n = this.namedNames.getPtr(i)
             if n.equals(name.cstr()) {
-                unsafe { ~out = this.named_kinds.get(i) }
+                unsafe { ~out = this.namedKinds.get(i) }
                 return true
             }
         }
@@ -335,29 +335,29 @@ export class Types {
 
     // A C-style enum occupies its underlying type. Enum types compare by name,
     // so updating the one pooled instance reaches every reference to it.
-    fun register_enum_underlying(text name, i64 bits, bool signed) -> void {
+    fun registerEnumUnderlying(text name, i64 bits, bool signed) -> void {
         for i in 0..this.pool.len() {
             Type* t = this.pool.get(i)
             if t.kind == KEnum && t.name.equals(name) {
-                t.bit_width = bits
-                t.is_signed = signed
+                t.bitWidth = bits
+                t.isSigned = signed
                 return
             }
         }
         Type* t = new Type(KEnum)
         t.name.append(name)
-        t.bit_width = bits
-        t.is_signed = signed
+        t.bitWidth = bits
+        t.isSigned = signed
         this.pool.push(t)
     }
 
     // Splits `inner` at the commas outside brackets; `<(` `[` open a level and
     // `>` `)` `]` close one.
-    fun split_list(String* inner, Vector<Type*>* out) -> void {
+    fun splitList(String* inner, Vector<Type*>* out) -> void {
         String cur = String()
         i64 depth = 0
         for i in 0..inner.len() {
-            u8 ch = inner.byte_at(i)
+            u8 ch = inner.byteAt(i)
             if ch == '<' || ch == '(' || ch == '[' {
                 depth++
                 cur.push(ch)
@@ -365,30 +365,30 @@ export class Types {
                 depth--
                 cur.push(ch)
             } else if ch == ',' && depth == 0 {
-                out.push(this.from_string(cur.cstr()))
+                out.push(this.fromString(cur.cstr()))
                 cur.clear()
             } else {
                 cur.push(ch)
             }
         }
         if cur.len() > 0 {
-            out.push(this.from_string(cur.cstr()))
+            out.push(this.fromString(cur.cstr()))
         }
     }
 
-    fun from_string(text spelling) -> Type* {
+    fun fromString(text spelling) -> Type* {
         String raw = String()
         raw.append(spelling)
-        return this.from_spelling(&raw)
+        return this.fromSpelling(&raw)
     }
 
-    fun from_spelling(String* spelling) -> Type* {
+    fun fromSpelling(String* spelling) -> Type* {
         // Runs of whitespace become one space, then the ends are trimmed.
         String collapsed = String()
         for i in 0..spelling.len() {
-            u8 ch = spelling.byte_at(i)
-            if !is_space(ch) || collapsed.len() == 0 || last(&collapsed) != ' ' {
-                if is_space(ch) {
+            u8 ch = spelling.byteAt(i)
+            if !isSpace(ch) || collapsed.len() == 0 || last(&collapsed) != ' ' {
+                if isSpace(ch) {
                     collapsed.push(' ')
                 } else {
                     collapsed.push(ch)
@@ -407,42 +407,42 @@ export class Types {
         if last(&s) == '*' {
             String inner = sub(&s, 0, s.len() - 1)
             String t = trim(&inner)
-            return this.pointer_type(this.from_string(t.cstr()), vol)
+            return this.pointerType(this.fromString(t.cstr()), vol)
         }
 
         if last(&s) == ']' {
             i64 open = 0 - 1
             for i in 0..s.len() {
-                if s.byte_at(i) == '[' { open = i }
+                if s.byteAt(i) == '[' { open = i }
             }
             if open >= 0 {
                 String base0 = sub(&s, 0, open)
                 String size0 = sub(&s, open + 1, s.len() - 1)
                 String base = trim(&base0)
                 String size = trim(&size0)
-                Type* inner = this.from_string(base.cstr())
+                Type* inner = this.fromString(base.cstr())
                 if size.len() == 0 {
-                    return this.slice_type(inner)
+                    return this.sliceType(inner)
                 }
                 i64 length = 0
-                if parse_integer(&size, &length) {
-                    return this.array_type(inner, length)
+                if parseInteger(&size, &length) {
+                    return this.arrayType(inner, length)
                 }
-                return this.error_t
+                return this.errorT
             }
         }
 
         // `closure<(A) -> R>`: a func signature, as a closure value.
         if s.len() >= 10 && starts(&s, "closure<") && last(&s) == '>' {
-            String fn_spelling = String()
-            fn_spelling.append("func")
+            String fnSpelling = String()
+            fnSpelling.append("func")
             String tail = sub(&s, 7, s.len())
-            fn_spelling.append(tail.cstr())
-            Type* fn = this.from_string(fn_spelling.cstr())
-            if !is_null(fn) && fn.kind == KFunction {
-                return this.closure_type(fn)
+            fnSpelling.append(tail.cstr())
+            Type* fn = this.fromString(fnSpelling.cstr())
+            if !isNull(fn) && fn.kind == KFunction {
+                return this.closureType(fn)
             }
-            return this.error_t
+            return this.errorT
         }
 
         if s.len() >= 7 && starts(&s, "func<") && last(&s) == '>' {
@@ -452,12 +452,12 @@ export class Types {
             i64 depth = 0
             i64 i = 0
             while i + 1 < inner.len() {
-                u8 ch = inner.byte_at(i)
+                u8 ch = inner.byteAt(i)
                 if ch == '<' || ch == '(' || ch == '[' {
                     depth++
                 } else if ch == '>' || ch == ')' || ch == ']' {
                     depth--
-                } else if depth == 0 && ch == '-' && inner.byte_at(i + 1) == '>' {
+                } else if depth == 0 && ch == '-' && inner.byteAt(i + 1) == '>' {
                     arrow = i
                     break
                 }
@@ -468,33 +468,33 @@ export class Types {
                 String ret0 = sub(&inner, arrow + 2, inner.len())
                 String params = trim(&params0)
                 String ret = trim(&ret0)
-                if params.len() > 0 && params.byte_at(0) == '(' && last(&params) == ')' {
+                if params.len() > 0 && params.byteAt(0) == '(' && last(&params) == ')' {
                     String content0 = sub(&params, 1, params.len() - 1)
                     String content = trim(&content0)
                     Vector<Type*> ps = Vector<Type*>()
                     if content.len() > 0 {
-                        this.split_list(&content, &ps)
+                        this.splitList(&content, &ps)
                     }
-                    Type* r = this.from_string(ret.cstr())
-                    return this.function_type(&ps, r)
+                    Type* r = this.fromString(ret.cstr())
+                    return this.functionType(&ps, r)
                 }
             }
         }
 
         // Tuples: `(T1, T2, ...)`.
-        if s.len() > 0 && s.byte_at(0) == '(' && last(&s) == ')' {
+        if s.len() > 0 && s.byteAt(0) == '(' && last(&s) == ')' {
             String inner0 = sub(&s, 1, s.len() - 1)
             String inner = trim(&inner0)
             Vector<Type*> elems = Vector<Type*>()
             if inner.len() > 0 {
-                this.split_list(&inner, &elems)
+                this.splitList(&inner, &elems)
             }
-            return this.tuple_type(&elems)
+            return this.tupleType(&elems)
         }
 
         i64 angle = 0 - 1
         for i in 0..s.len() {
-            if s.byte_at(i) == '<' {
+            if s.byteAt(i) == '<' {
                 angle = i
                 break
             }
@@ -502,44 +502,44 @@ export class Types {
         if angle >= 0 {
             String base = sub(&s, 0, angle)
             Kind k = KStruct
-            if this.named_kind(&base, &k) {
-                return this.named_type(k, s.cstr())
+            if this.namedKind(&base, &k) {
+                return this.namedType(k, s.cstr())
             }
-            return this.named_type(KStruct, s.cstr())
+            return this.namedType(KStruct, s.cstr())
         }
 
-        if s.equals("void") { return this.void_t }
-        if s.equals("bool") { return this.bool_t }
-        if s.equals("text") { return this.text_t }
-        if s.equals("i8") { return this.int_type(8, true) }
-        if s.equals("i16") { return this.int_type(16, true) }
-        if s.equals("i32") { return this.int_type(32, true) }
-        if s.equals("i64") { return this.int_type(64, true) }
-        if s.equals("i128") { return this.int_type(128, true) }
-        if s.equals("u8") { return this.int_type(8, false) }
-        if s.equals("u16") { return this.int_type(16, false) }
-        if s.equals("u32") { return this.int_type(32, false) }
-        if s.equals("u64") { return this.int_type(64, false) }
-        if s.equals("u128") { return this.int_type(128, false) }
-        if s.equals("f16") { return this.float_type(16) }
-        if s.equals("f32") { return this.float_type(32) }
-        if s.equals("f64") { return this.float_type(64) }
-        if s.equals("f128") { return this.float_type(128) }
-        if s.equals("any") { return this.any_t }
-        if s.equals("object") { return this.object_t }
+        if s.equals("void") { return this.voidT }
+        if s.equals("bool") { return this.boolT }
+        if s.equals("text") { return this.textT }
+        if s.equals("i8") { return this.intType(8, true) }
+        if s.equals("i16") { return this.intType(16, true) }
+        if s.equals("i32") { return this.intType(32, true) }
+        if s.equals("i64") { return this.intType(64, true) }
+        if s.equals("i128") { return this.intType(128, true) }
+        if s.equals("u8") { return this.intType(8, false) }
+        if s.equals("u16") { return this.intType(16, false) }
+        if s.equals("u32") { return this.intType(32, false) }
+        if s.equals("u64") { return this.intType(64, false) }
+        if s.equals("u128") { return this.intType(128, false) }
+        if s.equals("f16") { return this.floatType(16) }
+        if s.equals("f32") { return this.floatType(32) }
+        if s.equals("f64") { return this.floatType(64) }
+        if s.equals("f128") { return this.floatType(128) }
+        if s.equals("any") { return this.anyT }
+        if s.equals("object") { return this.objectT }
 
         Kind k = KStruct
-        if this.named_kind(&s, &k) {
-            return this.named_type(k, s.cstr())
+        if this.namedKind(&s, &k) {
+            return this.namedType(k, s.cstr())
         }
-        if s.len() > 0 && s.len() <= 2 && s.byte_at(0) >= 'A' && s.byte_at(0) <= 'Z' {
-            return this.named_type(KGeneric, s.cstr())
+        if s.len() > 0 && s.len() <= 2 && s.byteAt(0) >= 'A' && s.byteAt(0) <= 'Z' {
+            return this.namedType(KGeneric, s.cstr())
         }
-        return this.error_t
+        return this.errorT
     }
 
-    fun append_type(String* out, Type* t) -> void {
-        if is_null(t) {
+    fun appendType(String* out, Type* t) -> void {
+        if isNull(t) {
             out.append("<null>")
             return
         }
@@ -548,39 +548,39 @@ export class Types {
             KBool => out.append("bool")
             KText => out.append("text")
             KInt => {
-                if t.is_signed {
+                if t.isSigned {
                     out.push('i')
                 } else {
                     out.push('u')
                 }
-                out.append_int(t.bit_width)
+                out.appendInt(t.bitWidth)
             }
             KFloat => {
                 out.push('f')
-                out.append_int(t.bit_width)
+                out.appendInt(t.bitWidth)
             }
             KPointer => {
-                if t.is_ref {
+                if t.isRef {
                     out.append("inout ")
-                    this.append_type(out, t.element)
+                    this.appendType(out, t.element)
                 } else {
-                    this.append_type(out, t.element)
+                    this.appendType(out, t.element)
                     out.push('*')
                 }
             }
             KArray => {
-                this.append_type(out, t.element)
+                this.appendType(out, t.element)
                 out.push('[')
-                out.append_int(t.array_length)
+                out.appendInt(t.arrayLength)
                 out.push(']')
             }
             KSlice => {
-                this.append_type(out, t.element)
+                this.appendType(out, t.element)
                 out.append("[]")
             }
             KStruct => {
-                if !is_null(t.element) {
-                    this.append_type(out, t.element)
+                if !isNull(t.element) {
+                    this.appendType(out, t.element)
                     out.push('?')
                 } else if t.name.equals("__null") {
                     out.append("null")
@@ -593,10 +593,10 @@ export class Types {
                 out.append("func<(")
                 for i in 0..t.params.len() {
                     if i > 0 { out.append(", ") }
-                    this.append_type(out, t.params.get(i))
+                    this.appendType(out, t.params.get(i))
                 }
                 out.append(") -> ")
-                this.append_type(out, t.return_type)
+                this.appendType(out, t.returnType)
                 out.push('>')
             }
             KError => out.append("<error>")
@@ -604,8 +604,8 @@ export class Types {
             KObject => out.append("object")
             KClosure => {
                 // Spelled like the type syntax, so it round-trips.
-                String fn = this.to_string(t.element)
-                if fn.starts_with("func") {
+                String fn = this.toString(t.element)
+                if fn.startsWith("func") {
                     out.append("closure")
                     String rest = sub(&fn, 4, fn.len())
                     out.append(rest.cstr())
@@ -619,22 +619,22 @@ export class Types {
                 out.push('(')
                 for i in 0..t.params.len() {
                     if i > 0 { out.append(", ") }
-                    this.append_type(out, t.params.get(i))
+                    this.appendType(out, t.params.get(i))
                 }
                 out.push(')')
             }
         }
     }
 
-    fun to_string(Type* t) -> String {
+    fun toString(Type* t) -> String {
         String out = String()
-        this.append_type(&out, t)
+        this.appendType(&out, t)
         return out
     }
 }
 
 // isPrimitiveSpelling.
-export fun is_primitive_spelling(text name) -> bool {
+export fun isPrimitiveSpelling(text name) -> bool {
     String n = String()
     n.append(name)
     return n.equals("void") || n.equals("bool") || n.equals("text") || n.equals("i8") ||

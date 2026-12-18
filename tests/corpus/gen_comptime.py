@@ -47,8 +47,8 @@ def gen_comptime(rng, idx):
             # The same call with run-time values.
             names = []
             for k, a in enumerate(args):
-                checks.raw("    i64 a%d_%d = %s" % (j, k, lit(a)))
-                names.append("a%d_%d" % (j, k))
+                checks.raw("    i64 a%dN%d = %s" % (j, k, lit(a)))
+                names.append("a%dN%d" % (j, k))
             checks.raw("    i64 r%d = %s(%s)" % (j, top[0], ", ".join(names)))
             checks.fail("cast<u64>(r%d) != x%d" % (j, j))
         if not ok:

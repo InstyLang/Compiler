@@ -32,18 +32,18 @@ import std::syscall
 // Syscall numbers (ordinals of enum class SyscallNumber)
 // =========================================================================
 
-export fun nr_exit() -> i64 { return 2 }
-export fun nr_write() -> i64 { return 3 }
-export fun nr_read() -> i64 { return 4 }
-export fun nr_open() -> i64 { return 5 }
-export fun nr_close() -> i64 { return 6 }
-export fun nr_getpid() -> i64 { return 7 }
-export fun nr_mmap() -> i64 { return 12 }
-export fun nr_munmap() -> i64 { return 13 }
-export fun nr_yield() -> i64 { return 14 }
-export fun nr_sleep() -> i64 { return 15 }
-export fun nr_seek() -> i64 { return 77 }
-export fun nr_mprotect() -> i64 { return 90 }
+export fun CNrExit() -> i64 { return 2 }
+export fun CNrWrite() -> i64 { return 3 }
+export fun CNrRead() -> i64 { return 4 }
+export fun CNrOpen() -> i64 { return 5 }
+export fun CNrClose() -> i64 { return 6 }
+export fun CNrGetpid() -> i64 { return 7 }
+export fun CNrMmap() -> i64 { return 12 }
+export fun CNrMunmap() -> i64 { return 13 }
+export fun CNrYield() -> i64 { return 14 }
+export fun CNrSleep() -> i64 { return 15 }
+export fun CNrSeek() -> i64 { return 77 }
+export fun CNrMprotect() -> i64 { return 90 }
 
 // =========================================================================
 // Raw syscall wrappers
@@ -110,15 +110,15 @@ export fun seek(i64 fd, i64 offset, i64 whence) -> i64 {
     return 0
 }
 
-// yield_now(): voluntarily yield the CPU to the scheduler.
-export fun yield_now() -> void {
+// yieldNow(): voluntarily yield the CPU to the scheduler.
+export fun yieldNow() -> void {
     unsafe {
         syscall.sys0(14)
     }
 }
 
-// sleep_ms(ms): sleep for the given number of milliseconds.
-export fun sleep_ms(i64 ms) -> void {
+// sleepMs(ms): sleep for the given number of milliseconds.
+export fun sleepMs(i64 ms) -> void {
     unsafe {
         syscall.sys1(15, ms)
     }

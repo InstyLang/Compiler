@@ -32,7 +32,7 @@ export fun update(u64 flags, u64 mask, bool enabled) -> u64 {
     return clear(flags, mask)
 }
 
-export fun is_pow2(u64 n) -> bool {
+export fun isPow2(u64 n) -> bool {
     if n == 0 {
         return false
     }
@@ -40,7 +40,7 @@ export fun is_pow2(u64 n) -> bool {
 }
 
 // Round up to a power-of-two alignment. align must be a power of two.
-export fun align_up(u64 value, u64 align) -> u64 {
+export fun alignUp(u64 value, u64 align) -> u64 {
     if align == 0 {
         return value
     }
@@ -49,7 +49,7 @@ export fun align_up(u64 value, u64 align) -> u64 {
 }
 
 // Round down to a power-of-two alignment. align must be a power of two.
-export fun align_down(u64 value, u64 align) -> u64 {
+export fun alignDown(u64 value, u64 align) -> u64 {
     if align == 0 {
         return value
     }
@@ -58,7 +58,7 @@ export fun align_down(u64 value, u64 align) -> u64 {
 }
 
 // Smallest power of two >= n, or 0 on overflow.
-export fun next_pow2(u64 n) -> u64 {
+export fun nextPow2(u64 n) -> u64 {
     if n <= 1 {
         return 1
     }
@@ -84,7 +84,7 @@ export fun popcount(u64 n) -> u64 {
 }
 
 // Number of trailing zero bits. Returns 64 for n == 0.
-export fun trailing_zeros(u64 n) -> u64 {
+export fun trailingZeros(u64 n) -> u64 {
     if n == 0 {
         return 64
     }

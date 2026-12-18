@@ -1,0 +1,10 @@
+module main
+
+// expect-error: E2035
+// Nothing runs before main, so a global cannot start as a call's result.
+
+fun compute() -> i64 { return 7 }
+
+i64 value = compute()
+
+fun main() -> i32 { return cast<i32>(value) }

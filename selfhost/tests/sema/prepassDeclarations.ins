@@ -1,4 +1,4 @@
-module prepass_declarations
+module prepassDeclarations
 
 // sema oracle input: every diagnostic the declarations pre-pass reports, and
 // the records it builds (aliases, cycles, packed/align, payloads, destructors,
@@ -56,15 +56,15 @@ class Pair<A, B> {
     fun first() -> A { return this.a }
 }
 
-auto bad_global = 3
-i64[4] arr_global
+auto badGlobal = 3
+i64[4] arrGlobal
 const i64 LIMIT = 9
-Pair<i64> wrong_args
-Pair<i64, Num> right_args
-Big big_global
+Pair<i64> wrongArgs
+Pair<i64, Num> rightArgs
+Big bigGlobal
 Selfish s
 Loop1 l
-wibble unknown_global
+wibble unknownGlobal
 std.Thing qualified
 
 fun [comptime(on)] ctf(i64 n) -> i64 { return n }

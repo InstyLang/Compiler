@@ -76,23 +76,23 @@ fun [comptime(on)] f1(i64 p0) -> i64 {
 fun main() -> i32 {
     u64 x0 = 0x0000000000000001
     if cast<u64>(f1(0)) != x0 { return 1 }
-    i64 a0_0 = 0
-    i64 r0 = f1(a0_0)
+    i64 a0N0 = 0
+    i64 r0 = f1(a0N0)
     if cast<u64>(r0) != x0 { return 2 }
     u64 x1 = 0x0000000000000001
     if cast<u64>(f1(6361101905)) != x1 { return 3 }
-    i64 a1_0 = 6361101905
-    i64 r1 = f1(a1_0)
+    i64 a1N0 = 6361101905
+    i64 r1 = f1(a1N0)
     if cast<u64>(r1) != x1 { return 4 }
     u64 x2 = 0x0000001000000000
     if cast<u64>(f1((0 - 77777))) != x2 { return 5 }
-    i64 a2_0 = (0 - 77777)
-    i64 r2 = f1(a2_0)
+    i64 a2N0 = (0 - 77777)
+    i64 r2 = f1(a2N0)
     if cast<u64>(r2) != x2 { return 6 }
     u64 x3 = 0x0000000000000001
     if cast<u64>(f1(111654263332)) != x3 { return 7 }
-    i64 a3_0 = 111654263332
-    i64 r3 = f1(a3_0)
+    i64 a3N0 = 111654263332
+    i64 r3 = f1(a3N0)
     if cast<u64>(r3) != x3 { return 8 }
     return 42
 }

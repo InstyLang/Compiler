@@ -11,7 +11,7 @@ module main
 // Returns 42 on every target, having imported a different module to get there.
 
 #if @targetIs("wasm") {
-    import condimp_dep
+    import condimpDep
 } #else {
     import std::io
 }
@@ -20,7 +20,7 @@ module main
 // is ever parsed into the program.
 #if @targetIs("wasm") {
     fun source() -> i32 {
-        return condimp_dep.answer()
+        return condimpDep.answer()
     }
 } #else {
     fun source() -> i32 {

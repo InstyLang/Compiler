@@ -17,7 +17,7 @@ fun [comptime(on)] sq(i64 x) -> i64 {
     return x * x
 }
 
-fun [comptime(on)] sum_sq(i64 n) -> i64 {
+fun [comptime(on)] sumSq(i64 n) -> i64 {
     i64 t = 0
     for k in 0..n {
         t = t + sq(cast<i64>(k))
@@ -42,7 +42,7 @@ fun [comptime(on)] udiv(u64 a, u64 b) -> u64 {
     return a / b
 }
 
-fun [comptime(on)] arr_sum(i64 base) -> i64 {
+fun [comptime(on)] arrSum(i64 base) -> i64 {
     i64[8] a
     i64[8] b
     for k in 0..8 {
@@ -66,11 +66,11 @@ fun [comptime(on)] neg32(i64 x) -> i32 {
 
 fun main() -> i32 {
     if sq(12) != 144 { return 1 }
-    if cast<u64>(sum_sq(10)) != 285 { return 2 }
+    if cast<u64>(sumSq(10)) != 285 { return 2 }
     if spin(3000000) != 3000000 { return 3 }
     if ucmp(1, 18446744073709551615) != 1 { return 4 }
     if udiv(18446744073709551615, 2) != 9223372036854775807 { return 5 }
-    if arr_sum(10) != 108 { return 6 }
+    if arrSum(10) != 108 { return 6 }
     if cast<i64>(narrow(300)) != 44 { return 7 }
     if cast<i64>(neg32(4294967295)) != (0 - 1) { return 8 }
     i64 total = 0

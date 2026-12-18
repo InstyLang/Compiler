@@ -1,5 +1,6 @@
 #include <backend/wasm_emit.hpp>
 
+#include <cstring>
 #include <memory>
 #include <set>
 #include <string>
@@ -8,6 +9,7 @@
 
 #include <backend/abi.hpp>
 #include <backend/const_eval.hpp>
+#include <backend/global_init.hpp>
 #include <backend/isel.hpp>
 #include <backend/machine_ir.hpp>
 #include <backend/mir_opt.hpp>
@@ -2277,9 +2279,9 @@ SizeAlign globalSizeAlign(const InstructionSelector& isel, Types::TypeRef type) 
     return sa;
 }
 
-void layoutData(const Sema::SemaResult& sema, const AST::ProgramRoot* program,
+bool layoutData(const Sema::SemaResult& sema, const AST::ProgramRoot* program,
                 const std::vector<std::unique_ptr<MFunction>>& functions,
-                const InstructionSelector& isel, DataLayout& layout) {
+                const InstructionSelector& isel, DataLayout& layout, std::string& err) {
     std::uint32_t cursor = kDataBase;
 
     auto placeInitialized = [&](const std::string& symbol, const std::uint8_t* bytes,
@@ -2334,32 +2336,36 @@ void layoutData(const Sema::SemaResult& sema, const AST::ProgramRoot* program,
     }
 
     std::vector<const Sema::GlobalInfo*> zeroInit;
+    GlobalFolder folder(sema, isel);
     for (const auto& g : sema.globals) {
         if (!g.type || g.type->isError()) continue;
         SizeAlign sa = globalSizeAlign(isel, g.type);
         if (sa.size == 0) sa.size = 1;
 
-        Utilities::Int128 value{};
-        bool haveConst = false;
-        const bool scalarInt = g.type->kind == Types::Kind::Int ||
-                               g.type->kind == Types::Kind::Bool ||
-                               g.type->kind == Types::Kind::Pointer;
+        // An initializer is folded into bytes (strings and embedded files are
+        // placed first and their addresses written in); none is zero.
         auto it = initByName.find(g.name);
-        if (scalarInt && it != initByName.end() && it->second->initialValue) {
-            haveConst = evalConstInt(it->second->initialValue.get(), value);
-        }
-
-        if (!haveConst) {
+        const AST::ExprAST* init = it != initByName.end() && it->second->initialValue
+            ? it->second->initialValue.get() : nullptr;
+        if (!init) {
             zeroInit.push_back(&g);
             continue;
         }
-        std::vector<std::uint8_t> bytes(static_cast<std::size_t>(sa.size), 0);
-        const Utilities::UInt128 raw(value);
-        for (std::uint64_t b = 0; b < sa.size && b < 16; ++b) {
-            bytes[static_cast<std::size_t>(b)] = static_cast<std::uint8_t>(
-                (raw >> static_cast<unsigned>(8 * b)).low64() & 0xFF);
+        FoldedGlobal folded;
+        std::string why;
+        if (!folder.fold(init, g.type, sa.size, folded, why)) {
+            err = "wasm: " + globalInitError(*it->second, why);
+            return false;
         }
-        placeInitialized(g.name, bytes.data(), sa.size, sa.align);
+        folder.remember(g.name, g.type, folded);
+        for (const GlobalBlob& blob : folded.blobs) {
+            const std::string blobSym = ".Lgdata." + g.name + "." + std::to_string(blob.offset);
+            placeInitialized(blobSym, reinterpret_cast<const std::uint8_t*>(blob.bytes.data()),
+                             blob.bytes.size(), 1);
+            const std::uint64_t addr = layout.symbolAddress[blobSym];
+            std::memcpy(folded.bytes.data() + blob.offset, &addr, 8);
+        }
+        placeInitialized(g.name, folded.bytes.data(), sa.size, sa.align);
     }
 
     // Zero-initialized globals: address space only, no bytes in the module.
@@ -2377,6 +2383,7 @@ void layoutData(const Sema::SemaResult& sema, const AST::ProgramRoot* program,
     layout.heapBase = alignUp(layout.stackTop, kHeapAlign);
     layout.memoryPages = (layout.heapBase + kPageSize - 1) / kPageSize;
     if (layout.memoryPages == 0) layout.memoryPages = 1;
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -3047,7 +3054,7 @@ bool emitWasmModule(const Sema::SemaResult& sema, const EmitOptions& options,
     // Only the surviving functions' string constants are placed, so eliminating a
     // function reclaims its data too.
     DataLayout layout;
-    layoutData(sema, options.program, selected, isel, layout);
+    if (!layoutData(sema, options.program, selected, isel, layout, errorOut)) return false;
 
     // --- resolve call targets --------------------------------------------
     // Scan every selected body for the symbols it calls. Anything not defined

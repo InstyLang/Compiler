@@ -23,7 +23,7 @@ fun triple(i64 x) -> i64 {
     return x * 3
 }
 
-fun run_void(closure<(i64) -> void> f) -> void {
+fun runVoid(closure<(i64) -> void> f) -> void {
     f(5)
 }
 
@@ -34,17 +34,17 @@ fun note(i64 v) -> void {
 }
 
 class Button {
-    closure<(i64) -> i64> on_click
+    closure<(i64) -> i64> onClick
     constructor(closure<(i64) -> i64> f) {
-        this.on_click = f
+        this.onClick = f
     }
     fun click(i64 v) -> i64 {
-        closure<(i64) -> i64> f = this.on_click
+        closure<(i64) -> i64> f = this.onClick
         return f(v)
     }
 }
 
-fun map_all<T>(i64[] xs, closure<(i64) -> i64> f) -> i64 {
+fun mapAll<T>(i64[] xs, closure<(i64) -> i64> f) -> i64 {
     i64 total = 0
     for x in xs {
         total += f(x)
@@ -67,8 +67,8 @@ fun main() -> i32 {
     f = |i64 x| => x + base
     if f(1) != 1001 { return 7 }
 
-    run_void(note)
-    run_void(|i64 v| => {
+    runVoid(note)
+    runVoid(|i64 v| => {
         seen += v * 10
     })
     if seen != 55 { return 8 }
@@ -88,6 +88,6 @@ fun main() -> i32 {
     if acc != 41 { return 10 }
 
     i64[3] xs = [1, 2, 3]
-    if map_all<i64>(xs, adder(1)) != 9 { return 11 }
+    if mapAll<i64>(xs, adder(1)) != 9 { return 11 }
     return 42
 }

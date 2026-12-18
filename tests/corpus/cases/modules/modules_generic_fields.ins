@@ -11,7 +11,7 @@ fun main() -> i32 {
     Inventory inv = Inventory()
     inv.items.push(Item{ id: 1, qty: 30 })
     inv.items.push(Item{ id: 2, qty: 12 })
-    inv.by_name.put("bolts", 1)
+    inv.byName.put("bolts", 1)
     String s = String()
     s.append("nuts")
     inv.names.push(s)
@@ -21,7 +21,7 @@ fun main() -> i32 {
         total += inv.items.get(i).qty
     }
     if total != 42 { return 1 }
-    if inv.by_name.get_or("bolts", 0) != 1 || inv.by_name.has("screws") { return 2 }
-    if inv.names.get_ptr(0).len() != 4 { return 3 }
+    if inv.byName.getOr("bolts", 0) != 1 || inv.byName.has("screws") { return 2 }
+    if inv.names.getPtr(0).len() != 4 { return 3 }
     return 42
 }

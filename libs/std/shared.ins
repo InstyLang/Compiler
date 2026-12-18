@@ -15,7 +15,7 @@
 module shared
 
 // The counts are atomic where threads exist; a wasm module has none.
-export fun shared_count_add(i64* p, i64 d) -> i64 {
+export fun sharedCountAdd(i64* p, i64 d) -> i64 {
     unsafe {
         #if @targetIs("wasm") {
             i64 old = ~p
@@ -27,7 +27,7 @@ export fun shared_count_add(i64* p, i64 d) -> i64 {
     }
 }
 
-export fun shared_count_load(i64* p) -> i64 {
+export fun sharedCountLoad(i64* p) -> i64 {
     unsafe {
         #if @targetIs("wasm") {
             return ~p
@@ -37,7 +37,7 @@ export fun shared_count_load(i64* p) -> i64 {
     }
 }
 
-export fun shared_count_cas(i64* p, i64 expected, i64 desired) -> bool {
+export fun sharedCountCas(i64* p, i64 expected, i64 desired) -> bool {
     unsafe {
         #if @targetIs("wasm") {
             if ~p != expected { return false }
@@ -71,7 +71,7 @@ export class [deref(ptr), send(off)] Shared<T> {
         unsafe {
             Shared<T> other = Shared<T>(cast<T*>(0))
             if this.counts != cast<i64*>(0) {
-                shared_count_add(this.counts, 1)
+                sharedCountAdd(this.counts, 1)
             }
             other.ptr = this.ptr
             other.counts = this.counts
@@ -84,7 +84,7 @@ export class [deref(ptr), send(off)] Shared<T> {
         Weak<T> w = Weak<T>()
         unsafe {
             if this.counts != cast<i64*>(0) {
-                shared_count_add(this.counts + 1, 1)
+                sharedCountAdd(this.counts + 1, 1)
             }
         }
         w.ptr = this.ptr
@@ -96,7 +96,7 @@ export class [deref(ptr), send(off)] Shared<T> {
     fun owners() -> i64 {
         unsafe {
             if this.counts == cast<i64*>(0) { return 0 }
-            return shared_count_load(this.counts)
+            return sharedCountLoad(this.counts)
         }
     }
 
@@ -108,9 +108,9 @@ export class [deref(ptr), send(off)] Shared<T> {
     destructor() -> void {
         unsafe {
             if this.counts != cast<i64*>(0) {
-                if shared_count_add(this.counts, -1) == 1 {
+                if sharedCountAdd(this.counts, -1) == 1 {
                     delete this.ptr
-                    if shared_count_add(this.counts + 1, -1) == 1 {
+                    if sharedCountAdd(this.counts + 1, -1) == 1 {
                         @free(cast<u8*>(this.counts), 16, 8)
                     }
                 }
@@ -134,7 +134,7 @@ export class [send(off)] Weak<T> {
         Weak<T> w = Weak<T>()
         unsafe {
             if this.counts != cast<i64*>(0) {
-                shared_count_add(this.counts + 1, 1)
+                sharedCountAdd(this.counts + 1, 1)
             }
         }
         w.ptr = this.ptr
@@ -147,9 +147,9 @@ export class [send(off)] Weak<T> {
         unsafe {
             if this.counts == cast<i64*>(0) { return null }
             loop {
-                i64 n = shared_count_load(this.counts)
+                i64 n = sharedCountLoad(this.counts)
                 if n == 0 { return null }
-                if shared_count_cas(this.counts, n, n + 1) {
+                if sharedCountCas(this.counts, n, n + 1) {
                     Shared<T> s = Shared<T>(cast<T*>(0))
                     s.ptr = this.ptr
                     s.counts = this.counts
@@ -164,14 +164,14 @@ export class [send(off)] Weak<T> {
     fun alive() -> bool {
         unsafe {
             if this.counts == cast<i64*>(0) { return false }
-            return shared_count_load(this.counts) > 0
+            return sharedCountLoad(this.counts) > 0
         }
     }
 
     destructor() -> void {
         unsafe {
             if this.counts != cast<i64*>(0) {
-                if shared_count_add(this.counts + 1, -1) == 1 {
+                if sharedCountAdd(this.counts + 1, -1) == 1 {
                     @free(cast<u8*>(this.counts), 16, 8)
                 }
             }

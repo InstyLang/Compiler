@@ -1,10 +1,10 @@
-module comdat_a
+module comdatA
 
 import std::vec
 
-// Instantiates Vector<i64>. `comdat_b` instantiates it too, so both objects carry
+// Instantiates Vector<i64>. `comdatB` instantiates it too, so both objects carry
 // a copy of every Vector<i64> method.
-export fun sum_a(i64 n) -> i64 {
+export fun sumA(i64 n) -> i64 {
     Vector<i64> v = Vector<i64>()
     i64 i = 0
     while i < n {

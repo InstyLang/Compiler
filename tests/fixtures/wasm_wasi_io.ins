@@ -13,12 +13,12 @@ fun main() -> i32 {
     wasi.println("hello from wasm")
 
     wasi.print("the answer is ")
-    wasi.println_int(42)
+    wasi.printlnInt(42)
 
     // Negative numbers, zero, and a value needing several digits.
-    wasi.println_int(-1234)
-    wasi.println_int(0)
-    wasi.println_int(9876543210)
+    wasi.printlnInt(-1234)
+    wasi.printlnInt(0)
+    wasi.printlnInt(9876543210)
 
     // print without a newline, then close the line separately.
     wasi.print("a")

@@ -100,28 +100,28 @@ extern fun [lib("X11")] XInternAtom(u64 display, text name, i32 onlyIfExists) ->
 extern fun [lib("X11")] XSetWMProtocols(u64 display, u64 window, u64* protocols, i32 count) -> i32
 
 export fun open(text title, Dim size) -> Window {
-    u64 dpy = x11.open_display("")
+    u64 dpy = x11.openDisplay("")
     if dpy == 0 { return Window() }
-    i32 screen = x11.default_screen(dpy)
-    u64 root = x11.root_window(dpy, screen)
+    i32 screen = x11.defaultScreen(dpy)
+    u64 root = x11.rootWindow(dpy, screen)
     u32 w = cast<u32>(size.w)
     u32 h = cast<u32>(size.h)
-    u64 win = x11.create_simple_window(dpy, root, 0, 0, w, h, 1,
-        x11.black_pixel(dpy, screen), x11.white_pixel(dpy, screen))
+    u64 win = x11.createSimpleWindow(dpy, root, 0, 0, w, h, 1,
+        x11.blackPixel(dpy, screen), x11.whitePixel(dpy, screen))
     if win == 0 {
-        x11.close_display(dpy)
+        x11.closeDisplay(dpy)
         return Window()
     }
-    x11.store_name(dpy, win, title)
-    i64 mask = x11.key_press_mask()
-    mask = mask | x11.key_release_mask()
-    mask = mask | x11.button_press_mask()
-    mask = mask | x11.button_release_mask()
-    mask = mask | x11.pointer_motion_mask()
-    mask = mask | x11.exposure_mask()
-    mask = mask | x11.structure_notify_mask()
-    x11.select_input(dpy, win, mask)
-    x11.map_window(dpy, win)
+    x11.storeName(dpy, win, title)
+    i64 mask = x11.CKeyPressMask()
+    mask = mask | x11.CKeyReleaseMask()
+    mask = mask | x11.CButtonPressMask()
+    mask = mask | x11.CButtonReleaseMask()
+    mask = mask | x11.CPointerMotionMask()
+    mask = mask | x11.CExposureMask()
+    mask = mask | x11.CStructureNotifyMask()
+    x11.selectInput(dpy, win, mask)
+    x11.mapWindow(dpy, win)
     x11.flush(dpy)
 
     unsafe {
@@ -139,15 +139,15 @@ export fun open(text title, Dim size) -> Window {
 
 fun windowClosePtr(Window* w) -> void {
     if !w.isValid() { return }
-    x11.destroy_window(w.platformHandle, w.platformHandle2)
-    x11.close_display(w.platformHandle)
+    x11.destroyWindow(w.platformHandle, w.platformHandle2)
+    x11.closeDisplay(w.platformHandle)
     w.platformHandle = 0
     w.platformHandle2 = 0
 }
 
 fun windowSetTitlePtr(Window* w, text title) -> void {
     if !w.isValid() { return }
-    x11.store_name(w.platformHandle, w.platformHandle2, title)
+    x11.storeName(w.platformHandle, w.platformHandle2, title)
     x11.flush(w.platformHandle)
 }
 
@@ -155,32 +155,32 @@ fun windowStartPtr(Window* w) -> void {
     if !w.isValid() { return }
     while true {
         u8[192] buf
-        unsafe { x11.next_event(w.platformHandle, cast<u8*>(&buf)) }
+        unsafe { x11.nextEvent(w.platformHandle, cast<u8*>(&buf)) }
         i32 kind = 0
-        unsafe { kind = x11.event_type(cast<u8*>(&buf)) }
+        unsafe { kind = x11.eventType(cast<u8*>(&buf)) }
 
         WindowEvent ev = WindowEvent.Close
         bool haveEvent = false
 
-        if kind == x11.key_press() {
+        if kind == x11.CKeyPress() {
             ev = WindowEvent.KeyDown(0)
             haveEvent = true
-        } else if kind == x11.key_release() {
+        } else if kind == x11.CKeyRelease() {
             ev = WindowEvent.KeyUp(0)
             haveEvent = true
-        } else if kind == x11.button_press() {
+        } else if kind == x11.CButtonPress() {
             ev = WindowEvent.MouseDown(0, 0)
             haveEvent = true
-        } else if kind == x11.button_release() {
+        } else if kind == x11.CButtonRelease() {
             ev = WindowEvent.MouseUp(0, 0)
             haveEvent = true
-        } else if kind == x11.motion_notify() {
+        } else if kind == x11.CMotionNotify() {
             ev = WindowEvent.MouseMove(0, 0)
             haveEvent = true
         } else if kind == x11.expose() {
             ev = WindowEvent.Paint
             haveEvent = true
-        } else if kind == x11.client_message() {
+        } else if kind == x11.CClientMessage() {
             ev = WindowEvent.Close
             haveEvent = true
         } else if kind == 22 {
@@ -213,45 +213,45 @@ import windows::window as win32
 Vector<WindowEvent> eventQueue
 
 fun [mangle(off), name("InstyWndProc")] wndProc(u64 hwnd, u32 msg, u64 wParam, i64 lParam) -> i64 {
-    if msg == win32.wm_close() || msg == win32.wm_destroy() {
+    if msg == win32.CWMClose() || msg == win32.CWMDestroy() {
         eventQueue.push(WindowEvent.Close)
-        if msg == win32.wm_destroy() { win32.post_quit(0) }
+        if msg == win32.CWMDestroy() { win32.postQuit(0) }
         return 0
     }
-    if msg == win32.wm_keydown() {
+    if msg == win32.CWMKeydown() {
         eventQueue.push(WindowEvent.KeyDown(cast<i32>(wParam)))
         return 0
     }
-    if msg == win32.wm_keyup() {
+    if msg == win32.CWMKeyup() {
         eventQueue.push(WindowEvent.KeyUp(cast<i32>(wParam)))
         return 0
     }
-    if msg == win32.wm_lbuttondown() {
+    if msg == win32.CWMLbuttondown() {
         i32 mx = cast<i32>(lParam & 0xFFFF)
         i32 my = cast<i32>((cast<u64>(lParam) >> 16) & 0xFFFF)
         eventQueue.push(WindowEvent.MouseDown(mx, my))
         return 0
     }
-    if msg == win32.wm_size() {
+    if msg == win32.CWMSize() {
         i32 nw = cast<i32>(lParam & 0xFFFF)
         i32 nh = cast<i32>((cast<u64>(lParam) >> 16) & 0xFFFF)
         eventQueue.push(WindowEvent.Resize(nw, nh))
         return 0
     }
-    if msg == win32.wm_paint() {
+    if msg == win32.CWMPaint() {
         eventQueue.push(WindowEvent.Paint)
     }
-    return win32.def_window_proc(hwnd, msg, wParam, lParam)
+    return win32.defWindowProc(hwnd, msg, wParam, lParam)
 }
 
 export fun open(text title, Dim size) -> Window {
-    u64 inst = win32.instance_handle()
+    u64 inst = win32.instanceHandle()
     u64 proc = 0
     unsafe { proc = cast<u64>(&wndProc) }
-    win32.register_class("InstyWndClass", proc, inst)
-    u64 hwnd = win32.create_window("InstyWndClass", title, size.w, size.h, inst)
+    win32.registerClass("InstyWndClass", proc, inst)
+    u64 hwnd = win32.createWindow("InstyWndClass", title, size.w, size.h, inst)
     if hwnd == 0 { return Window() }
-    win32.show_default(hwnd)
+    win32.showDefault(hwnd)
     win32.update(hwnd)
     Window out
     out.platformHandle = hwnd
@@ -262,7 +262,7 @@ export fun open(text title, Dim size) -> Window {
 
 fun windowClosePtr(Window* w) -> void {
     if !w.isValid() { return }
-    win32.destroy_window(w.platformHandle)
+    win32.destroyWindow(w.platformHandle)
     w.platformHandle = 0
 }
 
@@ -285,7 +285,7 @@ fun windowStartPtr(Window* w) -> void {
             }
         }
         i32 got = 0
-        unsafe { got = win32.get_message(cast<u8*>(&msgBuf), 0) }
+        unsafe { got = win32.getMessage(cast<u8*>(&msgBuf), 0) }
         if got == 0 {
             if w.eventCallback != 0 {
                 unsafe { fnCall<void>(w.eventCallback, WindowEvent.Close) }
@@ -295,8 +295,8 @@ fun windowStartPtr(Window* w) -> void {
         }
         if got < 0 { return }
         unsafe {
-            win32.translate_message(cast<u8*>(&msgBuf))
-            win32.dispatch_message(cast<u8*>(&msgBuf))
+            win32.translateMessage(cast<u8*>(&msgBuf))
+            win32.dispatchMessage(cast<u8*>(&msgBuf))
         }
     }
 }

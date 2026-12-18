@@ -6,13 +6,13 @@ module main
 //    signed conversion), NaN/inf printed garbage;
 //  - a fraction rounding up to 1.000000 printed ':' as its first digit;
 //  - `${a * b}` parsed as the declaration `a* b` and failed to compile;
-//  - interpolating only floats failed to link (fmt_float's helpers were not
+//  - interpolating only floats failed to link (fmtFloat's helpers were not
 //    pulled in transitively);
 //  - i128/u128 printed the address of the value.
 
 struct S { i8 a, u8 b, i16 c }
 
-fun only_float(f64 x) -> text {
+fun onlyFloat(f64 x) -> text {
     return "$x"
 }
 
@@ -40,7 +40,7 @@ fun main() -> i32 {
     i64 b = 4
     if "${a * b}|${a+b}|${a * b * 2}" != "12|7|24" { return 7 }
 
-    if only_float(2.5) != "2.500000" { return 8 }
+    if onlyFloat(2.5) != "2.500000" { return 8 }
 
     i128 w = 7
     w = (w << 64) + 5

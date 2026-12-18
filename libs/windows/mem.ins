@@ -8,7 +8,7 @@
 //     import windows::mem
 //
 //     fun main() -> i32 {
-//         void* p = windows.alloc_zeroed(256)
+//         void* p = windows.allocZeroed(256)
 //         windows.free(p)
 //         return 0
 //     }
@@ -49,7 +49,7 @@ export fun alloc(u64 size) -> void* {
 }
 
 // Allocate `size` zero-initialised bytes from the process heap.
-export fun alloc_zeroed(u64 size) -> void* {
+export fun allocZeroed(u64 size) -> void* {
     unsafe {
         u64 heap = GetProcessHeap()
         // HEAP_ZERO_MEMORY = 0x00000008.
@@ -80,7 +80,7 @@ export fun free(void* ptr) -> bool {
 
 // Reserve and commit `size` bytes of read/write virtual memory. Returns
 // the base address, or 0 on failure.
-export fun virtual_alloc_rw(u64 size) -> void* {
+export fun virtualAllocRw(u64 size) -> void* {
     unsafe {
         // MEM_COMMIT | MEM_RESERVE = 0x3000, PAGE_READWRITE = 0x04.
         return VirtualAlloc(cast<void*>(0), size, 0x00003000, 0x04)
@@ -89,7 +89,7 @@ export fun virtual_alloc_rw(u64 size) -> void* {
 
 // Reserve and commit `size` bytes of executable read/write virtual memory
 // (useful for JIT / trampolines). Returns the base address, or 0 on failure.
-export fun virtual_alloc_rwx(u64 size) -> void* {
+export fun virtualAllocRwx(u64 size) -> void* {
     unsafe {
         // MEM_COMMIT | MEM_RESERVE = 0x3000, PAGE_EXECUTE_READWRITE = 0x40.
         return VirtualAlloc(cast<void*>(0), size, 0x00003000, 0x40)
@@ -98,7 +98,7 @@ export fun virtual_alloc_rwx(u64 size) -> void* {
 
 // Change the protection of a committed region to read/execute. Returns true
 // on success. Typical after writing code into an rwx page.
-export fun virtual_make_executable(void* ptr, u64 size) -> bool {
+export fun virtualMakeExecutable(void* ptr, u64 size) -> bool {
     u32 old = 0
     unsafe {
         // PAGE_EXECUTE_READ = 0x20.
@@ -109,7 +109,7 @@ export fun virtual_make_executable(void* ptr, u64 size) -> bool {
 
 // Release a virtual allocation obtained from the virtual_alloc_* helpers.
 // The size must be 0 with MEM_RELEASE, per the Win32 contract.
-export fun virtual_free(void* ptr) -> bool {
+export fun virtualFree(void* ptr) -> bool {
     unsafe {
         // MEM_RELEASE = 0x8000.
         return VirtualFree(ptr, 0, 0x00008000)
@@ -121,7 +121,7 @@ export fun virtual_free(void* ptr) -> bool {
 // Constant accessors (page-protection flags)
 // =========================================================================
 
-export fun page_readonly() -> u32 { return 0x02 }
-export fun page_readwrite() -> u32 { return 0x04 }
-export fun page_execute_read() -> u32 { return 0x20 }
-export fun page_execute_readwrite() -> u32 { return 0x40 }
+export fun CPageReadonly() -> u32 { return 0x02 }
+export fun CPageReadwrite() -> u32 { return 0x04 }
+export fun CPageExecuteRead() -> u32 { return 0x20 }
+export fun CPageExecuteReadwrite() -> u32 { return 0x40 }

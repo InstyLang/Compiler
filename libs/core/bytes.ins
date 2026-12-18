@@ -25,11 +25,11 @@ export fun empty() -> Bytes {
     return b
 }
 
-export fun is_empty(Bytes b) -> bool {
+export fun isEmpty(Bytes b) -> bool {
     return b.len == 0
 }
 
-export fun byte_at(Bytes b, u64 index) -> u8 {
+export fun byteAt(Bytes b, u64 index) -> u8 {
     unsafe {
         if index >= b.len {
             return 0
@@ -97,14 +97,14 @@ export fun cmp(Bytes a, Bytes b) -> i64 {
     return 0
 }
 
-export fun starts_with(Bytes b, Bytes prefix) -> bool {
+export fun startsWith(Bytes b, Bytes prefix) -> bool {
     if prefix.len > b.len {
         return false
     }
     return eq(slice(b, 0, prefix.len), prefix)
 }
 
-export fun ends_with(Bytes b, Bytes suffix) -> bool {
+export fun endsWith(Bytes b, Bytes suffix) -> bool {
     if suffix.len > b.len {
         return false
     }
@@ -112,7 +112,7 @@ export fun ends_with(Bytes b, Bytes suffix) -> bool {
 }
 
 // Index of the first occurrence of value, or -1.
-export fun find_byte(Bytes b, u8 value) -> i64 {
+export fun findByte(Bytes b, u8 value) -> i64 {
     unsafe {
         u64 i = 0
         while i < b.len {
@@ -125,11 +125,11 @@ export fun find_byte(Bytes b, u8 value) -> i64 {
     return 0 - 1
 }
 
-export fun contains_byte(Bytes b, u8 value) -> bool {
-    return find_byte(b, value) >= 0
+export fun containsByte(Bytes b, u8 value) -> bool {
+    return findByte(b, value) >= 0
 }
 
-export fun count_byte(Bytes b, u8 value) -> u64 {
+export fun countByte(Bytes b, u8 value) -> u64 {
     unsafe {
         u64 count = 0
         u64 i = 0
@@ -145,7 +145,7 @@ export fun count_byte(Bytes b, u8 value) -> u64 {
 }
 
 // Copy b into dst. Returns the number of bytes copied.
-export fun copy_to(Bytes b, u8* dst, u64 cap) -> u64 {
+export fun copyTo(Bytes b, u8* dst, u64 cap) -> u64 {
     unsafe {
         u64 n = b.len
         if n > cap {

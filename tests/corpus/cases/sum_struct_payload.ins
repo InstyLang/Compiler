@@ -63,7 +63,7 @@ fun width(Tok t) -> i64 {
     return 0
 }
 
-fun make_ident(i64 lo, i64 hi) -> Tok {
+fun makeIdent(i64 lo, i64 hi) -> Tok {
     return Tok.Ident(span(lo, hi))         // payload from a call, returned by value
 }
 
@@ -71,7 +71,7 @@ fun main() -> i32 {
     Span s = Span{ lo: 3, hi: 10 }
     if width(Tok.Num(s, 5)) != 12 { return 1 }                        // from a local
     if width(Tok.Ident(Span{ lo: 1, hi: 4 })) != 3 { return 2 }       // from a literal
-    if width(make_ident(10, 30)) != 20 { return 3 }
+    if width(makeIdent(10, 30)) != 20 { return 3 }
 
     Mixed m = Mixed{ tag: 1, big: 1000, mid: 20, ratio: 0.25 }
     Tok p = Tok.Pair(7, m, 3)

@@ -13,7 +13,7 @@
 //
 //     fun main() -> i32 {
 //         wasi.println("hello from wasm")
-//         wasi.println_int(42)
+//         wasi.printlnInt(42)
 //         return 0
 //     }
 
@@ -28,11 +28,11 @@ import wasi::sys
 //
 // fd_write takes an array of Ciovec records rather than a bare pointer, so one is
 // built on the stack for the single buffer.
-export fun write_bytes(i32 fd, u8* ptr, i64 len) -> i64 {
+export fun writeBytes(i32 fd, u8* ptr, i64 len) -> i64 {
     unsafe {
         Ciovec iov
         iov.buf = cast<u32>(cast<u64>(ptr))
-        iov.buf_len = cast<u32>(len)
+        iov.bufLen = cast<u32>(len)
         u32 written = 0
         i32 rc = fd_write(fd, cast<u8*>(&iov), 1, &written)
         if rc != 0 {
@@ -46,7 +46,7 @@ export fun write_bytes(i32 fd, u8* ptr, i64 len) -> i64 {
 // Write a NUL-terminated string to stdout, no trailing newline.
 export fun print(text s) -> void {
     unsafe {
-        write_bytes(1, cast<u8*>(s), cast<i64>(str.len(s)))
+        writeBytes(1, cast<u8*>(s), cast<i64>(str.len(s)))
     }
 }
 
@@ -59,7 +59,7 @@ export fun println(text s) -> void {
 // Write a NUL-terminated string to stderr, no trailing newline.
 export fun eprint(text s) -> void {
     unsafe {
-        write_bytes(2, cast<u8*>(s), cast<i64>(str.len(s)))
+        writeBytes(2, cast<u8*>(s), cast<i64>(str.len(s)))
     }
 }
 
@@ -71,7 +71,7 @@ export fun eprintln(text s) -> void {
 
 // Write a signed integer in decimal to `fd`. Digits are built back to front in a
 // stack buffer, so no allocation is involved.
-export fun write_int(i32 fd, i64 n) -> void {
+export fun writeInt(i32 fd, i64 n) -> void {
     unsafe {
         u8[32] buf
         u8* p = cast<u8*>(&buf)
@@ -98,34 +98,34 @@ export fun write_int(i32 fd, i64 n) -> void {
             i = i - 1
         }
         i64 start = i + 1
-        write_bytes(fd, cast<u8*>(cast<u64>(p) + cast<u64>(start)), 32 - start)
+        writeBytes(fd, cast<u8*>(cast<u64>(p) + cast<u64>(start)), 32 - start)
     }
 }
 
 // Write a signed integer in decimal to stdout, no trailing newline.
-export fun print_int(i64 n) -> void {
-    write_int(1, n)
+export fun printInt(i64 n) -> void {
+    writeInt(1, n)
 }
 
 // Write a signed integer in decimal to stdout followed by a newline.
-export fun println_int(i64 n) -> void {
-    write_int(1, n)
+export fun printlnInt(i64 n) -> void {
+    writeInt(1, n)
     print("\n")
 }
 
 // Write a signed integer in decimal to stderr followed by a newline.
-export fun eprintln_int(i64 n) -> void {
-    write_int(2, n)
+export fun eprintlnInt(i64 n) -> void {
+    writeInt(2, n)
     eprint("\n")
 }
 
 // Read up to `len` bytes from stdin into `buffer`. Returns the number of bytes
 // read (0 at end of file), or a negative value on error.
-export fun read_stdin(u8* buffer, i64 len) -> i64 {
+export fun readStdin(u8* buffer, i64 len) -> i64 {
     unsafe {
         Ciovec iov
         iov.buf = cast<u32>(cast<u64>(buffer))
-        iov.buf_len = cast<u32>(len)
+        iov.bufLen = cast<u32>(len)
         u32 got = 0
         i32 rc = fd_read(0, cast<u8*>(&iov), 1, &got)
         if rc != 0 {

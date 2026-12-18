@@ -264,8 +264,8 @@ def gen_raii(rng, idx):
         for pv, st in results[:3] + results[-2:]:
             checks.raw("    log = 0")
             checks.fail("f%d(%d) != %d" % (f, pv, st["acc"]))
-            checks.raw("    u64 x%d_%d = %s" % (f, pv, hexu(st["log"])))
-            checks.fail("cast<u64>(log) != x%d_%d" % (f, pv))
+            checks.raw("    u64 x%dN%d = %s" % (f, pv, hexu(st["log"])))
+            checks.fail("cast<u64>(log) != x%dN%d" % (f, pv))
             checks.fail("live != 0")
     return program(["Generated: destructor order of owning class values through nested",
                     "scopes, loops with break/skip, early returns, temporaries,",
@@ -310,7 +310,7 @@ def gen_sumtypes(rng, idx):
         variants = []
         for v in range(nvar):
             n = rng.choice([0, 0, 1, 1, 2, 3])
-            variants.append(("V%d_%d" % (e, v), [rng.choice(PAYLOAD) for _ in range(n)]))
+            variants.append(("V%dN%d" % (e, v), [rng.choice(PAYLOAD) for _ in range(n)]))
         if all(not p for _, p in variants):
             variants[0] = (variants[0][0], ["i64"])
         name = "E%d" % e
@@ -373,9 +373,9 @@ def gen_sumtypes(rng, idx):
             # Block arms add 1.
             if vi not in defaulted and blockarm.get(vn):
                 exp = wrap(exp + 1, 64, True)
-            checks.raw("    %s s%d_%d = %s" % (name, e, c, ctor))
-            checks.raw("    u64 x%d_%d = %s" % (e, c, hexu(exp)))
-            checks.fail("cast<u64>(eval%d(s%d_%d, %s)) != x%d_%d" % (e, e, c, lit(k), e, c))
+            checks.raw("    %s s%dN%d = %s" % (name, e, c, ctor))
+            checks.raw("    u64 x%dN%d = %s" % (e, c, hexu(exp)))
+            checks.fail("cast<u64>(eval%d(s%dN%d, %s)) != x%dN%d" % (e, e, c, lit(k), e, c))
     return program(["Generated: tagged unions with 0-3 payload fields of mixed widths,",
                     "constructed and dispatched through switch (block and expression",
                     "arms, default arms)."], decls, checks)
@@ -416,7 +416,7 @@ def gen_generics(rng, idx):
             lines.append("    v.clear()")
     checks.fail("v.len() != %d" % len(model))
     lines.append("    i64 vs = 0")
-    lines.append("    for x in v.as_slice() { vs = vs + x }")
+    lines.append("    for x in v.asSlice() { vs = vs + x }")
     checks.fail("vs != %s" % lit(wrap(sum(model), 64, True)))
     # A clone is independent.
     lines.append("    Vector<i64> w = v.clone()")
@@ -438,7 +438,7 @@ def gen_generics(rng, idx):
             lines.append("    }")
         elif r < 0.8:
             i = rng.randrange(len(smodel))
-            checks.fail('!names.get_ptr(%d).equals("%s")' % (i, smodel[i]))
+            checks.fail('!names.getPtr(%d).equals("%s")' % (i, smodel[i]))
         else:
             word = smodel.pop()
             lines.append("    if true {")
@@ -459,7 +459,7 @@ def gen_generics(rng, idx):
             mm[key] = x
             lines.append('    m.put("%s", %s)' % (key, lit(x)))
         elif r < 0.8:
-            checks.fail('m.get_or("%s", 0 - 1) != %s' % (key, lit(mm.get(key, -1))))
+            checks.fail('m.getOr("%s", 0 - 1) != %s' % (key, lit(mm.get(key, -1))))
         else:
             checks.fail('m.has("%s") != %s' % (key, "true" if key in mm else "false"))
     checks.fail("m.len() != %d" % len(mm))
@@ -554,11 +554,11 @@ def gen_wide(rng, idx):
             if CMP[cmpop](ev(e2, env), ev(e3, env)):
                 r = w(r + 1)
             u = r & ((1 << 128) - 1)
-            checks.raw("    %s x%d_%d = %s(%s, %s)" % (t, i, j, mk, hexu(u >> 64), hexu(u)))
-            checks.fail("w%d(%s) != x%d_%d" % (i, ", ".join(args), i, j))
+            checks.raw("    %s x%dN%d = %s(%s, %s)" % (t, i, j, mk, hexu(u >> 64), hexu(u)))
+            checks.fail("w%d(%s) != x%dN%d" % (i, ", ".join(args), i, j))
             if j == 0:
                 # The decimal form, through interpolation.
-                checks.fail('"$x%d_%d" != "%d"' % (i, j, r))
+                checks.fail('"$x%dN%d" != "%d"' % (i, j, r))
     return program(["Generated: i128/u128 arithmetic, bitwise, shift, division and",
                     "comparison trees, plus their decimal interpolation."], decls, checks)
 
@@ -581,7 +581,7 @@ ERROR_CASES = [
     ("E1434", "struct S {\n    i64 a\n    fun get() -> i64 { return 1 }\n}\nfun main() -> i32 {\n    return 0\n}"),
     ("E2014", "fun f() -> void { }\nfun main() -> i32 {\n    i64[3] a\n    text t = \"$a\"\n    return 0\n}"),
     ("E2001", "fun main() -> i32 {\n    Nope x\n    return 0\n}"),
-    ("E2002", "fun main() -> i32 {\n    return undefined_name\n}"),
+    ("E2002", "fun main() -> i32 {\n    return undefinedName\n}"),
     ("E2002", "fun main() -> i32 {\n    i64 h = @nosuchbuiltin(1)\n    return 0\n}"),
     ("E2003", "fun f() -> i64 { return 1 }\nfun f() -> i64 { return 2 }\nfun main() -> i32 {\n    return 0\n}"),
     ("E2004", "fun main() -> i32 {\n    i64 a = 1\n    a = \"x\"\n    return 0\n}"),

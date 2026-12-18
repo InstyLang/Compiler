@@ -17,7 +17,7 @@ fun main() -> i32 {
     }
     if !s.equals("") { return 2 }
     s.push(32)
-    s.append_int((0 - 885199))
+    s.appendInt((0 - 885199))
     s.append("99bb")
     s.append("ax1x")
     if true {
@@ -44,29 +44,29 @@ fun main() -> i32 {
     if s.len() != 31 { return 17 }
     s.append("b1b")
     s.append("-aba")
-    s.append_int(0)
+    s.appendInt(0)
     if s.len() != 39 { return 18 }
     s.push(48)
     if s.find("") != 0 { return 19 }
     if s.contains("") != true { return 20 }
-    if s.byte_at(20) != 120 { return 21 }
+    if s.byteAt(20) != 120 { return 21 }
     if !s.equals(" -88519999bbax1x0c1cxczay1bycb1b1b-aba00") { return 22 }
     if s.find("a 1") != (0 - 1) { return 23 }
     if s.contains("a 1") != false { return 24 }
-    if s.byte_at(28) != 99 { return 25 }
+    if s.byteAt(28) != 99 { return 25 }
     s.append("99")
-    s.append_int((0 - 1))
-    s.append_int(9223372036854775807)
+    s.appendInt((0 - 1))
+    s.appendInt(9223372036854775807)
     s.append("")
     s.append("ba1xa-a")
     s.append("9c-bb")
     if s.find("") != 0 { return 26 }
     if s.contains("") != true { return 27 }
-    if s.byte_at(73) != 98 { return 28 }
+    if s.byteAt(73) != 98 { return 28 }
     s.clear()
-    if s.starts_with("") != true { return 29 }
-    if s.ends_with("") != true { return 30 }
-    s.append_int((0 - 45))
+    if s.startsWith("") != true { return 29 }
+    if s.endsWith("") != true { return 30 }
+    s.appendInt((0 - 45))
     if !s.equals("-45") { return 31 }
     if s.find("") != 0 { return 32 }
     if s.contains("") != true { return 33 }
@@ -80,7 +80,7 @@ fun main() -> i32 {
     }
     if !s.equals("-45a") { return 38 }
     if s.hash() != @hash("-45a") { return 39 }
-    if s.byte_at(0) != 45 { return 40 }
+    if s.byteAt(0) != 45 { return 40 }
     s.append("")
     if !s.equals("-45a") { return 1 }
     if true {
@@ -91,12 +91,12 @@ fun main() -> i32 {
     if !s.equals("-45a") { return 3 }
     if s.find("-b") != (0 - 1) { return 4 }
     if s.contains("-b") != false { return 5 }
-    if s.byte_at(2) != 53 { return 6 }
+    if s.byteAt(2) != 53 { return 6 }
     if s.hash() != @hash("-45a") { return 7 }
     if s.hash() != @hash("-45a") { return 8 }
-    if s.starts_with("a") != false { return 9 }
-    if s.ends_with("9b") != false { return 10 }
-    if s.byte_at(3) != 97 { return 11 }
+    if s.startsWith("a") != false { return 9 }
+    if s.endsWith("9b") != false { return 10 }
+    if s.byteAt(3) != 97 { return 11 }
     s.append("xa cx-x0")
     if s.len() != 12 { return 12 }
     s.append("")
@@ -106,31 +106,31 @@ fun main() -> i32 {
         if !c.equals("-45axa cx-x00ybx") { return 13 }
     }
     if !s.equals("-45axa cx-x0") { return 14 }
-    s.append_int(7)
-    s.append_int((0 - 1))
+    s.appendInt(7)
+    s.appendInt((0 - 1))
     text t = s.cstr()
     if str.len(t) != 15 { return 15 }
     if str.cmp(t, "c") != (0 - 1) { return 16 }
     if str.eq(t, "c") != false { return 17 }
-    if str.index_of(t, 97) != 3 { return 18 }
-    if str.last_index_of(t, 97) != 5 { return 19 }
-    if str.count_byte(t, 97) != 2 { return 20 }
-    if str.index_of(t, 98) != (0 - 1) { return 21 }
-    if str.last_index_of(t, 98) != (0 - 1) { return 22 }
-    if str.count_byte(t, 98) != 0 { return 23 }
-    if str.index_of(t, 32) != 6 { return 24 }
-    if str.last_index_of(t, 32) != 6 { return 25 }
-    if str.count_byte(t, 32) != 1 { return 26 }
-    if str.index_of(t, 122) != (0 - 1) { return 27 }
-    if str.last_index_of(t, 122) != (0 - 1) { return 28 }
-    if str.count_byte(t, 122) != 0 { return 29 }
-    if str.index_of(t, 45) != 0 { return 30 }
-    if str.last_index_of(t, 45) != 13 { return 31 }
-    if str.count_byte(t, 45) != 3 { return 32 }
+    if str.indexOf(t, 97) != 3 { return 18 }
+    if str.lastIndexOf(t, 97) != 5 { return 19 }
+    if str.countByte(t, 97) != 2 { return 20 }
+    if str.indexOf(t, 98) != (0 - 1) { return 21 }
+    if str.lastIndexOf(t, 98) != (0 - 1) { return 22 }
+    if str.countByte(t, 98) != 0 { return 23 }
+    if str.indexOf(t, 32) != 6 { return 24 }
+    if str.lastIndexOf(t, 32) != 6 { return 25 }
+    if str.countByte(t, 32) != 1 { return 26 }
+    if str.indexOf(t, 122) != (0 - 1) { return 27 }
+    if str.lastIndexOf(t, 122) != (0 - 1) { return 28 }
+    if str.countByte(t, 122) != 0 { return 29 }
+    if str.indexOf(t, 45) != 0 { return 30 }
+    if str.lastIndexOf(t, 45) != 13 { return 31 }
+    if str.countByte(t, 45) != 3 { return 32 }
     if "<${t}>" != "<-45axa cx-x07-1>" { return 33 }
-    if str.to_i64("1") != 1 { return 34 }
-    if str.to_i64("0") != 0 { return 35 }
-    if str.to_i64("0") != 0 { return 36 }
-    if str.to_i64("9223372036854775807") != 9223372036854775807 { return 37 }
+    if str.toI64("1") != 1 { return 34 }
+    if str.toI64("0") != 0 { return 35 }
+    if str.toI64("0") != 0 { return 36 }
+    if str.toI64("9223372036854775807") != 9223372036854775807 { return 37 }
     return 42
 }

@@ -16,10 +16,10 @@ fun main() -> i32 {
         if t.len() != 0 { return 2 }
     }
     if s.hash() != @hash("") { return 3 }
-    if s.starts_with("") != true { return 4 }
-    if s.ends_with("") != true { return 5 }
-    if s.starts_with("1") != false { return 6 }
-    if s.ends_with("") != true { return 7 }
+    if s.startsWith("") != true { return 4 }
+    if s.endsWith("") != true { return 5 }
+    if s.startsWith("1") != false { return 6 }
+    if s.endsWith("") != true { return 7 }
     if true {
         String t = s.substring((0 - 3), (0 - 1))
         if !t.equals("") { return 8 }
@@ -31,17 +31,17 @@ fun main() -> i32 {
     if s.hash() != @hash("") { return 13 }
     s.append("ab10 x-1")
     s.append("a")
-    s.append_int(123456789)
-    if s.starts_with("ab10 x-") != true { return 14 }
-    if s.ends_with("456789") != true { return 15 }
+    s.appendInt(123456789)
+    if s.startsWith("ab10 x-") != true { return 14 }
+    if s.endsWith("456789") != true { return 15 }
     s.push(120)
     if s.len() != 19 { return 16 }
     s.append(" 0aay")
-    if s.byte_at(20) != 48 { return 17 }
-    if s.byte_at(15) != 55 { return 18 }
+    if s.byteAt(20) != 48 { return 17 }
+    if s.byteAt(15) != 55 { return 18 }
     if s.find("c") != (0 - 1) { return 19 }
     if s.contains("c") != false { return 20 }
-    s.append_int(123456789)
+    s.appendInt(123456789)
     if true {
         String c = s.clone()
         c.append("b-b")
@@ -60,18 +60,18 @@ fun main() -> i32 {
         if t.len() != 0 { return 26 }
     }
     s.append("a")
-    if s.byte_at(7) != 49 { return 27 }
+    if s.byteAt(7) != 49 { return 27 }
     if s.find("ya ") != (0 - 1) { return 28 }
     if s.contains("ya ") != false { return 29 }
-    if s.starts_with("") != true { return 30 }
-    if s.ends_with("ab") != false { return 31 }
+    if s.startsWith("") != true { return 30 }
+    if s.endsWith("ab") != false { return 31 }
     s.append("")
     if s.hash() != @hash("ab10 x-1a123456789x 0aay123456789a") { return 32 }
-    if s.starts_with("ab10 x-1a123456789x 0aay12345678") != true { return 33 }
-    if s.ends_with("-1a123456789x 0aay123456789a") != true { return 34 }
+    if s.startsWith("ab10 x-1a123456789x 0aay12345678") != true { return 33 }
+    if s.endsWith("-1a123456789x 0aay123456789a") != true { return 34 }
     if s.hash() != @hash("ab10 x-1a123456789x 0aay123456789a") { return 35 }
-    if s.starts_with("99b") != false { return 36 }
-    if s.ends_with("1b") != false { return 37 }
+    if s.startsWith("99b") != false { return 36 }
+    if s.endsWith("1b") != false { return 37 }
     s.append("a")
     if s.find("") != 0 { return 38 }
     if s.contains("") != true { return 39 }
@@ -92,39 +92,39 @@ fun main() -> i32 {
     if !s.equals("ab10 x-1a123456789x 0aay123456789aac") { return 5 }
     if s.hash() != @hash("ab10 x-1a123456789x 0aay123456789aac") { return 6 }
     s.append("9b")
-    s.append_int((0 - 1))
-    s.append_int(123456789)
+    s.appendInt((0 - 1))
+    s.appendInt(123456789)
     if true {
         String t = s.substring(36, 1)
         if !t.equals("") { return 7 }
         if t.len() != 0 { return 8 }
     }
-    s.append_int(9223372036854775807)
+    s.appendInt(9223372036854775807)
     if s.hash() != @hash("ab10 x-1a123456789x 0aay123456789aac9b-11234567899223372036854775807") { return 9 }
     s.append("9ba-ybaz")
     text t = s.cstr()
     if str.len(t) != 76 { return 10 }
     if str.cmp(t, "a") != 1 { return 11 }
     if str.eq(t, "a") != false { return 12 }
-    if str.index_of(t, 97) != 0 { return 13 }
-    if str.last_index_of(t, 97) != 74 { return 14 }
-    if str.count_byte(t, 97) != 8 { return 15 }
-    if str.index_of(t, 98) != 1 { return 16 }
-    if str.last_index_of(t, 98) != 73 { return 17 }
-    if str.count_byte(t, 98) != 4 { return 18 }
-    if str.index_of(t, 32) != 4 { return 19 }
-    if str.last_index_of(t, 32) != 19 { return 20 }
-    if str.count_byte(t, 32) != 2 { return 21 }
-    if str.index_of(t, 122) != 75 { return 22 }
-    if str.last_index_of(t, 122) != 75 { return 23 }
-    if str.count_byte(t, 122) != 1 { return 24 }
-    if str.index_of(t, 45) != 6 { return 25 }
-    if str.last_index_of(t, 45) != 71 { return 26 }
-    if str.count_byte(t, 45) != 3 { return 27 }
+    if str.indexOf(t, 97) != 0 { return 13 }
+    if str.lastIndexOf(t, 97) != 74 { return 14 }
+    if str.countByte(t, 97) != 8 { return 15 }
+    if str.indexOf(t, 98) != 1 { return 16 }
+    if str.lastIndexOf(t, 98) != 73 { return 17 }
+    if str.countByte(t, 98) != 4 { return 18 }
+    if str.indexOf(t, 32) != 4 { return 19 }
+    if str.lastIndexOf(t, 32) != 19 { return 20 }
+    if str.countByte(t, 32) != 2 { return 21 }
+    if str.indexOf(t, 122) != 75 { return 22 }
+    if str.lastIndexOf(t, 122) != 75 { return 23 }
+    if str.countByte(t, 122) != 1 { return 24 }
+    if str.indexOf(t, 45) != 6 { return 25 }
+    if str.lastIndexOf(t, 45) != 71 { return 26 }
+    if str.countByte(t, 45) != 3 { return 27 }
     if "<${t}>" != "<ab10 x-1a123456789x 0aay123456789aac9b-112345678992233720368547758079ba-ybaz>" { return 28 }
-    if str.to_i64("-999999") != (0 - 999999) { return 29 }
-    if str.to_i64("187568854501") != 187568854501 { return 30 }
-    if str.to_i64("42") != 42 { return 31 }
-    if str.to_i64("-1") != (0 - 1) { return 32 }
+    if str.toI64("-999999") != (0 - 999999) { return 29 }
+    if str.toI64("187568854501") != 187568854501 { return 30 }
+    if str.toI64("42") != 42 { return 31 }
+    if str.toI64("-1") != (0 - 1) { return 32 }
     return 42
 }

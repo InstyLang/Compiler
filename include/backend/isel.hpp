@@ -121,6 +121,11 @@ public:
     // Natural alignment / byte size (mirrors LLVM's StructType layout rule,
     // honoring the `packed` attribute). Scalars use widthOf.
     unsigned alignOf(Types::TypeRef t) const;
+    // Byte offset and type of a named field of a struct or class.
+    bool fieldOffset(Types::TypeRef structTy, const std::string& field,
+                     std::int64_t& offsetOut, Types::TypeRef& fieldTyOut) const {
+        return fieldOffsetOf(structTy, field, offsetOut, fieldTyOut);
+    }
 
 private:
     const Sema::SemaResult& sema_;

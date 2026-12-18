@@ -48,7 +48,7 @@ fun floats() -> i32 {
 }
 
 // --- unsigned comparisons against literals ------------------------------
-fun unsigned_compares() -> i32 {
+fun unsignedCompares() -> i32 {
     u64 h = 0x8000000000000000
     if !(h > 0) { return 20 }
     if !(0 < h) { return 21 }
@@ -65,7 +65,7 @@ fun unsigned_compares() -> i32 {
 }
 
 // --- operator overloading -------------------------------------------------
-i32 owner_dtors = 0
+i32 ownerDtors = 0
 
 class V {
     i32 a
@@ -83,7 +83,7 @@ class Owner {
         unsafe { ~this.data = v }
     }
     destructor() -> void {
-        owner_dtors = owner_dtors + 1
+        ownerDtors = ownerDtors + 1
         unsafe { ~this.data = 0 - 1 }
         delete this.data
     }
@@ -110,7 +110,7 @@ fun operators() -> i32 {
         unsafe { ~reuse = 777 }
         if c.get() != 42 { return 36 }
     }
-    if owner_dtors != 3 { return 37 }
+    if ownerDtors != 3 { return 37 }
     return 0
 }
 
@@ -135,7 +135,7 @@ fun interpolation() -> i32 {
 // --- function-local type aliases ------------------------------------------
 type Wide = i64
 
-fun local_alias() -> i32 {
+fun localAlias() -> i32 {
     type Narrow = i32
     Narrow n = 4
     when true {
@@ -150,7 +150,7 @@ fun local_alias() -> i32 {
 }
 
 // --- borrowed class parameters & condition temporaries --------------------
-i32 buf_dtors = 0
+i32 bufDtors = 0
 
 class Buf {
     i64* data
@@ -159,7 +159,7 @@ class Buf {
         unsafe { ~this.data = v }
     }
     destructor() -> void {
-        buf_dtors = buf_dtors + 1
+        bufDtors = bufDtors + 1
         unsafe { ~this.data = 0 - 1 }
         delete this.data
     }
@@ -169,7 +169,7 @@ class Buf {
 
 fun peek(Buf b) -> i64 { return b.get() }
 fun poke(Buf b) -> void { b.bump() }
-fun string_length(String s) -> i64 { return s.len() }
+fun stringLength(String s) -> i64 { return s.len() }
 
 fun borrowing() -> i32 {
     when true {
@@ -182,21 +182,21 @@ fun borrowing() -> i32 {
         if x.get() != 41 { return 72 }
         if peek(Buf(7)) != 7 { return 73 }   // temp in a condition: destroyed
     }
-    if buf_dtors != 2 { return 74 }
+    if bufDtors != 2 { return 74 }
     String s = String()
     s.append("hello")
-    if string_length(s) != 5 { return 75 }
-    if string_length(s) != 5 { return 76 }
+    if stringLength(s) != 5 { return 75 }
+    if stringLength(s) != 5 { return 76 }
     if !s.equals("hello") { return 77 }
     return 0
 }
 
 // --- a main-module name that equals a mangled library name ---------------
-// std::str exports `len`; its symbol used to be `str_len`, the same as this.
-fun str_len(i64 x) -> i64 { return 77 }
+// std::str exports `len`; its symbol used to be `strLen`, the same as this.
+fun strLen(i64 x) -> i64 { return 77 }
 
-fun name_collision() -> i32 {
-    if str_len(1) != 77 { return 80 }
+fun nameCollision() -> i32 {
+    if strLen(1) != 77 { return 80 }
     if str.len("hello") != 5 { return 81 }
     return 0
 }
@@ -206,32 +206,32 @@ fun stdlib() -> i32 {
     String s = String()
     s.append("hi")
     String t = String()
-    t.append_string(&s)
-    t.append_string(&t)
+    t.appendString(&s)
+    t.appendString(&t)
     if !t.equals("hihi") { return 50 }
     if !s.equals("hi") { return 51 }
     StringMap<i32> m = StringMap<i32>()
     m.put("a", 7)
     m.put("b", 9)
-    if m.get_or("a", 0) != 7 { return 52 }
-    if m.get_or("zz", 3) != 3 { return 53 }
+    if m.getOr("a", 0) != 7 { return 52 }
+    if m.getOr("zz", 3) != 3 { return 53 }
     return 0
 }
 
 fun main() -> i32 {
     i32 r = floats()
     if r != 0 { return r }
-    r = unsigned_compares()
+    r = unsignedCompares()
     if r != 0 { return r }
     r = operators()
     if r != 0 { return r }
     r = interpolation()
     if r != 0 { return r }
-    r = local_alias()
+    r = localAlias()
     if r != 0 { return r }
     r = borrowing()
     if r != 0 { return r }
-    r = name_collision()
+    r = nameCollision()
     if r != 0 { return r }
     r = stdlib()
     if r != 0 { return r }

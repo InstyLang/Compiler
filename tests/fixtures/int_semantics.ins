@@ -25,10 +25,10 @@ fun case2() -> i64 {
     return 0
 }
 fun case3() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x0000000000000007
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x0000000000000007
+    i64 b = cast<i64>(bH)
     if a > b { return 1 }
     return 0
 }
@@ -49,10 +49,10 @@ fun case6() -> i64 {
     return 0
 }
 fun case7() -> i64 {
-    u64 a_h = 0x8000000000000000
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x6906ea3344e6dcab
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x8000000000000000
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x6906ea3344e6dcab
+    u64 b = cast<u64>(bH)
     if a != b { return 1 }
     return 0
 }
@@ -163,16 +163,16 @@ fun case25() -> i64 {
     return 0
 }
 fun case26() -> i64 {
-    u64 a_h = 0x60d6675cb26ce232
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x60d6675cb26ce232
+    i64 a = cast<i64>(aH)
     if a <= 143 { return 1 }
     return 0
 }
 fun case27() -> i64 {
-    u64 a_h = 0x6f9743cf0c8f343f
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x000000000000000f
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x6f9743cf0c8f343f
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x000000000000000f
+    i64 b = cast<i64>(bH)
     i64 r = a ^ b
     unsafe { return cast<i64>(r) }
 }
@@ -212,12 +212,12 @@ fun case33() -> i64 {
     }
 }
 fun case34() -> i64 {
-    u64 a_h = 0x8000000000000000
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x7fffffffffffffff
-    u64 b = cast<u64>(b_h)
-    u64 c_h = 0x0000000000000000
-    u64 c = cast<u64>(c_h)
+    u64 aH = 0x8000000000000000
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x7fffffffffffffff
+    u64 b = cast<u64>(bH)
+    u64 cH = 0x0000000000000000
+    u64 c = cast<u64>(cH)
     u64 r = (a - b) & c
     unsafe { return cast<i64>(r) }
 }
@@ -255,10 +255,10 @@ fun case39() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case40() -> i64 {
-    u64 a_h = 0x0000000000000005
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0xb4141600d74ec949
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x0000000000000005
+    i64 a = cast<i64>(aH)
+    u64 bH = 0xb4141600d74ec949
+    i64 b = cast<i64>(bH)
     if a == b { return 1 }
     return 0
 }
@@ -274,8 +274,8 @@ fun case42() -> i64 {
     return 0
 }
 fun case43() -> i64 {
-    u64 a_h = 0x0000000000000000
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x0000000000000000
+    i64 a = cast<i64>(aH)
     unsafe {
         u64 r = cast<u64>(a)
         return cast<i64>(r)
@@ -300,20 +300,20 @@ fun case46() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case47() -> i64 {
-    u64 a_h = 0x0000000000000000
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x7fffffffffffffff
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x0000000000000000
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x7fffffffffffffff
+    u64 b = cast<u64>(bH)
     u64 r = a + b
     unsafe { return cast<i64>(r) }
 }
 fun case48() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0xcb8f0489612e2c58
-    i64 b = cast<i64>(b_h)
-    u64 c_h = 0x044edc13d4853fbc
-    i64 c = cast<i64>(c_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0xcb8f0489612e2c58
+    i64 b = cast<i64>(bH)
+    u64 cH = 0x044edc13d4853fbc
+    i64 c = cast<i64>(cH)
     i64 r = (a * b) & c
     unsafe { return cast<i64>(r) }
 }
@@ -350,24 +350,24 @@ fun case53() -> i64 {
     }
 }
 fun case54() -> i64 {
-    u64 a_h = 0x0000000000000003
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x7fffffffffffffff
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x0000000000000003
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x7fffffffffffffff
+    i64 b = cast<i64>(bH)
     i64 r = a % b
     unsafe { return cast<i64>(r) }
 }
 fun case55() -> i64 {
-    u64 a_h = 0x0000000000000009
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x0000000000000009
+    i64 a = cast<i64>(aH)
     unsafe {
         u32 r = cast<u32>(a)
         return cast<i64>(r)
     }
 }
 fun case56() -> i64 {
-    u64 a_h = 0x427cc4e788ff4936
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x427cc4e788ff4936
+    i64 a = cast<i64>(aH)
     unsafe {
         i16 r = cast<i16>(a)
         return cast<i64>(r)
@@ -380,8 +380,8 @@ fun case57() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case58() -> i64 {
-    u64 a_h = 0xfc8132df109f4d44
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0xfc8132df109f4d44
+    u64 a = cast<u64>(aH)
     unsafe {
         i16 r = cast<i16>(a)
         return cast<i64>(r)
@@ -435,12 +435,12 @@ fun case66() -> i64 {
     return 0
 }
 fun case67() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x0000000000000008
-    u64 b = cast<u64>(b_h)
-    u64 c_h = 0x0000000000000000
-    u64 c = cast<u64>(c_h)
+    u64 aH = 0x7fffffffffffffff
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x0000000000000008
+    u64 b = cast<u64>(bH)
+    u64 cH = 0x0000000000000000
+    u64 c = cast<u64>(cH)
     u64 r = (a * b) | c
     unsafe { return cast<i64>(r) }
 }
@@ -461,12 +461,12 @@ fun case70() -> i64 {
     return 0
 }
 fun case71() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x311063c2265f9933
-    i64 b = cast<i64>(b_h)
-    u64 c_h = 0x7fffffffffffffff
-    i64 c = cast<i64>(c_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x311063c2265f9933
+    i64 b = cast<i64>(bH)
+    u64 cH = 0x7fffffffffffffff
+    i64 c = cast<i64>(cH)
     i64 r = (a / b) | c
     unsafe { return cast<i64>(r) }
 }
@@ -477,8 +477,8 @@ fun case72() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case73() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
     unsafe {
         u8 r = cast<u8>(a)
         return cast<i64>(r)
@@ -504,32 +504,32 @@ fun case76() -> i64 {
     }
 }
 fun case77() -> i64 {
-    u64 a_h = 0x0000000000000000
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0xffffffffffffffff
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x0000000000000000
+    i64 a = cast<i64>(aH)
+    u64 bH = 0xffffffffffffffff
+    i64 b = cast<i64>(bH)
     if a >= b { return 1 }
     return 0
 }
 fun case78() -> i64 {
-    u64 a_h = 0x0000000000000000
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x0000000000000000
+    u64 a = cast<u64>(aH)
     if a > 155 { return 1 }
     return 0
 }
 fun case79() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
     unsafe {
         i8 r = cast<i8>(a)
         return cast<i64>(r)
     }
 }
 fun case80() -> i64 {
-    u64 a_h = 0x0000000000000000
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x000000000000000c
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x0000000000000000
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x000000000000000c
+    i64 b = cast<i64>(bH)
     i64 r = a * b
     unsafe { return cast<i64>(r) }
 }
@@ -553,10 +553,10 @@ fun case83() -> i64 {
     }
 }
 fun case84() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x000000000000000e
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0xffffffffffffffff
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x000000000000000e
+    u64 b = cast<u64>(bH)
     if a == b { return 1 }
     return 0
 }
@@ -591,28 +591,28 @@ fun case89() -> i64 {
     }
 }
 fun case90() -> i64 {
-    u64 a_h = 0x8000000000000000
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0xf870e9d18fd8ebe7
-    u64 b = cast<u64>(b_h)
-    u64 c_h = 0x2b7f0cdd497c2199
-    u64 c = cast<u64>(c_h)
+    u64 aH = 0x8000000000000000
+    u64 a = cast<u64>(aH)
+    u64 bH = 0xf870e9d18fd8ebe7
+    u64 b = cast<u64>(bH)
+    u64 cH = 0x2b7f0cdd497c2199
+    u64 c = cast<u64>(cH)
     u64 r = (a * b) | c
     unsafe { return cast<i64>(r) }
 }
 fun case91() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
     unsafe {
         u16 r = cast<u16>(a)
         return cast<i64>(r)
     }
 }
 fun case92() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x67e4e9d2cad8564b
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x67e4e9d2cad8564b
+    i64 b = cast<i64>(bH)
     if a == b { return 1 }
     return 0
 }
@@ -647,18 +647,18 @@ fun case97() -> i64 {
     return 0
 }
 fun case98() -> i64 {
-    u64 a_h = 0xc569bd97af61f5dc
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0xc569bd97af61f5dc
+    u64 a = cast<u64>(aH)
     unsafe {
         i64 r = cast<i64>(a)
         return cast<i64>(r)
     }
 }
 fun case99() -> i64 {
-    u64 a_h = 0x8000000000000000
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x3140fc3ab7bddb8a
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x8000000000000000
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x3140fc3ab7bddb8a
+    i64 b = cast<i64>(bH)
     i64 r = a & b
     unsafe { return cast<i64>(r) }
 }
@@ -706,10 +706,10 @@ fun case106() -> i64 {
     }
 }
 fun case107() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x8000000000000000
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0xffffffffffffffff
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x8000000000000000
+    u64 b = cast<u64>(bH)
     u64 r = a - b
     unsafe { return cast<i64>(r) }
 }
@@ -751,8 +751,8 @@ fun case113() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case114() -> i64 {
-    u64 a_h = 0x8000000000000000
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x8000000000000000
+    i64 a = cast<i64>(aH)
     if a == 71 { return 1 }
     return 0
 }
@@ -777,8 +777,8 @@ fun case117() -> i64 {
     }
 }
 fun case118() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x7fffffffffffffff
+    u64 a = cast<u64>(aH)
     unsafe {
         u16 r = cast<u16>(a)
         return cast<i64>(r)
@@ -815,8 +815,8 @@ fun case123() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case124() -> i64 {
-    u64 a_h = 0x000000000000000c
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x000000000000000c
+    u64 a = cast<u64>(aH)
     if a > 82 { return 1 }
     return 0
 }
@@ -845,10 +845,10 @@ fun case128() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case129() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0xc701c5fe6ffc638f
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0xffffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0xc701c5fe6ffc638f
+    i64 b = cast<i64>(bH)
     if a != b { return 1 }
     return 0
 }
@@ -871,14 +871,14 @@ fun case132() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case133() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x7fffffffffffffff
+    u64 a = cast<u64>(aH)
     if a > 191 { return 1 }
     return 0
 }
 fun case134() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0xffffffffffffffff
+    i64 a = cast<i64>(aH)
     if a > 36 { return 1 }
     return 0
 }
@@ -928,8 +928,8 @@ fun case141() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case142() -> i64 {
-    u64 a_h = 0xcc6a6becd57c2591
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0xcc6a6becd57c2591
+    u64 a = cast<u64>(aH)
     unsafe {
         i32 r = cast<i32>(a)
         return cast<i64>(r)
@@ -942,18 +942,18 @@ fun case143() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case144() -> i64 {
-    u64 a_h = 0x000000000000000d
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0xc4e4fd1420ebaafd
-    i64 b = cast<i64>(b_h)
-    u64 c_h = 0x0000000000000000
-    i64 c = cast<i64>(c_h)
+    u64 aH = 0x000000000000000d
+    i64 a = cast<i64>(aH)
+    u64 bH = 0xc4e4fd1420ebaafd
+    i64 b = cast<i64>(bH)
+    u64 cH = 0x0000000000000000
+    i64 c = cast<i64>(cH)
     i64 r = (a * b) ^ c
     unsafe { return cast<i64>(r) }
 }
 fun case145() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
     i64 b = 9
     i64 r = a >> b
     unsafe { return cast<i64>(r) }
@@ -989,10 +989,10 @@ fun case150() -> i64 {
     return 0
 }
 fun case151() -> i64 {
-    u64 a_h = 0x9f2404b29a92166d
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0xd107c2f8bad4665e
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x9f2404b29a92166d
+    i64 a = cast<i64>(aH)
+    u64 bH = 0xd107c2f8bad4665e
+    i64 b = cast<i64>(bH)
     if a != b { return 1 }
     return 0
 }
@@ -1003,8 +1003,8 @@ fun case152() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case153() -> i64 {
-    u64 a_h = 0x892cc0590459682f
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x892cc0590459682f
+    u64 a = cast<u64>(aH)
     if a != 122 { return 1 }
     return 0
 }
@@ -1046,10 +1046,10 @@ fun case159() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case160() -> i64 {
-    u64 a_h = 0x2799ddfce7d3f3e7
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x7fffffffffffffff
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x2799ddfce7d3f3e7
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x7fffffffffffffff
+    i64 b = cast<i64>(bH)
     if a > b { return 1 }
     return 0
 }
@@ -1065,8 +1065,8 @@ fun case162() -> i64 {
     return 0
 }
 fun case163() -> i64 {
-    u64 a_h = 0xc38dff507a37dafe
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0xc38dff507a37dafe
+    i64 a = cast<i64>(aH)
     i64 b = 37
     i64 r = a >> b
     unsafe { return cast<i64>(r) }
@@ -1091,10 +1091,10 @@ fun case166() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case167() -> i64 {
-    u64 a_h = 0x0000000000000002
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x8000000000000000
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x0000000000000002
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x8000000000000000
+    i64 b = cast<i64>(bH)
     i64 r = a % b
     unsafe { return cast<i64>(r) }
 }
@@ -1106,8 +1106,8 @@ fun case168() -> i64 {
     }
 }
 fun case169() -> i64 {
-    u64 a_h = 0x72e4421245825ac6
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x72e4421245825ac6
+    u64 a = cast<u64>(aH)
     u64 b = 23
     u64 r = a << b
     unsafe { return cast<i64>(r) }
@@ -1143,8 +1143,8 @@ fun case174() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case175() -> i64 {
-    u64 a_h = 0x0000000000000000
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x0000000000000000
+    i64 a = cast<i64>(aH)
     unsafe {
         i64 r = cast<i64>(a)
         return cast<i64>(r)
@@ -1163,10 +1163,10 @@ fun case177() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case178() -> i64 {
-    u64 a_h = 0xf90b933b536f44c3
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x4960ecc48b8587b0
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0xf90b933b536f44c3
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x4960ecc48b8587b0
+    u64 b = cast<u64>(bH)
     u64 r = a + b
     unsafe { return cast<i64>(r) }
 }
@@ -1202,10 +1202,10 @@ fun case183() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case184() -> i64 {
-    u64 a_h = 0x0000000000000001
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x7fffffffffffffff
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x0000000000000001
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x7fffffffffffffff
+    i64 b = cast<i64>(bH)
     if a <= b { return 1 }
     return 0
 }
@@ -1215,10 +1215,10 @@ fun case185() -> i64 {
     return 0
 }
 fun case186() -> i64 {
-    u64 a_h = 0x000000000000000c
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x7e6589b35c86f387
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x000000000000000c
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x7e6589b35c86f387
+    i64 b = cast<i64>(bH)
     i64 r = a - b
     unsafe { return cast<i64>(r) }
 }
@@ -1242,8 +1242,8 @@ fun case189() -> i64 {
     }
 }
 fun case190() -> i64 {
-    u64 a_h = 0xa95005cf35de03ef
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0xa95005cf35de03ef
+    i64 a = cast<i64>(aH)
     unsafe {
         i64 r = cast<i64>(a)
         return cast<i64>(r)
@@ -1272,26 +1272,26 @@ fun case194() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case195() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x49b547f65bd8ca4e
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0xffffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x49b547f65bd8ca4e
+    i64 b = cast<i64>(bH)
     if a == b { return 1 }
     return 0
 }
 fun case196() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0xffffffffffffffff
+    i64 a = cast<i64>(aH)
     unsafe {
         i16 r = cast<i16>(a)
         return cast<i64>(r)
     }
 }
 fun case197() -> i64 {
-    u64 a_h = 0x5c6018802f9b34f1
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x5a054fdfb0907785
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x5c6018802f9b34f1
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x5a054fdfb0907785
+    u64 b = cast<u64>(bH)
     if a <= b { return 1 }
     return 0
 }
@@ -1319,16 +1319,16 @@ fun case201() -> i64 {
     return 0
 }
 fun case202() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0xffffffffffffffff
+    u64 a = cast<u64>(aH)
     if a > 188 { return 1 }
     return 0
 }
 fun case203() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x7fffffffffffffff
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x7fffffffffffffff
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x7fffffffffffffff
+    u64 b = cast<u64>(bH)
     u64 r = a | b
     unsafe { return cast<i64>(r) }
 }
@@ -1357,10 +1357,10 @@ fun case207() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case208() -> i64 {
-    u64 a_h = 0x944a312b0d5fe9e6
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x0000000000000009
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x944a312b0d5fe9e6
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x0000000000000009
+    i64 b = cast<i64>(bH)
     if a != b { return 1 }
     return 0
 }
@@ -1385,10 +1385,10 @@ fun case211() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case212() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x3e4d46ecd52f4ebe
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0xffffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x3e4d46ecd52f4ebe
+    i64 b = cast<i64>(bH)
     i64 r = a | b
     unsafe { return cast<i64>(r) }
 }
@@ -1417,8 +1417,8 @@ fun case216() -> i64 {
     }
 }
 fun case217() -> i64 {
-    u64 a_h = 0x0e16438461d36c5f
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x0e16438461d36c5f
+    u64 a = cast<u64>(aH)
     unsafe {
         i16 r = cast<i16>(a)
         return cast<i64>(r)
@@ -1508,8 +1508,8 @@ fun case230() -> i64 {
     return 0
 }
 fun case231() -> i64 {
-    u64 a_h = 0x0000000000000005
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x0000000000000005
+    i64 a = cast<i64>(aH)
     i64 b = 44
     i64 r = a << b
     unsafe { return cast<i64>(r) }
@@ -1532,18 +1532,18 @@ fun case234() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case235() -> i64 {
-    u64 a_h = 0xbc7bd4bfdd57faed
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0xbc7bd4bfdd57faed
+    u64 a = cast<u64>(aH)
     unsafe {
         u32 r = cast<u32>(a)
         return cast<i64>(r)
     }
 }
 fun case236() -> i64 {
-    u64 a_h = 0x0000000000000007
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x0000000000000000
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x0000000000000007
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x0000000000000000
+    i64 b = cast<i64>(bH)
     i64 r = a + b
     unsafe { return cast<i64>(r) }
 }
@@ -1554,25 +1554,25 @@ fun case237() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case238() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0xffffffffffffffff
+    i64 a = cast<i64>(aH)
     i64 b = 6
     i64 r = a >> b
     unsafe { return cast<i64>(r) }
 }
 fun case239() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x8000000000000000
-    i64 b = cast<i64>(b_h)
-    u64 c_h = 0x0000000000000000
-    i64 c = cast<i64>(c_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x8000000000000000
+    i64 b = cast<i64>(bH)
+    u64 cH = 0x0000000000000000
+    i64 c = cast<i64>(cH)
     i64 r = (a + b) | c
     unsafe { return cast<i64>(r) }
 }
 fun case240() -> i64 {
-    u64 a_h = 0x8000000000000000
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x8000000000000000
+    i64 a = cast<i64>(aH)
     unsafe {
         u16 r = cast<u16>(a)
         return cast<i64>(r)
@@ -1599,10 +1599,10 @@ fun case243() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case244() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x7fffffffffffffff
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x7fffffffffffffff
+    i64 b = cast<i64>(bH)
     if a != b { return 1 }
     return 0
 }
@@ -1612,10 +1612,10 @@ fun case245() -> i64 {
     return 0
 }
 fun case246() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x0000000000000000
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x0000000000000000
+    i64 b = cast<i64>(bH)
     if a != b { return 1 }
     return 0
 }
@@ -1661,10 +1661,10 @@ fun case253() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case254() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0xffffffffffffffff
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0xffffffffffffffff
+    u64 a = cast<u64>(aH)
+    u64 bH = 0xffffffffffffffff
+    u64 b = cast<u64>(bH)
     u64 r = a * b
     unsafe { return cast<i64>(r) }
 }
@@ -1743,8 +1743,8 @@ fun case266() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case267() -> i64 {
-    u64 a_h = 0x0000000000000000
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x0000000000000000
+    u64 a = cast<u64>(aH)
     if a > 152 { return 1 }
     return 0
 }
@@ -1761,8 +1761,8 @@ fun case269() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case270() -> i64 {
-    u64 a_h = 0x8000000000000000
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x8000000000000000
+    u64 a = cast<u64>(aH)
     unsafe {
         i8 r = cast<i8>(a)
         return cast<i64>(r)
@@ -1793,10 +1793,10 @@ fun case274() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case275() -> i64 {
-    u64 a_h = 0x8000000000000000
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x7fffffffffffffff
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x8000000000000000
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x7fffffffffffffff
+    u64 b = cast<u64>(bH)
     u64 r = a % b
     unsafe { return cast<i64>(r) }
 }
@@ -1806,16 +1806,16 @@ fun case276() -> i64 {
     return 0
 }
 fun case277() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0xffffffffffffffff
+    i64 a = cast<i64>(aH)
     if a < 4 { return 1 }
     return 0
 }
 fun case278() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x0000000000000002
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x7fffffffffffffff
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x0000000000000002
+    u64 b = cast<u64>(bH)
     u64 r = a - b
     unsafe { return cast<i64>(r) }
 }
@@ -1826,8 +1826,8 @@ fun case279() -> i64 {
     return 0
 }
 fun case280() -> i64 {
-    u64 a_h = 0x0000000000000000
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x0000000000000000
+    i64 a = cast<i64>(aH)
     unsafe {
         i64 r = cast<i64>(a)
         return cast<i64>(r)
@@ -1847,15 +1847,15 @@ fun case282() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case283() -> i64 {
-    u64 a_h = 0x8000000000000000
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x8000000000000000
+    u64 a = cast<u64>(aH)
     u64 b = 41
     u64 r = a << b
     unsafe { return cast<i64>(r) }
 }
 fun case284() -> i64 {
-    u64 a_h = 0x87bc5dc444c69763
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x87bc5dc444c69763
+    i64 a = cast<i64>(aH)
     i64 b = 62
     i64 r = a >> b
     unsafe { return cast<i64>(r) }
@@ -1891,10 +1891,10 @@ fun case289() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case290() -> i64 {
-    u64 a_h = 0xeaed3f7e8126a1db
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x0000000000000000
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0xeaed3f7e8126a1db
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x0000000000000000
+    u64 b = cast<u64>(bH)
     if a > b { return 1 }
     return 0
 }
@@ -1978,18 +1978,18 @@ fun case303() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case304() -> i64 {
-    u64 a_h = 0x1924757b46a42d20
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x7fffffffffffffff
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x1924757b46a42d20
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x7fffffffffffffff
+    i64 b = cast<i64>(bH)
     i64 r = a + b
     unsafe { return cast<i64>(r) }
 }
 fun case305() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x0000000000000000
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x0000000000000000
+    i64 b = cast<i64>(bH)
     if a >= b { return 1 }
     return 0
 }
@@ -2000,10 +2000,10 @@ fun case306() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case307() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x000000000000000f
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0xffffffffffffffff
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x000000000000000f
+    u64 b = cast<u64>(bH)
     u64 r = a ^ b
     unsafe { return cast<i64>(r) }
 }
@@ -2015,8 +2015,8 @@ fun case308() -> i64 {
     }
 }
 fun case309() -> i64 {
-    u64 a_h = 0x3f827abd9e287537
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x3f827abd9e287537
+    i64 a = cast<i64>(aH)
     if a > 118 { return 1 }
     return 0
 }
@@ -2027,12 +2027,12 @@ fun case310() -> i64 {
     return 0
 }
 fun case311() -> i64 {
-    u64 a_h = 0x560f1e50d3aa8747
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0xaf78b9ee965e5a36
-    i64 b = cast<i64>(b_h)
-    u64 c_h = 0x7fffffffffffffff
-    i64 c = cast<i64>(c_h)
+    u64 aH = 0x560f1e50d3aa8747
+    i64 a = cast<i64>(aH)
+    u64 bH = 0xaf78b9ee965e5a36
+    i64 b = cast<i64>(bH)
+    u64 cH = 0x7fffffffffffffff
+    i64 c = cast<i64>(cH)
     i64 r = (a + b) & c
     unsafe { return cast<i64>(r) }
 }
@@ -2043,10 +2043,10 @@ fun case312() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case313() -> i64 {
-    u64 a_h = 0x0000000000000002
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0xe5ec90f39d5f0dc8
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x0000000000000002
+    i64 a = cast<i64>(aH)
+    u64 bH = 0xe5ec90f39d5f0dc8
+    i64 b = cast<i64>(bH)
     if a >= b { return 1 }
     return 0
 }
@@ -2063,8 +2063,8 @@ fun case315() -> i64 {
     return 0
 }
 fun case316() -> i64 {
-    u64 a_h = 0x000000000000000a
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x000000000000000a
+    u64 a = cast<u64>(aH)
     if a >= 110 { return 1 }
     return 0
 }
@@ -2119,10 +2119,10 @@ fun case324() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case325() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x0000000000000000
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x7fffffffffffffff
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x0000000000000000
+    u64 b = cast<u64>(bH)
     u64 r = a - b
     unsafe { return cast<i64>(r) }
 }
@@ -2139,8 +2139,8 @@ fun case327() -> i64 {
     }
 }
 fun case328() -> i64 {
-    u64 a_h = 0x0000000000000000
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x0000000000000000
+    i64 a = cast<i64>(aH)
     unsafe {
         i64 r = cast<i64>(a)
         return cast<i64>(r)
@@ -2165,16 +2165,16 @@ fun case331() -> i64 {
     return 0
 }
 fun case332() -> i64 {
-    u64 a_h = 0x8000000000000000
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x8000000000000000
+    u64 a = cast<u64>(aH)
     unsafe {
         i64 r = cast<i64>(a)
         return cast<i64>(r)
     }
 }
 fun case333() -> i64 {
-    u64 a_h = 0x8000000000000000
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x8000000000000000
+    i64 a = cast<i64>(aH)
     i64 b = 1
     i64 r = a << b
     unsafe { return cast<i64>(r) }
@@ -2233,10 +2233,10 @@ fun case342() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case343() -> i64 {
-    u64 a_h = 0x407f6c0e686e1df0
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x0000000000000006
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x407f6c0e686e1df0
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x0000000000000006
+    i64 b = cast<i64>(bH)
     i64 r = a | b
     unsafe { return cast<i64>(r) }
 }
@@ -2247,12 +2247,12 @@ fun case344() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case345() -> i64 {
-    u64 a_h = 0x8000000000000000
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x479f35fd4881ae77
-    i64 b = cast<i64>(b_h)
-    u64 c_h = 0x2c0c8ab0537c775e
-    i64 c = cast<i64>(c_h)
+    u64 aH = 0x8000000000000000
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x479f35fd4881ae77
+    i64 b = cast<i64>(bH)
+    u64 cH = 0x2c0c8ab0537c775e
+    i64 c = cast<i64>(cH)
     i64 r = (a * b) | c
     unsafe { return cast<i64>(r) }
 }
@@ -2267,8 +2267,8 @@ fun case347() -> i64 {
     return 0
 }
 fun case348() -> i64 {
-    u64 a_h = 0x4428a754f6970891
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x4428a754f6970891
+    u64 a = cast<u64>(aH)
     if a == 105 { return 1 }
     return 0
 }
@@ -2387,8 +2387,8 @@ fun case365() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case366() -> i64 {
-    u64 a_h = 0x91add2fd6c432f0e
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x91add2fd6c432f0e
+    i64 a = cast<i64>(aH)
     unsafe {
         u16 r = cast<u16>(a)
         return cast<i64>(r)
@@ -2476,28 +2476,28 @@ fun case379() -> i64 {
     return 0
 }
 fun case380() -> i64 {
-    u64 a_h = 0x0000000000000005
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x0000000000000005
+    i64 a = cast<i64>(aH)
     unsafe {
         i32 r = cast<i32>(a)
         return cast<i64>(r)
     }
 }
 fun case381() -> i64 {
-    u64 a_h = 0x0000000000000000
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x0000000000000003
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x0000000000000000
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x0000000000000003
+    i64 b = cast<i64>(bH)
     i64 r = a % b
     unsafe { return cast<i64>(r) }
 }
 fun case382() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x7fffffffffffffff
-    i64 b = cast<i64>(b_h)
-    u64 c_h = 0x000000000000000f
-    i64 c = cast<i64>(c_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x7fffffffffffffff
+    i64 b = cast<i64>(bH)
+    u64 cH = 0x000000000000000f
+    i64 c = cast<i64>(cH)
     i64 r = (a * b) & c
     unsafe { return cast<i64>(r) }
 }
@@ -2508,8 +2508,8 @@ fun case383() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case384() -> i64 {
-    u64 a_h = 0x0000000000000003
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x0000000000000003
+    i64 a = cast<i64>(aH)
     if a <= 0 { return 1 }
     return 0
 }
@@ -2520,12 +2520,12 @@ fun case385() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case386() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x0000000000000000
-    i64 b = cast<i64>(b_h)
-    u64 c_h = 0x501663d51ba7b398
-    i64 c = cast<i64>(c_h)
+    u64 aH = 0xffffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x0000000000000000
+    i64 b = cast<i64>(bH)
+    u64 cH = 0x501663d51ba7b398
+    i64 c = cast<i64>(cH)
     i64 r = (a + b) & c
     unsafe { return cast<i64>(r) }
 }
@@ -2592,18 +2592,18 @@ fun case396() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case397() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
     unsafe {
         u16 r = cast<u16>(a)
         return cast<i64>(r)
     }
 }
 fun case398() -> i64 {
-    u64 a_h = 0xb675eea663aa37ec
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x000000000000000c
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0xb675eea663aa37ec
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x000000000000000c
+    u64 b = cast<u64>(bH)
     u64 r = a % b
     unsafe { return cast<i64>(r) }
 }
@@ -2614,36 +2614,36 @@ fun case399() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case400() -> i64 {
-    u64 a_h = 0xe6cdb8ce27c9f3a7
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x8cb25bb8ca87116b
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0xe6cdb8ce27c9f3a7
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x8cb25bb8ca87116b
+    i64 b = cast<i64>(bH)
     i64 r = a % b
     unsafe { return cast<i64>(r) }
 }
 fun case401() -> i64 {
-    u64 a_h = 0x8000000000000000
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0xe2312b07021eb44b
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x8000000000000000
+    i64 a = cast<i64>(aH)
+    u64 bH = 0xe2312b07021eb44b
+    i64 b = cast<i64>(bH)
     i64 r = a % b
     unsafe { return cast<i64>(r) }
 }
 fun case402() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x77388670ebe5238d
-    i64 b = cast<i64>(b_h)
-    u64 c_h = 0x7fffffffffffffff
-    i64 c = cast<i64>(c_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x77388670ebe5238d
+    i64 b = cast<i64>(bH)
+    u64 cH = 0x7fffffffffffffff
+    i64 c = cast<i64>(cH)
     i64 r = (a * b) | c
     unsafe { return cast<i64>(r) }
 }
 fun case403() -> i64 {
-    u64 a_h = 0x8000000000000000
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x000000000000000e
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x8000000000000000
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x000000000000000e
+    i64 b = cast<i64>(bH)
     i64 r = a - b
     unsafe { return cast<i64>(r) }
 }
@@ -2710,8 +2710,8 @@ fun case413() -> i64 {
     }
 }
 fun case414() -> i64 {
-    u64 a_h = 0x4b585b9ef69da5d6
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x4b585b9ef69da5d6
+    i64 a = cast<i64>(aH)
     i64 b = 40
     i64 r = a << b
     unsafe { return cast<i64>(r) }
@@ -2723,8 +2723,8 @@ fun case415() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case416() -> i64 {
-    u64 a_h = 0x8000000000000000
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x8000000000000000
+    u64 a = cast<u64>(aH)
     if a >= 89 { return 1 }
     return 0
 }
@@ -2735,10 +2735,10 @@ fun case417() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case418() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x1d8840559cad0653
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0xffffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x1d8840559cad0653
+    i64 b = cast<i64>(bH)
     if a != b { return 1 }
     return 0
 }
@@ -2750,8 +2750,8 @@ fun case419() -> i64 {
     }
 }
 fun case420() -> i64 {
-    u64 a_h = 0x0000000000000000
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x0000000000000000
+    u64 a = cast<u64>(aH)
     if a == 5 { return 1 }
     return 0
 }
@@ -2773,25 +2773,25 @@ fun case423() -> i64 {
     return 0
 }
 fun case424() -> i64 {
-    u64 a_h = 0x787b0dc5711b3318
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x787b0dc5711b3318
+    u64 a = cast<u64>(aH)
     u64 b = 17
     u64 r = a >> b
     unsafe { return cast<i64>(r) }
 }
 fun case425() -> i64 {
-    u64 a_h = 0x000000000000000f
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x000000000000000f
+    u64 a = cast<u64>(aH)
     unsafe {
         u64 r = cast<u64>(a)
         return cast<i64>(r)
     }
 }
 fun case426() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x0000000000000008
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x7fffffffffffffff
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x0000000000000008
+    u64 b = cast<u64>(bH)
     u64 r = a * b
     unsafe { return cast<i64>(r) }
 }
@@ -2807,10 +2807,10 @@ fun case428() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case429() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x0000000000000000
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x0000000000000000
+    i64 b = cast<i64>(bH)
     if a == b { return 1 }
     return 0
 }
@@ -2870,8 +2870,8 @@ fun case438() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case439() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x7fffffffffffffff
+    u64 a = cast<u64>(aH)
     unsafe {
         i64 r = cast<i64>(a)
         return cast<i64>(r)
@@ -2885,10 +2885,10 @@ fun case440() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case441() -> i64 {
-    u64 a_h = 0x0000000000000000
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x000000000000000d
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x0000000000000000
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x000000000000000d
+    i64 b = cast<i64>(bH)
     if a < b { return 1 }
     return 0
 }
@@ -2937,8 +2937,8 @@ fun case448() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case449() -> i64 {
-    u64 a_h = 0xf113aff0a154fc43
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0xf113aff0a154fc43
+    i64 a = cast<i64>(aH)
     i64 b = 29
     i64 r = a << b
     unsafe { return cast<i64>(r) }
@@ -3030,10 +3030,10 @@ fun case463() -> i64 {
     return 0
 }
 fun case464() -> i64 {
-    u64 a_h = 0x4353f87d8ae2eabb
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x7fffffffffffffff
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x4353f87d8ae2eabb
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x7fffffffffffffff
+    i64 b = cast<i64>(bH)
     i64 r = a / b
     unsafe { return cast<i64>(r) }
 }
@@ -3079,8 +3079,8 @@ fun case471() -> i64 {
     }
 }
 fun case472() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
     if a < 112 { return 1 }
     return 0
 }
@@ -3119,12 +3119,12 @@ fun case477() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case478() -> i64 {
-    u64 a_h = 0x0000000000000002
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x7fffffffffffffff
-    u64 b = cast<u64>(b_h)
-    u64 c_h = 0x7fffffffffffffff
-    u64 c = cast<u64>(c_h)
+    u64 aH = 0x0000000000000002
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x7fffffffffffffff
+    u64 b = cast<u64>(bH)
+    u64 cH = 0x7fffffffffffffff
+    u64 c = cast<u64>(cH)
     u64 r = (a / b) | c
     unsafe { return cast<i64>(r) }
 }
@@ -3135,10 +3135,10 @@ fun case479() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case480() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x192c829705ce35be
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0xffffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x192c829705ce35be
+    i64 b = cast<i64>(bH)
     if a >= b { return 1 }
     return 0
 }
@@ -3186,10 +3186,10 @@ fun case487() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case488() -> i64 {
-    u64 a_h = 0x0000000000000000
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0xe96cb95e2be04323
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x0000000000000000
+    u64 a = cast<u64>(aH)
+    u64 bH = 0xe96cb95e2be04323
+    u64 b = cast<u64>(bH)
     if a > b { return 1 }
     return 0
 }
@@ -3207,10 +3207,10 @@ fun case490() -> i64 {
     }
 }
 fun case491() -> i64 {
-    u64 a_h = 0x13bf7f1cfd75b526
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x08d37f0a9ab5b85b
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x13bf7f1cfd75b526
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x08d37f0a9ab5b85b
+    u64 b = cast<u64>(bH)
     if a < b { return 1 }
     return 0
 }
@@ -3308,16 +3308,16 @@ fun case506() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case507() -> i64 {
-    u64 a_h = 0x0000000000000003
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x0000000000000003
+    i64 a = cast<i64>(aH)
     if a == 106 { return 1 }
     return 0
 }
 fun case508() -> i64 {
-    u64 a_h = 0xf23ad771ebb328fb
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x8000000000000000
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0xf23ad771ebb328fb
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x8000000000000000
+    i64 b = cast<i64>(bH)
     i64 r = a * b
     unsafe { return cast<i64>(r) }
 }
@@ -3370,10 +3370,10 @@ fun case516() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case517() -> i64 {
-    u64 a_h = 0x8000000000000000
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x8000000000000000
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x8000000000000000
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x8000000000000000
+    u64 b = cast<u64>(bH)
     u64 r = a & b
     unsafe { return cast<i64>(r) }
 }
@@ -3396,8 +3396,8 @@ fun case520() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case521() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x7fffffffffffffff
+    u64 a = cast<u64>(aH)
     unsafe {
         i32 r = cast<i32>(a)
         return cast<i64>(r)
@@ -3410,24 +3410,24 @@ fun case522() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case523() -> i64 {
-    u64 a_h = 0xc40bfb93852ad85f
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x8cab40a676c0426b
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0xc40bfb93852ad85f
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x8cab40a676c0426b
+    u64 b = cast<u64>(bH)
     u64 r = a % b
     unsafe { return cast<i64>(r) }
 }
 fun case524() -> i64 {
-    u64 a_h = 0x9efb90c0d4a0b087
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x9efb90c0d4a0b087
+    u64 a = cast<u64>(aH)
     unsafe {
         u64 r = cast<u64>(a)
         return cast<i64>(r)
     }
 }
 fun case525() -> i64 {
-    u64 a_h = 0x332120bd067482ac
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x332120bd067482ac
+    u64 a = cast<u64>(aH)
     unsafe {
         i8 r = cast<i8>(a)
         return cast<i64>(r)
@@ -3440,16 +3440,16 @@ fun case526() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case527() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x2977c4b1ceb5d19d
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x7fffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x2977c4b1ceb5d19d
+    i64 b = cast<i64>(bH)
     if a != b { return 1 }
     return 0
 }
 fun case528() -> i64 {
-    u64 a_h = 0x0000000000000000
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x0000000000000000
+    u64 a = cast<u64>(aH)
     u64 b = 53
     u64 r = a << b
     unsafe { return cast<i64>(r) }
@@ -3462,10 +3462,10 @@ fun case529() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case530() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x0000000000000000
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x7fffffffffffffff
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x0000000000000000
+    u64 b = cast<u64>(bH)
     if a == b { return 1 }
     return 0
 }
@@ -3476,10 +3476,10 @@ fun case531() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case532() -> i64 {
-    u64 a_h = 0x0000000000000002
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x0000000000000000
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x0000000000000002
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x0000000000000000
+    u64 b = cast<u64>(bH)
     if a >= b { return 1 }
     return 0
 }
@@ -3503,16 +3503,16 @@ fun case535() -> i64 {
     }
 }
 fun case536() -> i64 {
-    u64 a_h = 0x8b90baa54477f40d
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x7fffffffffffffff
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x8b90baa54477f40d
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x7fffffffffffffff
+    i64 b = cast<i64>(bH)
     i64 r = a / b
     unsafe { return cast<i64>(r) }
 }
 fun case537() -> i64 {
-    u64 a_h = 0x0000000000000000
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x0000000000000000
+    i64 a = cast<i64>(aH)
     i64 b = 14
     i64 r = a << b
     unsafe { return cast<i64>(r) }
@@ -3550,10 +3550,10 @@ fun case542() -> i64 {
     return 0
 }
 fun case543() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x7fffffffffffffff
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0xffffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x7fffffffffffffff
+    i64 b = cast<i64>(bH)
     i64 r = a | b
     unsafe { return cast<i64>(r) }
 }
@@ -3671,12 +3671,12 @@ fun case561() -> i64 {
     return 0
 }
 fun case562() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0xddf82a8b7da179ad
-    i64 b = cast<i64>(b_h)
-    u64 c_h = 0x3c7d064faf36ad04
-    i64 c = cast<i64>(c_h)
+    u64 aH = 0xffffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0xddf82a8b7da179ad
+    i64 b = cast<i64>(bH)
+    u64 cH = 0x3c7d064faf36ad04
+    i64 c = cast<i64>(cH)
     i64 r = (a + b) | c
     unsafe { return cast<i64>(r) }
 }
@@ -3711,18 +3711,18 @@ fun case567() -> i64 {
     return 0
 }
 fun case568() -> i64 {
-    u64 a_h = 0x12f017a56f8dab6c
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x12f017a56f8dab6c
+    i64 a = cast<i64>(aH)
     if a < 44 { return 1 }
     return 0
 }
 fun case569() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x5d1a912b1c8280d5
-    i64 b = cast<i64>(b_h)
-    u64 c_h = 0x0000000000000007
-    i64 c = cast<i64>(c_h)
+    u64 aH = 0xffffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x5d1a912b1c8280d5
+    i64 b = cast<i64>(bH)
+    u64 cH = 0x0000000000000007
+    i64 c = cast<i64>(cH)
     i64 r = (a * b) ^ c
     unsafe { return cast<i64>(r) }
 }
@@ -3764,10 +3764,10 @@ fun case575() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case576() -> i64 {
-    u64 a_h = 0x7fffffffffffffff
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x44acb484dfceecbb
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x7fffffffffffffff
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x44acb484dfceecbb
+    u64 b = cast<u64>(bH)
     u64 r = a & b
     unsafe { return cast<i64>(r) }
 }
@@ -3778,10 +3778,10 @@ fun case577() -> i64 {
     return 0
 }
 fun case578() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x61d501acb981e889
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0xffffffffffffffff
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x61d501acb981e889
+    i64 b = cast<i64>(bH)
     i64 r = a ^ b
     unsafe { return cast<i64>(r) }
 }
@@ -3792,18 +3792,18 @@ fun case579() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case580() -> i64 {
-    u64 a_h = 0x0000000000000000
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x867944beaca879b9
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x0000000000000000
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x867944beaca879b9
+    i64 b = cast<i64>(bH)
     i64 r = a + b
     unsafe { return cast<i64>(r) }
 }
 fun case581() -> i64 {
-    u64 a_h = 0x8000000000000000
-    i64 a = cast<i64>(a_h)
-    u64 b_h = 0x0000000000000000
-    i64 b = cast<i64>(b_h)
+    u64 aH = 0x8000000000000000
+    i64 a = cast<i64>(aH)
+    u64 bH = 0x0000000000000000
+    i64 b = cast<i64>(bH)
     if a == b { return 1 }
     return 0
 }
@@ -3814,8 +3814,8 @@ fun case582() -> i64 {
     return 0
 }
 fun case583() -> i64 {
-    u64 a_h = 0x000000000000000f
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0x000000000000000f
+    i64 a = cast<i64>(aH)
     if a > 131 { return 1 }
     return 0
 }
@@ -3832,10 +3832,10 @@ fun case585() -> i64 {
     return 0
 }
 fun case586() -> i64 {
-    u64 a_h = 0x0000000000000000
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x6cc036b3beda8886
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x0000000000000000
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x6cc036b3beda8886
+    u64 b = cast<u64>(bH)
     u64 r = a | b
     unsafe { return cast<i64>(r) }
 }
@@ -3845,18 +3845,18 @@ fun case587() -> i64 {
     return 0
 }
 fun case588() -> i64 {
-    u64 a_h = 0x63cf6d4c68f2e97c
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0x7fffffffffffffff
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x63cf6d4c68f2e97c
+    u64 a = cast<u64>(aH)
+    u64 bH = 0x7fffffffffffffff
+    u64 b = cast<u64>(bH)
     u64 r = a + b
     unsafe { return cast<i64>(r) }
 }
 fun case589() -> i64 {
-    u64 a_h = 0x000000000000000b
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0xdbd85e36883c1e51
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x000000000000000b
+    u64 a = cast<u64>(aH)
+    u64 bH = 0xdbd85e36883c1e51
+    u64 b = cast<u64>(bH)
     u64 r = a - b
     unsafe { return cast<i64>(r) }
 }
@@ -3867,15 +3867,15 @@ fun case590() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case591() -> i64 {
-    u64 a_h = 0xffffffffffffffff
-    i64 a = cast<i64>(a_h)
+    u64 aH = 0xffffffffffffffff
+    i64 a = cast<i64>(aH)
     i64 b = 41
     i64 r = a << b
     unsafe { return cast<i64>(r) }
 }
 fun case592() -> i64 {
-    u64 a_h = 0x0000000000000000
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x0000000000000000
+    u64 a = cast<u64>(aH)
     if a != 23 { return 1 }
     return 0
 }
@@ -3886,10 +3886,10 @@ fun case593() -> i64 {
     return 0
 }
 fun case594() -> i64 {
-    u64 a_h = 0x33b14afab5a74c99
-    u64 a = cast<u64>(a_h)
-    u64 b_h = 0xffffffffffffffff
-    u64 b = cast<u64>(b_h)
+    u64 aH = 0x33b14afab5a74c99
+    u64 a = cast<u64>(aH)
+    u64 bH = 0xffffffffffffffff
+    u64 b = cast<u64>(bH)
     if a > b { return 1 }
     return 0
 }
@@ -3901,8 +3901,8 @@ fun case595() -> i64 {
     unsafe { return cast<i64>(r) }
 }
 fun case596() -> i64 {
-    u64 a_h = 0x6123725800ed78b6
-    u64 a = cast<u64>(a_h)
+    u64 aH = 0x6123725800ed78b6
+    u64 a = cast<u64>(aH)
     u64 b = 32
     u64 r = a << b
     unsafe { return cast<i64>(r) }

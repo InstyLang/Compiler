@@ -70,7 +70,7 @@ class Vec2 {
     }
 }
 
-fun make_buf(i64 v) -> Buf {
+fun makeBuf(i64 v) -> Buf {
     Buf b = Buf(v)
     return b                       // a local is moved out, not copied
 }
@@ -85,7 +85,7 @@ fun clones() -> i32 {
         b = a.clone()              // destroys the old b first
         if b.get() != 5 { return 3 }
         if dtors != 1 { return 4 }
-        b = make_buf(9)            // and again
+        b = makeBuf(9)            // and again
         if b.get() != 9 { return 5 }
         if dtors != 2 { return 6 }
     }
@@ -117,7 +117,7 @@ fun fields() -> i32 {
     return 0
 }
 
-fun plain_copies() -> i32 {
+fun plainCopies() -> i32 {
     Vec2 a = Vec2(1, 2)
     Vec2 b = a
     b.x = 10
@@ -126,7 +126,7 @@ fun plain_copies() -> i32 {
     return 0
 }
 
-fun std_clones() -> i32 {
+fun stdClones() -> i32 {
     String s = String()
     s.append("hello")
     String t = s.clone()
@@ -149,8 +149,8 @@ fun std_clones() -> i32 {
     StringMap<i64> n = m.clone()
     n.put("a", 10)
     n.put("c", 3)
-    if m.get_or("a", 0) != 1 || m.has("c") { return 34 }
-    if n.get_or("a", 0) != 10 || n.get_or("b", 0) != 2 || n.len() != 3 { return 35 }
+    if m.getOr("a", 0) != 1 || m.has("c") { return 34 }
+    if n.getOr("a", 0) != 10 || n.getOr("b", 0) != 2 || n.len() != 3 { return 35 }
     return 0
 }
 
@@ -159,9 +159,9 @@ fun main() -> i32 {
     if r != 0 { return r }
     r = fields()
     if r != 0 { return r }
-    r = plain_copies()
+    r = plainCopies()
     if r != 0 { return r }
-    r = std_clones()
+    r = stdClones()
     if r != 0 { return r }
     return 42
 }

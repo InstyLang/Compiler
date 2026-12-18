@@ -4,7 +4,7 @@
 // meet the OS on Windows. Insty strings are UTF-8 everywhere; convert at the
 // call and back.
 //
-// Windows only: on other targets to_wide returns null and from_wide an empty
+// Windows only: on other targets toWide returns null and fromWide an empty
 // String (those platforms take UTF-8 bytes directly).
 
 module wide
@@ -18,7 +18,7 @@ extern fun [dll("kernel32.dll")] MultiByteToWideChar(
     u32 codePage, u32 flags, u8* bytes, i32 len, u16* out, i32 outLen) -> i32
 
 // A NUL-terminated UTF-16 string to a UTF-8 String.
-export fun [unsafe(on)] from_wide(u16* wide) -> String {
+export fun [unsafe(on)] fromWide(u16* wide) -> String {
     String out = String()
     #if @targetIs("windows") {
         unsafe {
@@ -29,7 +29,7 @@ export fun [unsafe(on)] from_wide(u16* wide) -> String {
             }
             u8* buf = @malloc(cast<u64>(n))
             WideCharToMultiByte(65001, 0, wide, 0 - 1, buf, n, 0, 0)
-            out.append_bytes(buf, cast<i64>(n - 1))
+            out.appendBytes(buf, cast<i64>(n - 1))
             @free(buf)
         }
     }
@@ -38,7 +38,7 @@ export fun [unsafe(on)] from_wide(u16* wide) -> String {
 
 // UTF-8 `text` to a heap NUL-terminated UTF-16 copy. Free it with
 // `@free(cast<u8*>(p))`.
-export fun [unsafe(on)] to_wide(text s) -> u16* {
+export fun [unsafe(on)] toWide(text s) -> u16* {
     unsafe {
         #if @targetIs("windows") {
             i32 n = MultiByteToWideChar(65001, 0, cast<u8*>(s), 0 - 1, cast<u16*>(0), 0)

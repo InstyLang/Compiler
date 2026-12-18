@@ -14,11 +14,11 @@ module main
 //
 // Returns 42.
 
-fun add_i32(i32 a, i32 b) -> i32 {
+fun addI32(i32 a, i32 b) -> i32 {
     return a + b
 }
 
-fun mul_i64(i64 a, i64 b) -> i64 {
+fun mulI64(i64 a, i64 b) -> i64 {
     return a * b
 }
 
@@ -26,7 +26,7 @@ fun negate(i64 v) -> i64 {
     return 0 - v
 }
 
-fun double_it(i64 n) -> i64 {
+fun doubleIt(i64 n) -> i64 {
     return n * 2
 }
 
@@ -43,29 +43,29 @@ fun main() -> i32 {
     unsafe {
         // Narrower parameters: the thunk wraps each i64 down to i32 and widens
         // the i32 result back.
-        u64 f_add = cast<u64>(&add_i32)
-        i64 sum = fnCall<i64>(f_add, 20, 22)            // 42
+        u64 fAdd = cast<u64>(&addI32)
+        i64 sum = fnCall<i64>(fAdd, 20, 22)            // 42
 
         // An exact 64-bit signature: no conversion at all.
-        u64 f_mul = cast<u64>(&mul_i64)
-        i64 prod = fnCall<i64>(f_mul, 6, 7)             // 42
+        u64 fMul = cast<u64>(&mulI64)
+        i64 prod = fnCall<i64>(fMul, 6, 7)             // 42
 
         // A negative 64-bit result travels intact.
-        u64 f_neg = cast<u64>(&negate)
-        i64 neg = fnCall<i64>(f_neg, 42)                // -42
+        u64 fNeg = cast<u64>(&negate)
+        i64 neg = fnCall<i64>(fNeg, 42)                // -42
 
         // Through a function pointer passed as an argument.
-        u64 f_dbl = cast<u64>(&double_it)
-        i64 dbl = apply(f_dbl, 21)                      // 42
+        u64 fDbl = cast<u64>(&doubleIt)
+        i64 dbl = apply(fDbl, 21)                      // 42
 
         // Dispatch selected at run time, so the target cannot be resolved
         // statically.
         i64 total = 0
         i64 i = 0
         while i < 2 {
-            u64 chosen = f_mul
+            u64 chosen = fMul
             if i == 1 {
-                chosen = f_add
+                chosen = fAdd
             }
             total = total + fnCall<i64>(chosen, 3, 4)   // 12 then 7 => 19
             i = i + 1

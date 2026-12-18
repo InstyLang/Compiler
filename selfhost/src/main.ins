@@ -18,7 +18,7 @@ import std::os
 import std::string
 import std::vec
 import ast
-import ast_dump
+import astDump
 import driver
 import lexer
 import parser
@@ -31,13 +31,13 @@ fun usage() -> i32 {
 }
 
 // Appends `t`'s value the way the C++ stringifyToken shows it.
-fun append_value(String* out, Lexed* lexed, Token* t) -> void {
+fun appendValue(String* out, Lexed* lexed, Token* t) -> void {
     if t.kind == TNewline {
         out.append("\\n")
         return
     }
     for i in 0..t.vlen {
-        u8 c = lexed.value_byte(t, i)
+        u8 c = lexed.valueByte(t, i)
         if c == '\n' {
             out.append("\\n")
         } else if c == '\t' {
@@ -52,48 +52,48 @@ fun append_value(String* out, Lexed* lexed, Token* t) -> void {
     }
 }
 
-fun emit_tokens(text path) -> i32 {
-    String source = fs.read_file(path)
+fun emitTokens(text path) -> i32 {
+    String source = fs.readFile(path)
     Arena arena = Arena()
     Lexed lexed = Lexed(&arena)
-    lexer.lex(source.as_bytes(), &lexed)
+    lexer.lex(source.asBytes(), &lexed)
 
     String out = String()
     out.append("# tokens for ")
     out.append(path)
     out.push('\n')
     for i in 0..lexed.tokens.len() {
-        Token* t = lexed.tokens.get_ptr(i)
-        out.append(tk_name(t.kind))
+        Token* t = lexed.tokens.getPtr(i)
+        out.append(tkName(t.kind))
         out.append("('")
-        append_value(&out, &lexed, t)
+        appendValue(&out, &lexed, t)
         out.append("' ")
-        out.append_int(t.line)
+        out.appendInt(t.line)
         out.push(':')
-        out.append_int(t.column)
+        out.appendInt(t.column)
         out.append(" [")
-        out.append_int(t.start)
+        out.appendInt(t.start)
         out.append("..")
-        out.append_int(t.end)
+        out.appendInt(t.end)
         out.append("))\n")
     }
     io.print(out.cstr())
     return 0
 }
 
-fun dump_ast(text path) -> i32 {
-    String source = fs.read_file(path)
+fun dumpAst(text path) -> i32 {
+    String source = fs.readFile(path)
     Arena arena = Arena()
     Lexed lexed = Lexed(&arena)
-    lexer.lex(source.as_bytes(), &lexed)
+    lexer.lex(source.asBytes(), &lexed)
     Vector<Diag> diags = Vector<Diag>()
-    Node root = parser.parse_program(&lexed, &diags)
+    Node root = parser.parseProgram(&lexed, &diags)
 
     String out = String()
     out.append("# ast for ")
     out.append(path)
     out.push('\n')
-    ast_dump.dump(&arena, root, &out)
+    astDump.dump(&arena, root, &out)
     io.print(out.cstr())
     return 0
 }
@@ -103,9 +103,9 @@ fun main() -> i32 {
     if args.len() < 3 {
         return usage()
     }
-    String* mode = args.get_ptr(1)
+    String* mode = args.getPtr(1)
     if mode.equals("--dump-sema") || mode.equals("--dump-mir") {
-        return dump_sema_main(&args)
+        return dumpSemaMain(&args)
     }
     bool tokens = mode.equals("--emit-tokens")
     bool tree = mode.equals("--dump-ast")
@@ -113,12 +113,12 @@ fun main() -> i32 {
         return usage()
     }
     for i in 2..args.len() {
-        String* path = args.get_ptr(i)
+        String* path = args.getPtr(i)
         i32 rc = 0
         if tokens {
-            rc = emit_tokens(path.cstr())
+            rc = emitTokens(path.cstr())
         } else {
-            rc = dump_ast(path.cstr())
+            rc = dumpAst(path.cstr())
         }
         if rc != 0 {
             return rc
@@ -129,37 +129,37 @@ fun main() -> i32 {
 
 // `--dump-sema`: options as the C++ compiler takes them; the target defaults
 // to x86_64_linux, as there.
-fun dump_sema_main(Vector<String>* args) -> i32 {
+fun dumpSemaMain(Vector<String>* args) -> i32 {
     Options opts = Options()
-    target.find_target("x86_64_linux", &opts.target)
-    String dir = os.exe_dir()
-    opts.std_dir.append(dir.cstr())
-    opts.std_dir.append("/libs")
+    target.findTarget("x86_64_linux", &opts.target)
+    String dir = os.exeDir()
+    opts.stdDir.append(dir.cstr())
+    opts.stdDir.append("/libs")
     i64 i = 2
     while i < args.len() {
-        String* a = args.get_ptr(i)
+        String* a = args.getPtr(i)
         if (a.equals("--target") || a.equals("-L") || a.equals("--module-path")) &&
            i + 1 >= args.len() {
             return usage()
         }
         if a.equals("--target") {
-            String* name = args.get_ptr(i + 1)
+            String* name = args.getPtr(i + 1)
             Target t = Target()
-            target.find_target(name.cstr(), &t)
+            target.findTarget(name.cstr(), &t)
             if !t.known {
                 io.eprint("error: unknown target '")
                 io.eprint(name.cstr())
                 io.eprintln("' (insty1 knows the built-in targets only)")
                 return 2
             }
-            target.find_target(name.cstr(), &opts.target)
+            target.findTarget(name.cstr(), &opts.target)
             i += 2
         } else if a.equals("-L") || a.equals("--module-path") {
-            String* d = args.get_ptr(i + 1)
-            opts.search_paths.push(d.clone())
+            String* d = args.getPtr(i + 1)
+            opts.searchPaths.push(d.clone())
             i += 2
         } else if a.equals("--no-std") {
-            opts.no_std = true
+            opts.noStd = true
             i++
         } else if a.equals("-o") && i + 1 < args.len() {
             // No executable yet: the dump is the only output.
@@ -172,9 +172,9 @@ fun dump_sema_main(Vector<String>* args) -> i32 {
     if opts.inputs.len() == 0 {
         return usage()
     }
-    String* first = args.get_ptr(1)
+    String* first = args.getPtr(1)
     if first.equals("--dump-mir") {
-        return driver.dump_mir(&opts)
+        return driver.dumpMir(&opts)
     }
-    return driver.dump_sema(&opts)
+    return driver.dumpSema(&opts)
 }

@@ -24,7 +24,7 @@ export struct BoolResult {
     i64 end
 }
 
-fun u64_result(bool ok, u64 value, i64 end) -> U64Result {
+fun u64Result(bool ok, u64 value, i64 end) -> U64Result {
     U64Result r
     r.ok = ok
     r.value = value
@@ -32,7 +32,7 @@ fun u64_result(bool ok, u64 value, i64 end) -> U64Result {
     return r
 }
 
-fun i64_result(bool ok, i64 value, i64 end) -> I64Result {
+fun i64Result(bool ok, i64 value, i64 end) -> I64Result {
     I64Result r
     r.ok = ok
     r.value = value
@@ -40,7 +40,7 @@ fun i64_result(bool ok, i64 value, i64 end) -> I64Result {
     return r
 }
 
-fun bool_result(bool ok, bool value, i64 end) -> BoolResult {
+fun boolResult(bool ok, bool value, i64 end) -> BoolResult {
     BoolResult r
     r.ok = ok
     r.value = value
@@ -48,14 +48,14 @@ fun bool_result(bool ok, bool value, i64 end) -> BoolResult {
     return r
 }
 
-fun is_space_byte(u8 b) -> bool {
+fun isSpaceByte(u8 b) -> bool {
     if b == 32 {
         return true
     }
     return b >= 9 && b <= 13
 }
 
-fun digit_value(u8 b) -> i64 {
+fun digitValue(u8 b) -> i64 {
     if b >= 48 && b <= 57 {
         return cast<i64>(b - 48)
     }
@@ -68,14 +68,14 @@ fun digit_value(u8 b) -> i64 {
     return 0 - 1
 }
 
-export fun skip_spaces(text s, i64 start) -> i64 {
+export fun skipSpaces(text s, i64 start) -> i64 {
     unsafe {
         u8* p = cast<u8*>(s)
         i64 i = start
         if i < 0 {
             i = 0
         }
-        while is_space_byte(p[i]) {
+        while isSpaceByte(p[i]) {
             i = i + 1
         }
         return i
@@ -85,10 +85,10 @@ export fun skip_spaces(text s, i64 start) -> i64 {
 
 // Parse an unsigned integer in base 2..16. base 0 infers decimal, or hex for
 // a 0x/0X prefix. On overflow, ok is false and end points at the offending digit.
-export fun u64_at(text s, i64 start, i64 base) -> U64Result {
+export fun u64At(text s, i64 start, i64 base) -> U64Result {
     unsafe {
         u8* p = cast<u8*>(s)
-        i64 i = skip_spaces(s, start)
+        i64 i = skipSpaces(s, start)
         i64 b = base
         if b == 0 {
             b = 10
@@ -100,7 +100,7 @@ export fun u64_at(text s, i64 start, i64 base) -> U64Result {
             }
         }
         if b < 2 || b > 16 {
-            return u64_result(false, 0, i)
+            return u64Result(false, 0, i)
         }
 
         u64 value = 0
@@ -108,31 +108,31 @@ export fun u64_at(text s, i64 start, i64 base) -> U64Result {
         u64 max = cast<u64>(0 - 1)
         bool any = false
         while true {
-            i64 d = digit_value(p[i])
+            i64 d = digitValue(p[i])
             if d < 0 || d >= b {
                 break
             }
             u64 ud = cast<u64>(d)
             if value > (max - ud) / ub {
-                return u64_result(false, value, i)
+                return u64Result(false, value, i)
             }
             value = value * ub + ud
             any = true
             i = i + 1
         }
         if !any {
-            return u64_result(false, 0, i)
+            return u64Result(false, 0, i)
         }
-        return u64_result(true, value, i)
+        return u64Result(true, value, i)
     }
-    return u64_result(false, 0, start)
+    return u64Result(false, 0, start)
 }
 
-// Parse a signed integer in base 2..16. base 0 follows u64_at inference.
-export fun i64_at(text s, i64 start, i64 base) -> I64Result {
+// Parse a signed integer in base 2..16. base 0 follows u64At inference.
+export fun i64At(text s, i64 start, i64 base) -> I64Result {
     unsafe {
         u8* p = cast<u8*>(s)
-        i64 i = skip_spaces(s, start)
+        i64 i = skipSpaces(s, start)
         bool neg = false
         if p[i] == 45 {
             neg = true
@@ -141,51 +141,51 @@ export fun i64_at(text s, i64 start, i64 base) -> I64Result {
             i = i + 1
         }
 
-        U64Result u = u64_at(s, i, base)
+        U64Result u = u64At(s, i, base)
         if !u.ok {
-            return i64_result(false, 0, u.end)
+            return i64Result(false, 0, u.end)
         }
         u64 limit = cast<u64>(9223372036854775807)
         if u.value > limit {
-            return i64_result(false, 0, u.end)
+            return i64Result(false, 0, u.end)
         }
         i64 v = cast<i64>(u.value)
         if neg {
             v = 0 -% v
         }
-        return i64_result(true, v, u.end)
+        return i64Result(true, v, u.end)
     }
-    return i64_result(false, 0, start)
+    return i64Result(false, 0, start)
 }
 
 // Parse true/false.
-export fun bool_at(text s, i64 start) -> BoolResult {
+export fun boolAt(text s, i64 start) -> BoolResult {
     unsafe {
         u8* p = cast<u8*>(s)
-        i64 i = skip_spaces(s, start)
+        i64 i = skipSpaces(s, start)
         if p[i] == 116 && p[i + 1] == 114 && p[i + 2] == 117 && p[i + 3] == 101 {
-            return bool_result(true, true, i + 4)
+            return boolResult(true, true, i + 4)
         }
         if p[i] == 102 && p[i + 1] == 97 && p[i + 2] == 108 && p[i + 3] == 115 && p[i + 4] == 101 {
-            return bool_result(true, false, i + 5)
+            return boolResult(true, false, i + 5)
         }
-        return bool_result(false, false, i)
+        return boolResult(false, false, i)
     }
-    return bool_result(false, false, start)
+    return boolResult(false, false, start)
 }
 
 export fun u64(text s) -> u64 {
-    U64Result r = u64_at(s, 0, 10)
+    U64Result r = u64At(s, 0, 10)
     return r.value
 }
 
 export fun i64(text s) -> i64 {
-    I64Result r = i64_at(s, 0, 10)
+    I64Result r = i64At(s, 0, 10)
     return r.value
 }
 
 export fun bool(text s) -> bool {
-    BoolResult r = bool_at(s, 0)
+    BoolResult r = boolAt(s, 0)
     return r.value
 }
 
@@ -217,7 +217,7 @@ struct Decimal {
     bool trunc
 }
 
-fun f64_result(bool ok, f64 value, i64 end) -> F64Result {
+fun f64Result(bool ok, f64 value, i64 end) -> F64Result {
     F64Result r
     r.ok = ok
     r.value = value
@@ -225,7 +225,7 @@ fun f64_result(bool ok, f64 value, i64 end) -> F64Result {
     return r
 }
 
-fun dec_trim(Decimal* a) -> void {
+fun decTrim(Decimal* a) -> void {
     while a.nd > 0 && a.d[a.nd - 1] == 0 {
         a.nd--
     }
@@ -235,7 +235,7 @@ fun dec_trim(Decimal* a) -> void {
 }
 
 // a *= 2^k for 0 < k <= 60 (9 * 2^60 plus a carry still fits in a u64).
-fun dec_left_shift(Decimal* a, u64 k) -> void {
+fun decLeftShift(Decimal* a, u64 k) -> void {
     // Multiply from the least significant digit into a scratch buffer with
     // room for the (at most 19) new leading digits.
     u8[820] tmp
@@ -270,11 +270,11 @@ fun dec_left_shift(Decimal* a, u64 k) -> void {
         }
     }
     a.nd = keep
-    dec_trim(a)
+    decTrim(a)
 }
 
 // a /= 2^k for 0 < k <= 60, truncating; lost digits set `trunc`.
-fun dec_right_shift(Decimal* a, u64 k) -> void {
+fun decRightShift(Decimal* a, u64 k) -> void {
     i64 r = 0
     i64 w = 0
     u64 n = 0
@@ -319,31 +319,31 @@ fun dec_right_shift(Decimal* a, u64 k) -> void {
         n *= 10
     }
     a.nd = w
-    dec_trim(a)
+    decTrim(a)
 }
 
-fun dec_shift(Decimal* a, i64 k) -> void {
+fun decShift(Decimal* a, i64 k) -> void {
     if a.nd == 0 {
         return
     }
     i64 left = k
     while left > 60 {
-        dec_left_shift(a, 60)
+        decLeftShift(a, 60)
         left -= 60
     }
     while left < 0 - 60 {
-        dec_right_shift(a, 60)
+        decRightShift(a, 60)
         left += 60
     }
     if left > 0 {
-        dec_left_shift(a, cast<u64>(left))
+        decLeftShift(a, cast<u64>(left))
     } else if left < 0 {
-        dec_right_shift(a, cast<u64>(0 - left))
+        decRightShift(a, cast<u64>(0 - left))
     }
 }
 
 // Whether rounding the integer part at digit `nd` goes up (half to even).
-fun dec_round_up(Decimal* a, i64 nd) -> bool {
+fun decRoundUp(Decimal* a, i64 nd) -> bool {
     if nd < 0 || nd >= a.nd {
         return false
     }
@@ -356,7 +356,7 @@ fun dec_round_up(Decimal* a, i64 nd) -> bool {
     return a.d[nd] >= 5
 }
 
-fun dec_rounded_integer(Decimal* a) -> u64 {
+fun decRoundedInteger(Decimal* a) -> u64 {
     if a.dp > 20 {
         return cast<u64>(0 - 1)
     }
@@ -370,7 +370,7 @@ fun dec_rounded_integer(Decimal* a) -> u64 {
         n *= 10
         i++
     }
-    if dec_round_up(a, a.dp) {
+    if decRoundUp(a, a.dp) {
         n++
     }
     return n
@@ -378,7 +378,7 @@ fun dec_rounded_integer(Decimal* a) -> u64 {
 
 // Binary shift that moves the decimal point by about `dp` digits without
 // overshooting (Go's powtab).
-fun dec_pow2_step(i64 dp) -> i64 {
+fun decPow2Step(i64 dp) -> i64 {
     if dp >= 9 { return 27 }
     if dp == 8 { return 26 }
     if dp == 7 { return 23 }
@@ -391,7 +391,7 @@ fun dec_pow2_step(i64 dp) -> i64 {
     return 1
 }
 
-fun bits_to_f64(u64 bits) -> f64 {
+fun bitsToF64(u64 bits) -> f64 {
     f64 out = 0.0
     unsafe {
         ~cast<u64*>(&out) = bits
@@ -401,7 +401,7 @@ fun bits_to_f64(u64 bits) -> f64 {
 
 // The decimal as IEEE-754 double bits (52 mantissa bits, 11 exponent bits,
 // bias 1023). Overflow gives infinity, as strtod does.
-fun dec_to_bits(Decimal* a) -> u64 {
+fun decToBits(Decimal* a) -> u64 {
     i64 bias = 0 - 1023
     i64 exp = 0
     u64 mant = 0
@@ -415,27 +415,27 @@ fun dec_to_bits(Decimal* a) -> u64 {
     } else {
         // Scale into [1/2, 1), counting the power of two taken out.
         while a.dp > 0 {
-            i64 n = dec_pow2_step(a.dp)
-            dec_shift(a, 0 - n)
+            i64 n = decPow2Step(a.dp)
+            decShift(a, 0 - n)
             exp += n
         }
         while a.dp < 0 || (a.dp == 0 && a.d[0] < 5) {
-            i64 n = dec_pow2_step(0 - a.dp)
-            dec_shift(a, n)
+            i64 n = decPow2Step(0 - a.dp)
+            decShift(a, n)
             exp -= n
         }
         exp--
         // Below the smallest normal exponent: shift into a denormal.
         if exp < bias + 1 {
             i64 n = bias + 1 - exp
-            dec_shift(a, 0 - n)
+            decShift(a, 0 - n)
             exp += n
         }
         if exp - bias >= 2047 {
             overflow = true
         } else {
-            dec_shift(a, 53)
-            mant = dec_rounded_integer(a)
+            decShift(a, 53)
+            mant = decRoundedInteger(a)
             if mant == (cast<u64>(1) << 53) {
                 // Rounding carried into a new leading bit.
                 mant = mant >> 1
@@ -462,7 +462,7 @@ fun dec_to_bits(Decimal* a) -> u64 {
 }
 
 // 10^k for 0 <= k <= 22; each step and result is exact in an f64.
-fun exact_pow10(i64 k) -> f64 {
+fun exactPow10(i64 k) -> f64 {
     f64 p = 1.0
     f64 ten = 10.0
     for i in 0..k {
@@ -473,7 +473,7 @@ fun exact_pow10(i64 k) -> f64 {
 
 // Parses a float at `start` (after optional whitespace). `end` is the index
 // just past it; `ok` is false when no digits were found.
-export fun f64_at(text s, i64 start) -> F64Result {
+export fun f64At(text s, i64 start) -> F64Result {
     Decimal a
     a.nd = 0
     a.dp = 0
@@ -481,7 +481,7 @@ export fun f64_at(text s, i64 start) -> F64Result {
     a.trunc = false
     unsafe {
         u8* p = cast<u8*>(s)
-        i64 i = skip_spaces(s, start)
+        i64 i = skipSpaces(s, start)
         if p[i] == '+' {
             i++
         } else if p[i] == '-' {
@@ -518,7 +518,7 @@ export fun f64_at(text s, i64 start) -> F64Result {
             }
         }
         if !sawDigits {
-            return f64_result(false, 0.0, start)
+            return f64Result(false, 0.0, start)
         }
         if !sawDot {
             a.dp = a.nd
@@ -553,9 +553,9 @@ export fun f64_at(text s, i64 start) -> F64Result {
         }
         if sig == 0 {
             if a.neg {
-                return f64_result(true, bits_to_f64(cast<u64>(1) << 63), i)
+                return f64Result(true, bitsToF64(cast<u64>(1) << 63), i)
             }
-            return f64_result(true, 0.0, i)
+            return f64Result(true, 0.0, i)
         }
 
         // Fast path: the significand is exact (< 2^53) and so is the power of
@@ -569,26 +569,26 @@ export fun f64_at(text s, i64 start) -> F64Result {
             f64 f = cast<f64>(m)
             bool exact = false
             if e10 >= 0 && e10 <= 22 {
-                f = f * exact_pow10(e10)
+                f = f * exactPow10(e10)
                 exact = true
             } else if e10 < 0 && e10 >= 0 - 22 {
-                f = f / exact_pow10(0 - e10)
+                f = f / exactPow10(0 - e10)
                 exact = true
             }
             if exact {
                 if a.neg {
                     f = 0.0 - f
                 }
-                return f64_result(true, f, i)
+                return f64Result(true, f, i)
             }
         }
 
-        return f64_result(true, bits_to_f64(dec_to_bits(&a)), i)
+        return f64Result(true, bitsToF64(decToBits(&a)), i)
     }
-    return f64_result(false, 0.0, start)
+    return f64Result(false, 0.0, start)
 }
 
 export fun f64(text s) -> f64 {
-    F64Result r = f64_at(s, 0)
+    F64Result r = f64At(s, 0)
     return r.value
 }

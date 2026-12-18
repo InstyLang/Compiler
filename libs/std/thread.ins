@@ -21,7 +21,7 @@ extern fun [dll("kernel32.dll")] CloseHandle(u64 handle) -> bool
 
 // (Exported because spawn<T> is compiled where it is called.)
 // The new thread's first function: takes the value out of ctx and runs body.
-export fun thread_entry<T>(u8* ctx) -> u32 {
+export fun threadEntry<T>(u8* ctx) -> u32 {
     unsafe {
         func<(T) -> void> body = ~cast<func<(T) -> void>*>(ctx)
         T value = @take(cast<T*>(ctx + 16))
@@ -53,9 +53,9 @@ export class [send(off)] Thread {
                 while true {
                     i64 v = atomicLoad<i64>(this.tid, "acquire")
                     if v == 0 { break }
-                    linux_futex_wait(this.tid, v)
+                    linuxFutexWait(this.tid, v)
                 }
-                linux_munmap(this.handle, this.stackSize)
+                linuxMunmap(this.handle, this.stackSize)
                 @free(cast<u8*>(this.tid))
                 this.tid = cast<i64*>(0)
             }
@@ -75,19 +75,19 @@ export fun [send(T)] spawn<T>(func<(T) -> void> body, T value) -> Thread {
         u8* ctx = @malloc(16 + T.insize, 16)
         ~cast<func<(T) -> void>*>(ctx) = body
         @place(cast<T*>(ctx + 16), @clone(value))
-        u64 entry = cast<u64>(&thread_entry<T>)
+        u64 entry = cast<u64>(&threadEntry<T>)
         #if @targetIs("windows") {
             u32 id = 0
             t.handle = CreateThread(0, 0, entry, ctx, 0, &id)
             if t.handle == 0 { @panic("thread.spawn: CreateThread failed") }
         } #else if @targetIs("linux") {
             u64 size = 8388608
-            u64 stack = thread_linux_mmap_stack(size)
+            u64 stack = threadLinuxMmapStack(size)
             if cast<i64>(stack) <= 0 { @panic("thread.spawn: no memory for a stack") }
             t.stackSize = size
             t.tid = cast<i64*>(@malloc(16, 16))
             ~t.tid = 1
-            if thread_linux_clone(stack + size, t.tid, ctx, entry) <= 0 {
+            if threadLinuxClone(stack + size, t.tid, ctx, entry) <= 0 {
                 @panic("thread.spawn: clone failed")
             }
             t.handle = stack
@@ -98,7 +98,7 @@ export fun [send(T)] spawn<T>(func<(T) -> void> body, T value) -> Thread {
     return t
 }
 
-export fun thread_linux_mmap_stack(u64 size) -> u64 {
+export fun threadLinuxMmapStack(u64 size) -> u64 {
     i64 out = 0
     unsafe {
         asm [keep(rax), keep(rdi), keep(rsi), keep(rdx), keep(r10), keep(r8), keep(r9)](
@@ -116,7 +116,7 @@ export fun thread_linux_mmap_stack(u64 size) -> u64 {
     return cast<u64>(out)
 }
 
-fun linux_munmap(u64 addr, u64 size) -> void {
+fun linuxMunmap(u64 addr, u64 size) -> void {
     unsafe {
         asm [keep(rax), keep(rdi), keep(rsi)](
             mov rax, 11
@@ -127,7 +127,7 @@ fun linux_munmap(u64 addr, u64 size) -> void {
     }
 }
 
-fun linux_futex_wait(i64* word, i64 value) -> void {
+fun linuxFutexWait(i64* word, i64 value) -> void {
     unsafe {
         u64 w = cast<u64>(word)
         asm [keep(rax), keep(rdi), keep(rsi), keep(rdx), keep(r10)](
@@ -143,7 +143,7 @@ fun linux_futex_wait(i64* word, i64 value) -> void {
 
 // clone(CLONE_VM|FS|FILES|SIGHAND|THREAD|SYSVSEM|PARENT_SETTID|CHILD_CLEARTID):
 // the child starts on its own stack, calls entry(ctx) and exits.
-export fun thread_linux_clone(u64 stackTop, i64* tid, u8* ctx, u64 entry) -> i64 {
+export fun threadLinuxClone(u64 stackTop, i64* tid, u8* ctx, u64 entry) -> i64 {
     i64 out = 0
     unsafe {
         u64 t = cast<u64>(tid)

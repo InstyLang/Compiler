@@ -43,19 +43,19 @@ fun main() -> i32 {
         if t.len() != 0 { return 12 }
     }
     s.append("aa01zax")
-    if s.byte_at(6) != 122 { return 13 }
+    if s.byteAt(6) != 122 { return 13 }
     if !s.equals("x -b0cz9czaxaa01zax") { return 14 }
     s.append("1")
-    s.append_int((0 - 45))
-    if s.starts_with("1bb") != false { return 15 }
-    if s.ends_with(" -b0cz9czaxaa01zax1-45") != true { return 16 }
+    s.appendInt((0 - 45))
+    if s.startsWith("1bb") != false { return 15 }
+    if s.endsWith(" -b0cz9czaxaa01zax1-45") != true { return 16 }
     if !s.equals("x -b0cz9czaxaa01zax1-45") { return 17 }
-    if s.byte_at(12) != 97 { return 18 }
-    if s.starts_with("") != true { return 19 }
-    if s.ends_with("99") != false { return 20 }
-    s.append_int(9223372036854775807)
+    if s.byteAt(12) != 97 { return 18 }
+    if s.startsWith("") != true { return 19 }
+    if s.endsWith("99") != false { return 20 }
+    s.appendInt(9223372036854775807)
     s.append("aaabab 1")
-    s.append_int(123456789)
+    s.appendInt(123456789)
     s.push(98)
     if s.find("9") != 7 { return 21 }
     if s.contains("9") != true { return 22 }
@@ -79,13 +79,13 @@ fun main() -> i32 {
     s.push(120)
     s.append("-bz1z")
     s.push(57)
-    if s.starts_with("-19") != false { return 29 }
-    if s.ends_with("z9") != true { return 30 }
+    if s.startsWith("-19") != false { return 29 }
+    if s.endsWith("z9") != true { return 30 }
     if s.find("") != 0 { return 31 }
     if s.contains("") != true { return 32 }
-    if s.starts_with("") != true { return 33 }
-    if s.ends_with("") != true { return 34 }
-    s.append_int(123456789)
+    if s.startsWith("") != true { return 33 }
+    if s.endsWith("") != true { return 34 }
+    s.appendInt(123456789)
     if s.len() != 19 { return 35 }
     if true {
         String t = s.substring(15, 3)
@@ -101,25 +101,25 @@ fun main() -> i32 {
     if str.len(t) != 19 { return 2 }
     if str.cmp(t, "a") != 1 { return 3 }
     if str.eq(t, "a") != false { return 4 }
-    if str.index_of(t, 97) != 0 { return 5 }
-    if str.last_index_of(t, 97) != 0 { return 6 }
-    if str.count_byte(t, 97) != 1 { return 7 }
-    if str.index_of(t, 98) != 5 { return 8 }
-    if str.last_index_of(t, 98) != 5 { return 9 }
-    if str.count_byte(t, 98) != 1 { return 10 }
-    if str.index_of(t, 32) != (0 - 1) { return 11 }
-    if str.last_index_of(t, 32) != (0 - 1) { return 12 }
-    if str.count_byte(t, 32) != 0 { return 13 }
-    if str.index_of(t, 122) != 1 { return 14 }
-    if str.last_index_of(t, 122) != 8 { return 15 }
-    if str.count_byte(t, 122) != 3 { return 16 }
-    if str.index_of(t, 45) != 4 { return 17 }
-    if str.last_index_of(t, 45) != 4 { return 18 }
-    if str.count_byte(t, 45) != 1 { return 19 }
+    if str.indexOf(t, 97) != 0 { return 5 }
+    if str.lastIndexOf(t, 97) != 0 { return 6 }
+    if str.countByte(t, 97) != 1 { return 7 }
+    if str.indexOf(t, 98) != 5 { return 8 }
+    if str.lastIndexOf(t, 98) != 5 { return 9 }
+    if str.countByte(t, 98) != 1 { return 10 }
+    if str.indexOf(t, 32) != (0 - 1) { return 11 }
+    if str.lastIndexOf(t, 32) != (0 - 1) { return 12 }
+    if str.countByte(t, 32) != 0 { return 13 }
+    if str.indexOf(t, 122) != 1 { return 14 }
+    if str.lastIndexOf(t, 122) != 8 { return 15 }
+    if str.countByte(t, 122) != 3 { return 16 }
+    if str.indexOf(t, 45) != 4 { return 17 }
+    if str.lastIndexOf(t, 45) != 4 { return 18 }
+    if str.countByte(t, 45) != 1 { return 19 }
     if "<${t}>" != "<az1x-bz1z9123456789>" { return 20 }
-    if str.to_i64("-9223372036854775807") != (0 - 9223372036854775807) { return 21 }
-    if str.to_i64("-9223372036854775807") != (0 - 9223372036854775807) { return 22 }
-    if str.to_i64("42") != 42 { return 23 }
-    if str.to_i64("-1") != (0 - 1) { return 24 }
+    if str.toI64("-9223372036854775807") != (0 - 9223372036854775807) { return 21 }
+    if str.toI64("-9223372036854775807") != (0 - 9223372036854775807) { return 22 }
+    if str.toI64("42") != 42 { return 23 }
+    if str.toI64("-1") != (0 - 1) { return 24 }
     return 42
 }

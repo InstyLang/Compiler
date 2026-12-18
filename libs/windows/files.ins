@@ -2,16 +2,16 @@
 //
 // File operations for the x86_64_windows target, built on the kernel32.dll
 // CreateFileA / ReadFile / WriteFile family. Handles are u64; failures
-// return windows.invalid_handle_value() (see windows::core) or 0.
+// return windows.CInvalidHandleValue() (see windows::core) or 0.
 //
 // Usage:
 //     import windows::files
 //
 //     fun main() -> i32 {
-//         u64 f = windows.create_write("out.txt")
-//         if windows.handle_valid(f) {
-//             windows.file_write_str(f, "hello\n")
-//             windows.file_close(f)
+//         u64 f = windows.createWrite("out.txt")
+//         if windows.handleValid(f) {
+//             windows.fileWriteStr(f, "hello\n")
+//             windows.fileClose(f)
 //         }
 //         return 0
 //     }
@@ -64,7 +64,7 @@ extern fun [dll("kernel32.dll")] CloseHandle(u64 hObject) -> bool
 
 // Open an existing file for reading. Returns the file handle, or the
 // invalid-handle sentinel (0xFFFFFFFFFFFFFFFF) on failure.
-export fun open_read(text path) -> u64 {
+export fun openRead(text path) -> u64 {
     unsafe {
         // GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL.
         return CreateFileA(path, 0x80000000, 0x00000001, cast<void*>(0),
@@ -75,7 +75,7 @@ export fun open_read(text path) -> u64 {
 
 // Create or truncate a file for writing. Returns the file handle, or the
 // invalid-handle sentinel on failure.
-export fun create_write(text path) -> u64 {
+export fun createWrite(text path) -> u64 {
     unsafe {
         // GENERIC_WRITE, no sharing, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL.
         return CreateFileA(path, 0x40000000, 0, cast<void*>(0),
@@ -85,8 +85,8 @@ export fun create_write(text path) -> u64 {
 }
 
 // Open for writing, creating if absent, without truncating (append-style
-// access; combine with seek_end to append).
-export fun open_append(text path) -> u64 {
+// access; combine with seekEnd to append).
+export fun openAppend(text path) -> u64 {
     unsafe {
         // GENERIC_WRITE, FILE_SHARE_READ, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL.
         return CreateFileA(path, 0x40000000, 0x00000001, cast<void*>(0),
@@ -96,12 +96,12 @@ export fun open_append(text path) -> u64 {
 }
 
 // True when a handle returned by the open/create helpers is usable.
-export fun handle_valid(u64 handle) -> bool {
+export fun handleValid(u64 handle) -> bool {
     return handle != 0xFFFFFFFFFFFFFFFF
 }
 
 // Close an open file handle. Returns true on success.
-export fun file_close(u64 handle) -> bool {
+export fun fileClose(u64 handle) -> bool {
     unsafe {
         return CloseHandle(handle)
     }
@@ -114,7 +114,7 @@ export fun file_close(u64 handle) -> bool {
 
 // Read up to `len` bytes from an open file into `buffer`. Returns the
 // number of bytes read.
-export fun file_read(u64 handle, void* buffer, u32 len) -> u32 {
+export fun fileRead(u64 handle, void* buffer, u32 len) -> u32 {
     u32 got = 0
     unsafe {
         ReadFile(handle, buffer, len, &got, cast<void*>(0))
@@ -124,7 +124,7 @@ export fun file_read(u64 handle, void* buffer, u32 len) -> u32 {
 
 // Write `len` bytes from `buffer` to an open file. Returns the number of
 // bytes written.
-export fun file_write(u64 handle, void* buffer, u32 len) -> u32 {
+export fun fileWrite(u64 handle, void* buffer, u32 len) -> u32 {
     u32 written = 0
     unsafe {
         WriteFile(handle, buffer, len, &written, cast<void*>(0))
@@ -133,15 +133,15 @@ export fun file_write(u64 handle, void* buffer, u32 len) -> u32 {
 }
 
 // Write a NUL-terminated string to an open file handle. Returns bytes written.
-export fun file_write_str(u64 handle, text s) -> u32 {
+export fun fileWriteStr(u64 handle, text s) -> u32 {
     unsafe {
-        return file_write(handle, cast<void*>(s), cast<u32>(str.len(s)))
+        return fileWrite(handle, cast<void*>(s), cast<u32>(str.len(s)))
     }
     return 0
 }
 
 // Flush buffered writes for a file to disk. Returns true on success.
-export fun file_flush(u64 handle) -> bool {
+export fun fileFlush(u64 handle) -> bool {
     unsafe {
         return FlushFileBuffers(handle)
     }
@@ -154,7 +154,7 @@ export fun file_flush(u64 handle) -> bool {
 
 // Move the file pointer to an absolute offset from the start of the file.
 // Returns the new low-32-bit position.
-export fun seek_begin(u64 handle, i32 offset) -> u32 {
+export fun seekBegin(u64 handle, i32 offset) -> u32 {
     unsafe {
         // FILE_BEGIN = 0.
         return SetFilePointer(handle, offset, cast<i32*>(0), 0)
@@ -163,7 +163,7 @@ export fun seek_begin(u64 handle, i32 offset) -> u32 {
 }
 
 // Move the file pointer to the end of the file (offset 0, FILE_END).
-export fun seek_end(u64 handle) -> u32 {
+export fun seekEnd(u64 handle) -> u32 {
     unsafe {
         // FILE_END = 2.
         return SetFilePointer(handle, 0, cast<i32*>(0), 2)
@@ -172,7 +172,7 @@ export fun seek_end(u64 handle) -> u32 {
 }
 
 // Size in bytes of an open file (low 32 bits; sufficient for files < 4 GiB).
-export fun file_size(u64 handle) -> u64 {
+export fun fileSize(u64 handle) -> u64 {
     unsafe {
         u32 low = GetFileSize(handle, cast<u32*>(0))
         return cast<u64>(low)
@@ -185,7 +185,7 @@ export fun file_size(u64 handle) -> u64 {
 // =========================================================================
 
 // Delete a file by path. Returns true on success.
-export fun delete_file(text path) -> bool {
+export fun deleteFile(text path) -> bool {
     unsafe {
         return DeleteFileA(path)
     }

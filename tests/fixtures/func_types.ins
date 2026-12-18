@@ -14,8 +14,8 @@ fun apply2(func<(i64, i64) -> i64> f, i64 x, i64 y) -> i64 {
     return f(x, y)
 }
 
-fun get_op(bool is_mul) -> func<(i64, i64) -> i64> {
-    if is_mul {
+fun getOp(bool isMul) -> func<(i64, i64) -> i64> {
+    if isMul {
         return mul
     }
     return add
@@ -38,7 +38,7 @@ fun main() -> i32 {
     i64 r3 = apply2(add, 15, 15) // 30
 
     // 4. Return from function
-    func<(i64, i64) -> i64> op3 = get_op(true)
+    func<(i64, i64) -> i64> op3 = getOp(true)
     i64 r4 = op3(3, 4)           // 12
 
     // 5. In struct field

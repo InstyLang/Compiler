@@ -17,7 +17,7 @@ fun prec(TK k) -> i64 {
     return 99
 }
 
-fun name_len(TK k) -> i64 {
+fun nameLen(TK k) -> i64 {
     i64 n = 0
     switch k {
         TNum => n = 3
@@ -29,12 +29,12 @@ fun name_len(TK k) -> i64 {
     return n
 }
 
-fun next_kind(i64 i) -> TK {
+fun nextKind(i64 i) -> TK {
     if i == 0 { return TStar }
     return TEof
 }
 
-fun mode_code(Mode m) -> i64 {
+fun modeCode(Mode m) -> i64 {
     switch m {
         Read => return 1
         Write => return 2
@@ -46,8 +46,8 @@ fun main() -> i32 {
     if prec(TPlus) != 1 { return 1 }
     if prec(TStar) != 2 { return 2 }
     if prec(TEof) != 0 { return 3 }
-    if name_len(TIdent) != 5 { return 4 }
-    if name_len(TEof) != 3 { return 5 }
+    if nameLen(TIdent) != 5 { return 4 }
+    if nameLen(TEof) != 3 { return 5 }
 
     Token t = Token{ kind: TStar, value: 0 }
     switch t.kind {
@@ -56,13 +56,13 @@ fun main() -> i32 {
     }
     if t.value != 6 { return 6 }
 
-    switch next_kind(1) {
+    switch nextKind(1) {
         TEof => t.value = 7
         _ => return 7
     }
 
-    if mode_code(Read) != 1 { return 8 }
-    if mode_code(Write) != 2 { return 9 }
+    if modeCode(Read) != 1 { return 8 }
+    if modeCode(Write) != 2 { return 9 }
 
     // break / skip from inside an arm reach the enclosing loop.
     TK[5] ks = [TNum, TPlus, TIdent, TEof, TStar]
@@ -76,5 +76,5 @@ fun main() -> i32 {
     }
     if seen != 2 { return 10 }      // TNum, TIdent; stops at TEof
 
-    return cast<i32>(prec(TStar) * 20 + name_len(TNum) - 1)   // 40 + 3 - 1
+    return cast<i32>(prec(TStar) * 20 + nameLen(TNum) - 1)   // 40 + 3 - 1
 }

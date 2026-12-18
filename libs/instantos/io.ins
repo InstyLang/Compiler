@@ -10,7 +10,7 @@
 //
 //     fun main() -> i32 {
 //         instantos.print("hello\n")
-//         instantos.println_int(42)
+//         instantos.printlnInt(42)
 //         return 0
 //     }
 
@@ -52,7 +52,7 @@ export fun eprintln(text s) -> void {
 }
 
 // Write a signed integer in decimal to stdout (no trailing newline).
-export fun print_int(i64 n) -> void {
+export fun printInt(i64 n) -> void {
     u8[32] buf;
     unsafe {
         u8* p = cast<u8*>(&buf)
@@ -84,8 +84,8 @@ export fun print_int(i64 n) -> void {
 }
 
 // Write a signed integer in decimal to stdout followed by a newline.
-export fun println_int(i64 n) -> void {
-    print_int(n)
+export fun printlnInt(i64 n) -> void {
+    printInt(n)
     unsafe {
         syscall.sys3(3, 1, cast<i64>("\n"), 1)
     }
@@ -93,7 +93,7 @@ export fun println_int(i64 n) -> void {
 
 // Read up to `len` bytes from stdin (fd 0) into `buffer`. Returns the byte
 // count read (0 at EOF), or a negative errno. Call from an unsafe context.
-export fun read_stdin(void* buffer, i64 len) -> i64 {
+export fun readStdin(void* buffer, i64 len) -> i64 {
     unsafe {
         return syscall.sys3(4, 0, cast<i64>(buffer), len)
     }

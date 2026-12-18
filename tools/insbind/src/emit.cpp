@@ -4,15 +4,116 @@
 #include <cctype>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include "constexpr.h"
 
 namespace insbind {
 namespace {
 
+std::string upper(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return s;
+}
+
 std::string lower(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
+}
+
+// Insty names: no snake_case. Types PascalCase, values camelCase, constants
+// C + PascalCase with acronyms kept (GL_CLEAR -> CGLClear). Extern functions
+// and their parameters keep the C names (they are what is linked).
+bool allUpper(const std::string& s) {
+    bool letter = false;
+    for (char c : s) {
+        if (std::islower(static_cast<unsigned char>(c))) return false;
+        if (std::isalpha(static_cast<unsigned char>(c))) letter = true;
+    }
+    return letter;
+}
+
+std::vector<std::string> nameParts(const std::string& n) {
+    std::vector<std::string> out;
+    std::string cur;
+    for (char c : n) {
+        if (c == '_') { if (!cur.empty()) out.push_back(cur); cur.clear(); }
+        else cur.push_back(c);
+    }
+    if (!cur.empty()) out.push_back(cur);
+    return out;
+}
+
+bool isAcronym(const std::string& p) {
+    static const std::unordered_set<std::string> s = {
+        "EFI", "UEFI", "GUID", "ID", "URL", "HTTP", "HTTPS", "HTTP2", "HTTP3", "CPU", "GPU",
+        "IO", "OS", "UTF", "ASCII", "ABI", "ELF", "PE", "COFF", "API", "TCP", "UDP", "IP",
+        "DNS", "RGB", "RGBA", "BGR", "BGRA", "LZ4", "CRC", "MMIO", "PCI", "ACPI", "USB", "BOM", "EOF", "NUL",
+        "GOP", "BLT", "XMM", "GPR", "SSE", "AVX", "RAX", "RBX", "RCX", "RDX", "RSI", "RDI",
+        "RSP", "RBP", "MIR", "AST", "IR", "VM", "WASI", "WASM", "DLL", "TLS", "SIMD", "JSON",
+        "UTF8", "UTF16", "MS", "X86", "X64", "PLT", "RIP", "FD", "PID", "TID", "MAC", "IPV4",
+        "IPV6", "TTY", "PTY", "UI", "GL", "SDL", "GLFW", "PNG", "JPEG", "SQL", "CSV", "XML",
+        "HTML", "CSS", "JS", "UUID", "SHA", "SHA256", "MD5", "AES", "RNG", "NAN", "INF",
+        "BSS", "RO", "RW", "WM", "RTC", "TSC", "NMI", "IRQ", "DMA", "LBA", "MBR", "GPT",
+        "FAT", "FAT32", "ESP", "INITRD", "EDID"};
+    return s.count(p) != 0;
+}
+
+std::string capPart(const std::string& p, bool keepAcronyms) {
+    if (p.empty()) return p;
+    if (keepAcronyms && allUpper(p) && isAcronym(p)) return p;
+    std::string out = p;
+    if (allUpper(p)) {
+        for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    out[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(out[0])));
+    return out;
+}
+
+bool snake(const std::string& n) {
+    return !n.empty() && n[0] != '_' && n.find('_') != std::string::npos;
+}
+
+std::string camelJoin(const std::vector<std::string>& ps) {
+    std::string out = ps[0];
+    for (std::size_t i = 1; i < ps.size(); ++i) {
+        if (std::isdigit(static_cast<unsigned char>(ps[i - 1].back())) &&
+            std::isdigit(static_cast<unsigned char>(ps[i][0])))
+            out += 'N';
+        out += capPart(ps[i], false);
+    }
+    return out;
+}
+
+std::string instyType(const std::string& n) {
+    if (!snake(n)) return n;
+    const auto ps = nameParts(n);
+    std::string out;
+    if (allUpper(n)) { for (const auto& p : ps) out += capPart(p, true); return out; }
+    out = camelJoin(ps);
+    out[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(out[0])));
+    return out;
+}
+
+std::string instyValue(const std::string& n) {
+    if (!snake(n)) return n;
+    const auto ps = nameParts(n);
+    if (allUpper(n)) {
+        std::string out = "C";
+        for (const auto& p : ps) out += capPart(p, true);
+        return out;
+    }
+    return camelJoin(ps);
+}
+
+// A C constant: always C + PascalCase.
+std::string instyConst(const std::string& n) {
+    if (n.empty() || n[0] == '_') return n;
+    // A one-word macro stays the lower-case accessor it always was.
+    if (n.find('_') == std::string::npos) return lower(n);
+    std::string out = "C";
+    for (const auto& p : nameParts(n)) out += capPart(allUpper(n) ? p : p, allUpper(n));
+    return out;
 }
 
 std::string hex64(std::uint64_t v) {
@@ -111,9 +212,9 @@ struct Emitter {
             case CTypeKind::Function:
                 return "u64"; // reached only un-decayed (defensive)
             case CTypeKind::Record:
-                return m.records[t.target].name;
+                return instyType(m.records[t.target].name);
             case CTypeKind::Enum:
-                return m.enums[t.target].name;
+                return instyType(m.enums[t.target].name);
             case CTypeKind::TypedefRef:
                 return t.target != kNoType ? ty(t.target, context) : "";
         }
@@ -188,7 +289,7 @@ struct Emitter {
             warn("record '" + def.name +
                  "' has unexpressible field alignment");
         }
-        out += "export struct " + attr + def.name + " {\n";
+        out += "export struct " + attr + instyType(def.name) + " {\n";
 
         std::vector<std::string> fieldLines;
         auto joinFields = [&] {
@@ -212,8 +313,8 @@ struct Emitter {
                     isArray ? ty(ft0.target, "union member " + f.name)
                             : ty(f.type, "union member " + f.name);
                 if (mt.empty()) continue;
-                out += "export fun " + lower(def.name) + "_" + f.name + "(" +
-                       def.name + "* u) -> " + mt + "* {\n";
+                out += "export fun " + instyValue(lower(def.name) + "_" + f.name) + "(" +
+                       instyType(def.name) + "* u) -> " + mt + "* {\n";
                 out += "    unsafe {\n";
                 out += "        return cast<" + mt + "*>(u)\n";
                 out += "    }\n}\n\n";
@@ -242,8 +343,8 @@ struct Emitter {
                 if (ft.empty()) continue;
                 const std::uint64_t mask =
                     f.bits >= 64 ? ~0ull : ((1ull << f.bits) - 1);
-                bfAccessors += "export fun " + lower(def.name) + "_" + f.name + "(" +
-                               def.name + "* s) -> " + ft + " {\n";
+                bfAccessors += "export fun " + instyValue(lower(def.name) + "_" + f.name) + "(" +
+                               instyType(def.name) + "* s) -> " + ft + " {\n";
                 bfAccessors += "    unsafe {\n";
                 bfAccessors += "        return ";
                 if (fl.bitOffset)
@@ -268,7 +369,7 @@ struct Emitter {
                                      "' skipped (unmappable)");
                 continue;
             }
-            fieldLines.push_back(ft + " " + f.name);
+            fieldLines.push_back(ft + " " + instyValue(f.name));
         }
         joinFields();
         out += "}\n\n";
@@ -290,7 +391,7 @@ struct Emitter {
         LayoutEngine::enumUnderlying(def, bits, isSigned);
         const std::string base =
             (isSigned ? "i" : "u") + std::to_string(bits);
-        std::string out = "export enum " + def.name + " : " + base + " {\n";
+        std::string out = "export enum " + instyType(def.name) + " : " + base + " {\n";
         std::string deferred;
         bool first = true;
         for (std::size_t i = 0; i < def.values.size(); ++i) {
@@ -298,14 +399,14 @@ struct Emitter {
             // Insty enum variant values must be non-negative literals:
             // negative ones become constant accessors after the enum.
             if (value < 0) {
-                deferred += "export fun " + lower(def.name) + "_" + lower(name) +
+                deferred += "export fun " + instyConst(upper(def.name + "_" + name)) +
                             "() -> " + base + " {\n";
                 deferred += "    return " + std::to_string(value) + "\n";
                 deferred += "}\n\n";
                 continue;
             }
             if (!first) out += ",\n";
-            out += "    " + name + " = " + std::to_string(value);
+            out += "    " + instyValue(name) + " = " + std::to_string(value);
             first = false;
         }
         out += first ? "    _unused\n" : "\n";
@@ -368,7 +469,7 @@ struct Emitter {
                 : (v >= -9223372036854775807LL - 1 && static_cast<std::uint64_t>(v) <= 9223372036854775807ULL)
                       ? "i64"
                       : "u64";
-            out += "export fun " + lower(name) + "() -> " + rt + " {\n";
+            out += "export fun " + instyConst(name) + "() -> " + rt + " {\n";
             out += "    return " + std::to_string(v) + "\n";
             out += "}\n\n";
         }
@@ -390,7 +491,7 @@ struct Emitter {
             if (!rec || rec->incomplete || !expressibleInInsty(*rec)) continue;
             const std::uint32_t idx = recordIndexOf(rec->name);
             const RecordLayout rl = layout.record(idx);
-            out += "        if " + rec->name + ".insize != " +
+            out += "        if " + instyType(rec->name) + ".insize != " +
                    std::to_string(rl.size) + " {\n";
             out += "            io.println(\"FAIL " + rec->name +
                    ".insize != " + std::to_string(rl.size) + "\")\n";
@@ -401,19 +502,19 @@ struct Emitter {
                 if (f.name.empty() && !f.anonymous) continue;
                 const std::string fname =
                     f.bitfield ? "_bf" + std::to_string(rl.fields[fi].unitOffset)
-                    : f.anonymous ? "_u" : f.name;
+                    : f.anonymous ? "_u" : instyValue(f.name);
                 // Only the first field of a bitfield unit is checked.
                 if (f.bitfield && fi > 0 && rec->fields[fi - 1].bitfield &&
                     rl.fields[fi - 1].unitOffset == rl.fields[fi].unitOffset)
                     continue;
-                out += "        " + rec->name + " _chk_" + rec->name +
+                out += "        " + instyType(rec->name) + " _chk_" + rec->name +
                        std::to_string(fi) + "\n";
                 out += "        if cast<u64>(&(_chk_" + rec->name +
                        std::to_string(fi) + ")." + fname + ") - cast<u64>(&(_chk_" +
                        rec->name + std::to_string(fi) + ")) != " +
                        std::to_string(rl.fields[fi].offset) + " {\n";
                 out += "            io.println(\"FAIL " + rec->name + "." +
-                       fname + " offset != " +
+                       ((f.bitfield || f.anonymous) ? fname : f.name) + " offset != " +
                        std::to_string(rl.fields[fi].offset) + "\")\n";
                 out += "            fails = fails + 1\n        }\n";
             }
@@ -435,7 +536,7 @@ struct Emitter {
             if (const auto* td = std::get_if<CTypedefDecl>(&decl)) {
                 std::string targetStr = ty(td->type, "typedef");
                 if (!targetStr.empty()) {
-                    body += "export type " + td->name + " = " + targetStr + "\n\n";
+                    body += "export type " + instyType(td->name) + " = " + targetStr + "\n\n";
                 } else {
                     body += "// typedef " + td->name + " (unmappable)\n\n";
                 }

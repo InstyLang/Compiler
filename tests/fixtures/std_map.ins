@@ -1,7 +1,7 @@
 module main
 
 // StringMap<V>: cross-module generic hash map keyed by text. Exercises
-// put/overwrite, grow (many inserts), get_or (hit + miss), has, get_ptr in-place
+// put/overwrite, grow (many inserts), getOr (hit + miss), has, getPtr in-place
 // update, and pointer values. Returns 42.
 
 import std::map
@@ -24,9 +24,9 @@ fun main() -> i32 {
     m.put("h", 10)
 
     i64 total = 0
-    total = total + m.get_or("one", 0)       // 1
-    total = total + m.get_or("two", 0)       // 22
-    total = total + m.get_or("nope", 0)      // 0 (miss)
+    total = total + m.getOr("one", 0)       // 1
+    total = total + m.getOr("two", 0)       // 22
+    total = total + m.getOr("nope", 0)      // 0 (miss)
     total = total + m.len()                  // 10 distinct keys
     // 1 + 22 + 0 + 10 = 33
 
@@ -37,13 +37,13 @@ fun main() -> i32 {
         total = total + 1                    // 35
     }
 
-    // Pointer values + in-place update via get_ptr.
+    // Pointer values + in-place update via getPtr.
     StringMap<Sym*> syms = StringMap<Sym*>()
     Sym* s = new Sym
     unsafe { ~s = Sym{ uses: 0 } }
     syms.put("x", s)
     unsafe {
-        Sym** slot = syms.get_ptr("x")
+        Sym** slot = syms.getPtr("x")
         if cast<u64>(slot) != 0 {
             Sym* p = ~slot
             p.uses = p.uses + 7

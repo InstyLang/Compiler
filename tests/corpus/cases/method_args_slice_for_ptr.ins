@@ -8,6 +8,6 @@ import std::string
 fun main() -> i32 {
     String s = String()
     u8[] bytes = "abc"[0..2]
-    s.append_bytes(bytes)
+    s.appendBytes(bytes)
     return cast<i32>(s.len())
 }

@@ -10,29 +10,29 @@ class Acc {
     i64 total
     constructor(i64 start) { this.total = start }
     fun add(i64 n) -> void { this.total = this.total + n }
-    fun add_small(u8 n) -> void { this.total = this.total + cast<i64>(n) }
-    fun add_all(i32[] xs) -> void {
+    fun addSmall(u8 n) -> void { this.total = this.total + cast<i64>(n) }
+    fun addAll(i32[] xs) -> void {
         for x in xs { this.add(x) }
     }
-    fun add_len(String s) -> void { this.add(s.len()) }
-    fun add_from(Acc* other) -> void { this.add(other.total) }
-    fun add_ptr(u8* p, i64 n) -> void { this.add(n) }
+    fun addLen(String s) -> void { this.add(s.len()) }
+    fun addFrom(Acc* other) -> void { this.add(other.total) }
+    fun addPtr(u8* p, i64 n) -> void { this.add(n) }
 }
 
 fun main() -> i32 {
     i32 small = 2
     Acc a = Acc(small)                 // i32 widens to i64
     a.add(3)
-    a.add_small(4)                     // literal adapts to u8
+    a.addSmall(4)                     // literal adapts to u8
     i32[3] arr = [1, 2, 3]
-    a.add_all(arr)                     // fixed array to slice
+    a.addAll(arr)                     // fixed array to slice
     String s = String()
     s.append("abcd")
-    a.add_len(s)                       // borrowed owning class
+    a.addLen(s)                       // borrowed owning class
     Acc* b = new Acc(5)
-    b.add_from(&a)
+    b.addFrom(&a)
     u8[] bytes = "xyz"[0..3]
-    b.add_ptr(bytes.ptr, bytes.len)
+    b.addPtr(bytes.ptr, bytes.len)
     Vector<i64> v = Vector<i64>()
     v.push(small)
     i64 r = b.total + v.get(0) + 13    // a = 2+3+4+6+4 = 19, b = 5+19+3 = 27
